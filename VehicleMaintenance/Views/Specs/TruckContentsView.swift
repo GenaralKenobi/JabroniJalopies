@@ -186,6 +186,11 @@ struct TruckContentsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                if let moved = ItemMoves.movedLabel(item) {
+                    Label(moved, systemImage: "arrow.left.arrow.right")
+                        .font(.footnote)
+                        .foregroundStyle(Color.brand)
+                }
             }
             Spacer(minLength: 12)
             if model?.unsyncedIds.contains(item.id ?? "") == true {
@@ -231,6 +236,7 @@ struct TruckItemFormView: View {
     @State private var quantityText: String
     @State private var addedCount = 0
     @State private var kitSaved = false
+    @State private var moving = false
     @FocusState private var nameFocused: Bool
     private let isNew: Bool
 
@@ -335,6 +341,15 @@ struct TruckItemFormView: View {
                         }
                     }
                 } else {
+                    if !fleet.moveTargets(from: vehicleId).isEmpty {
+                        Section {
+                            Button { moving = true } label: {
+                                Label("Move to Another Truck", systemImage: "arrow.left.arrow.right")
+                            }
+                        } footer: {
+                            Text("Everyone who can see either truck is told about the move the next time they open the app.")
+                        }
+                    }
                     Section {
                         Button("Remove from Truck", role: .destructive) {
                             fleet.delete(item, vehicle: vehicleId)
@@ -358,6 +373,9 @@ struct TruckItemFormView: View {
                 }
             }
             .onAppear { if isNew { nameFocused = true } }
+            .sheet(isPresented: $moving) {
+                MoveItemView(item: item, vehicleId: vehicleId) { dismiss() }
+            }
         }
     }
 
@@ -420,5 +438,68 @@ struct KitsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+}
+
+
+/// Moves an item (a kit and everything in it, too) to another truck.
+struct MoveItemView: View {
+    let item: TruckItem
+    let vehicleId: String
+    let onMoved: () -> Void
+
+    @Environment(FleetModel.self) private var fleet
+    @Environment(\.dismiss) private var dismiss
+    @State private var targetId = ""
+    @State private var location: String
+    @State private var errorMessage: String?
+
+    init(item: TruckItem, vehicleId: String, onMoved: @escaping () -> Void) {
+        self.item = item
+        self.vehicleId = vehicleId
+        self.onMoved = onMoved
+        _location = State(initialValue: item.location)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Move to", selection: $targetId) {
+                        Text("Choose a truck").tag("")
+                        ForEach(fleet.moveTargets(from: vehicleId)) { vehicle in
+                            Text(vehicle.displayName).tag(vehicle.id ?? "")
+                        }
+                    }
+                    TextField("Where on that truck (e.g. Cab)", text: $location)
+                        .textInputAutocapitalization(.words)
+                } header: {
+                    Text(item.name)
+                } footer: {
+                    Text("It's taken off \(fleet.vehicle(vehicleId)?.displayName ?? "this truck") and added to the other truck\(item.parts?.isEmpty == false ? " with everything inside it" : ""). Everyone who can see either truck is told the next time they open the app.")
+                }
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(.red)
+                }
+            }
+            .navigationTitle("Move Item")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Move") {
+                        do {
+                            try fleet.move(item, from: vehicleId, to: targetId, location: location)
+                            dismiss()
+                            onMoved()
+                        } catch {
+                            errorMessage = error.localizedDescription
+                        }
+                    }
+                    .disabled(targetId.isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }

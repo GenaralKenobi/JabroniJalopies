@@ -9,6 +9,7 @@ import {
   initializeTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
+  addDoc,
   arrayUnion,
   collection,
   doc,
@@ -382,6 +383,34 @@ describe('truck contents', () => {
   it('requires every item to have a name', async () => {
     await assertFails(setDoc(doc(db('mia'), `${contents()}/i1`), { ...item, name: '' }));
     await assertFails(setDoc(doc(db('mia'), `${contents()}/i1`), { quantity: 1 }));
+  });
+});
+
+describe('moving items between trucks', () => {
+  const moves = `fleets/${FLEET}/itemMoves`;
+  const move = (by) => ({ itemName: 'First-aid kit', fromVehicleId: VEHICLE, fromVehicleName: 'Truck 1',
+    toVehicleId: RESTRICTED_VEHICLE, toVehicleName: 'Van 2', movedAt: new Date(), movedBy: by, movedByName: by });
+
+  it('lets managers record a move, and every member read it', async () => {
+    await assertSucceeds(addDoc(collection(db('mia'), moves), move('mia')));
+    await assertSucceeds(getDocs(collection(db('dan'), moves)));
+    await assertFails(getDocs(collection(db('olly'), moves)));
+  });
+
+  it("doesn't let drivers record moves for trucks whose lists they can't edit, or in someone else's name", async () => {
+    await assertFails(addDoc(collection(db('dan'), moves), move('dan')));
+    await assertFails(addDoc(collection(db('dan'), moves), move('mia')));
+    // A driver who leads both trucks can.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      for (const v of [VEHICLE, RESTRICTED_VEHICLE]) await updateDoc(doc(ctx.firestore(), `fleets/${FLEET}/vehicles/${v}`), { contentsEditorUid: 'dan' });
+    });
+    await assertSucceeds(addDoc(collection(db('dan'), moves), move('dan')));
+  });
+
+  it('lets only managers delete move records', async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), moves, 'm1'), move('mia')));
+    await assertFails(deleteDoc(doc(db('dan'), moves, 'm1')));
+    await assertSucceeds(deleteDoc(doc(db('mia'), moves, 'm1')));
   });
 });
 

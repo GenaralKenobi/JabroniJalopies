@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Empty, Field, Page, Row, Section, confirmAction, useFleet } from '../ui/kit';
 import { useContents } from '../data/records';
-import { copyContents, deleteKit, deleteTruckItem, saveKit, saveTruckItem, setTruckLead } from '../data/actions';
-import { contentsLocations, groupContents, parseIntLenient, partsText, relativeTime } from '../logic/logic';
+import { copyContents, deleteKit, deleteTruckItem, moveTruckItem, saveKit, saveTruckItem, setTruckLead } from '../data/actions';
+import { contentsLocations, groupContents, movedLabel, parseIntLenient, partsText, relativeTime } from '../logic/logic';
 import { vehicleName, type KitPart, type TruckItem } from '../logic/model';
 import { friendlyError } from '../data/store';
 
@@ -16,17 +16,20 @@ export function ContentsPage() {
   const [editing, setEditing] = useState<Partial<TruckItem> & { name: string }>();
   const [message, setMessage] = useState<string>();
   const [kitSaved, setKitSaved] = useState(false);
+  const [moveTo, setMoveTo] = useState('');
+  const [moveLocation, setMoveLocation] = useState<string>();
   const newPart = (name = '', quantity?: number): KitPart => ({ id: crypto.randomUUID().toUpperCase(), name, quantity });
   const kits = [...(fleet.fleet?.kits ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   if (!vehicle) return <Page back title="Truck"><Empty title="Vehicle not found" /></Page>;
   const canEdit = fleet.canEditContents(vehicle);
+  const moveTargets = fleet.sortedVehicles.filter((v) => v.id !== vehicleId && fleet.canEditContents(v));
   const groups = groupContents(contents.items, search);
   const locations = contentsLocations(contents.items);
   const lead = fleet.truckLeadName(vehicle);
 
   if (editing) {
     return (
-      <Page title={editing.id ? 'Edit Item' : 'New Item'} inlineTitle actions={<button className="btn plain" onClick={() => { setEditing(undefined); setKitSaved(false); }}>Cancel</button>}>
+      <Page title={editing.id ? 'Edit Item' : 'New Item'} inlineTitle actions={<button className="btn plain" onClick={() => { setEditing(undefined); setKitSaved(false); setMoveTo(''); setMoveLocation(undefined); }}>Cancel</button>}>
         <h1 className="page-title" style={{ fontSize: 26 }}>{editing.id ? 'Edit Item' : 'New Item'}</h1>
         <Section>
           <Field><input placeholder="Item (e.g. Chainsaw chaps)" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} aria-label="Item" /></Field>
@@ -62,6 +65,22 @@ export function ContentsPage() {
           )}
         </Section>
         <Section plain><button className="btn" disabled={!editing.name.trim()} onClick={() => { saveTruckItem(fleet, vehicleId, editing); setEditing(undefined); setKitSaved(false); }}>Save</button></Section>
+        {editing.id && moveTargets.length > 0 && (
+          <Section header="Move to Another Truck" footer={`It's taken off ${vehicleName(vehicle)} and added to the other truck${editing.parts?.length ? ' with everything inside it' : ''}. Everyone who can see either truck is told the next time they open the app.`}>
+            <Field label="Move to">
+              <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label="Move to truck">
+                <option value="">Choose a truck…</option>
+                {moveTargets.map((v) => <option key={v.id} value={v.id}>{vehicleName(v)}</option>)}
+              </select>
+            </Field>
+            <Field label="Where"><input className="right" placeholder="e.g. Cab" value={moveLocation ?? editing.location ?? ''}
+              onChange={(e) => setMoveLocation(e.target.value)} aria-label="Where on that truck" /></Field>
+            <Row className="accent" chevron={false} disabled={!moveTo} onClick={() => {
+              moveTruckItem(fleet, editing as TruckItem, vehicleId, moveTo, moveLocation ?? editing.location ?? '');
+              setEditing(undefined); setMoveTo(''); setMoveLocation(undefined);
+            }}>⇄ Move {editing.name || 'Item'}</Row>
+          </Section>
+        )}
         {editing.id && (
           <Section><Row className="destructive" chevron={false} onClick={() => {
             if (confirmAction(`Remove ${editing.name}?`)) { deleteTruckItem(fleet, vehicleId, editing as TruckItem); setEditing(undefined); }
@@ -92,6 +111,7 @@ export function ContentsPage() {
               {item.name}
               {partsText(item.parts) && <div className="caption">📦 {partsText(item.parts)}</div>}
               {item.notes && <div className="caption">{item.notes}</div>}
+              {movedLabel(item) && <div className="caption orange">⇄ {movedLabel(item)}</div>}
               {contents.pending.has(item.id) && <div className="caption blue">⟳ Waiting to sync</div>}
               {item.updatedByName && item.updatedAt && fleet.isManager && <div className="caption">Updated by {item.updatedByName} {relativeTime(item.updatedAt)}</div>}
             </Row>

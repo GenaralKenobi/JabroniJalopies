@@ -107,6 +107,50 @@ extension FleetModel {
         commitInBackground(batch, "Removing \(item.name)")
     }
 
+    // MARK: Moving items between trucks
+
+    /// Trucks this person could move an item to (they must be able to edit both lists).
+    func moveTargets(from vehicleId: String) -> [Vehicle] {
+        sortedVehicles.filter { $0.id != vehicleId && canEditContents(of: $0) }
+    }
+
+    /// Moves an item (and everything inside it, for a kit) to another truck, and records the
+    /// move so everyone who can see either truck is told the next time they open the app.
+    func move(_ item: TruckItem, from sourceId: String, to targetId: String, location: String) throws {
+        guard let itemId = item.id, sourceId != targetId else { return }
+        let fromName = vehicle(sourceId)?.displayName ?? "another truck"
+        let toName = vehicle(targetId)?.displayName ?? "another truck"
+        var moved = item
+        moved.id = nil
+        moved.location = location.trimmed
+        moved.movedFromName = fromName
+        moved.movedAt = .now
+        moved.updatedAt = .now
+        moved.updatedBy = uid
+        moved.updatedByName = myName
+        let record = ItemMove(itemName: item.name, fromVehicleId: sourceId, fromVehicleName: fromName,
+                              toVehicleId: targetId, toVehicleName: toName,
+                              toLocation: moved.location.isEmpty ? nil : moved.location,
+                              movedAt: .now, movedBy: uid, movedByName: myName,
+                              expireAt: Calendar.current.date(byAdding: .day, value: 30, to: .now))
+        let batch = FS.db.batch()
+        try batch.setData(from: moved, forDocument: FS.contents(fleetId, targetId).document())
+        batch.deleteDocument(FS.contents(fleetId, sourceId).document(itemId))
+        try batch.setData(from: record, forDocument: FS.itemMoves(fleetId).document())
+        commitInBackground(batch, "Moving \(item.name)")
+    }
+
+    /// Moves this person hasn't been told about yet, on trucks they can see (not their own moves).
+    var unseenMoves: [ItemMove] {
+        ItemMoves.unseen(recentMoves, seenUpTo: ItemMoves.seenUpTo(fleetId: fleetId), me: uid,
+                         canSee: { vehicle($0) != nil })
+    }
+
+    func markMovesSeen(_ moves: [ItemMove]) {
+        guard let latest = moves.map(\.movedAt).max() else { return }
+        ItemMoves.setSeenUpTo(latest, fleetId: fleetId)
+    }
+
     /// Copies another truck's items that this truck doesn't already have. Returns how many were added.
     func copyContents(from sourceVehicleId: String, to vehicleId: String, existing: [TruckItem]) async throws -> Int {
         let snapshot = try await FS.contents(fleetId, sourceVehicleId).getDocuments()

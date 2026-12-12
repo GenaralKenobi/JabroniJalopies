@@ -80,3 +80,37 @@ struct ServiceContactTests {
         #expect(ServiceContact(name: nil, phone: nil, website: "not a site", address: nil).websiteURL == nil)
     }
 }
+
+struct ItemMoveTests {
+    private func move(_ name: String, by: String = "dan", hoursAgo: Double, to: String = "truck-3") -> ItemMove {
+        ItemMove(itemName: name, fromVehicleId: "van-12", fromVehicleName: "Van 12", toVehicleId: to, toVehicleName: "Truck 3",
+                 toLocation: "Cab", movedAt: Date.now.addingTimeInterval(-hoursAgo * 3600), movedBy: by, movedByName: "Dan")
+    }
+
+    @Test func peopleAreToldOnceAboutOtherPeoplesRecentMoves() {
+        let moves = [move("First-aid kit", hoursAgo: 14), move("Chainsaw", by: "me", hoursAgo: 10),
+                     move("Old move", hoursAgo: 24 * 5), move("Spill kit", hoursAgo: 2)]
+        let unseen = ItemMoves.unseen(moves, seenUpTo: nil, me: "me", canSee: { _ in true })
+        #expect(unseen.map(\.itemName) == ["First-aid kit", "Spill kit"])
+        // After seeing the first one, only newer moves are left.
+        let later = ItemMoves.unseen(moves, seenUpTo: moves[0].movedAt, me: "me", canSee: { _ in true })
+        #expect(later.map(\.itemName) == ["Spill kit"])
+    }
+
+    @Test func onlyMovesOnTrucksYouCanSee() {
+        let moves = [move("Hidden", hoursAgo: 1)]
+        #expect(ItemMoves.unseen(moves, seenUpTo: nil, me: "me", canSee: { _ in false }).isEmpty)
+        #expect(ItemMoves.unseen(moves, seenUpTo: nil, me: "me", canSee: { $0 == "truck-3" }).count == 1)
+    }
+
+    @Test func movedLabelShowsForAWeek() {
+        var item = TruckItem.new()
+        item.name = "First-aid kit"
+        item.movedFromName = "Van 12"
+        item.movedAt = Date.now.addingTimeInterval(-2 * 86400)
+        #expect(ItemMoves.movedLabel(item)?.hasPrefix("Moved here from Van 12 on ") == true)
+        item.movedAt = Date.now.addingTimeInterval(-8 * 86400)
+        #expect(ItemMoves.movedLabel(item) == nil)
+        #expect(move("Kit", hoursAgo: 1).summary == "Kit: Van 12 → Truck 3 (Cab)")
+    }
+}

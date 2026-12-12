@@ -243,6 +243,21 @@ service cloud.firestore {
         allow write: if isManager(fleetId);
       }
 
+      // ----- items moved between trucks -----
+      // A record per move, so the crew is told the next time they open the app. Made by
+      // whoever moved the item (who must be able to edit both trucks' lists); deleted
+      // automatically after 30 days (expireAt), or by a manager.
+      match /itemMoves/{moveId} {
+        allow read: if isMember(fleetId);
+        allow create: if isMember(fleetId)
+          && request.resource.data.movedBy == request.auth.uid
+          && request.resource.data.fromVehicleId is string
+          && request.resource.data.toVehicleId is string
+          && canEditContents(fleetId, request.resource.data.fromVehicleId)
+          && canEditContents(fleetId, request.resource.data.toVehicleId);
+        allow delete: if isManager(fleetId);
+      }
+
       // ----- vehicles -----
       match /vehicles/{vehicleId} {
         // Uses resource.data (not get()) so restricted drivers can run

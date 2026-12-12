@@ -4,7 +4,7 @@
 import {
   type ChainInventory, type ChainLog, type ChainLogItem, type ChainSize, type ChecklistItem, type ChecklistPlan,
   type ChecklistState, type ChecklistTemplate, type Defect, type DefectEvent, type DistanceUnit,
-  type Inspection, type InspectionResult, type ItemFrequency, type Reminder, type TruckItem, type VehicleSummary,
+  type Inspection, type InspectionResult, type ItemFrequency, type ItemMove, type Reminder, type TruckItem, type VehicleSummary,
   type DefectPriority,
   detailLines, frequencyLabel, isMinorDefect, isOpen,
 } from './model';
@@ -714,4 +714,25 @@ export function layoutPrintColumns(doc: PrintDoc, h: {
     y += h.sectionGap;
   });
   return pages;
+}
+
+// ---------- Items moved between trucks (ItemMoves.swift) ----------
+
+export const MOVE_NOTICE_DAYS = 3;
+export const MOVED_LABEL_DAYS = 7;
+
+/** Moves to tell this person about: other people's, recent, newer than what they've seen, on trucks they can see. */
+export function unseenMoves(moves: ItemMove[], seenUpTo: Date | undefined, me: string, canSee: (vehicleId: string) => boolean, now = new Date()): ItemMove[] {
+  const cutoff = now.getTime() - MOVE_NOTICE_DAYS * 86_400_000;
+  return moves
+    .filter((m) => m.movedBy !== me && m.movedAt.getTime() > cutoff && m.movedAt.getTime() > (seenUpTo?.getTime() ?? 0))
+    .filter((m) => canSee(m.fromVehicleId) || canSee(m.toVehicleId))
+    .sort((a, b) => a.movedAt.getTime() - b.movedAt.getTime());
+}
+
+/** "Moved here from Van 12 on Dec 11", for a week after the move. */
+export function movedLabel(item: Pick<TruckItem, 'movedFromName' | 'movedAt'>, now = new Date()): string | undefined {
+  if (!item.movedFromName || !item.movedAt) return undefined;
+  if (now.getTime() - item.movedAt.getTime() > MOVED_LABEL_DAYS * 86_400_000) return undefined;
+  return `Moved here from ${item.movedFromName} on ${item.movedAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
 }

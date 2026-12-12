@@ -14,6 +14,7 @@ export const P = {
   members: (f: string) => collection(db(), 'fleets', f, 'members'),
   contacts: (f: string) => collection(db(), 'fleets', f, 'contacts'),
   checklists: (f: string) => collection(db(), 'fleets', f, 'checklists'),
+  itemMoves: (f: string) => collection(db(), 'fleets', f, 'itemMoves'),
   vehicles: (f: string) => collection(db(), 'fleets', f, 'vehicles'),
   vehicle: (f: string, v: string) => doc(db(), 'fleets', f, 'vehicles', v),
   reminders: (f: string, v: string) => collection(db(), 'fleets', f, 'vehicles', v, 'reminders'),

@@ -151,6 +151,24 @@ export interface TruckItem {
   updatedByName?: string;
   /** What's inside it, for a kit such as a first-aid kit. */
   parts?: KitPart[];
+  /** Set when the item was moved here from another truck; shown on the list for a week. */
+  movedFromName?: string;
+  movedAt?: Date;
+}
+
+/** fleets/{f}/itemMoves/{id}: an item moved between trucks, so the crew is told when they next open the app. */
+export interface ItemMove {
+  id: string;
+  itemName: string;
+  fromVehicleId: string;
+  fromVehicleName: string;
+  toVehicleId: string;
+  toVehicleName: string;
+  toLocation?: string;
+  movedAt: Date;
+  movedBy: string;
+  movedByName: string;
+  expireAt?: Date;
 }
 
 // ---------- Maintenance ----------

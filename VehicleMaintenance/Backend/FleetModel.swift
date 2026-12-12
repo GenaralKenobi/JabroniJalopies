@@ -19,6 +19,8 @@ final class FleetModel {
     private(set) var vehicles: [Vehicle] = []
     private(set) var vehiclesLoaded = false
     private(set) var checklists: [ChecklistTemplate] = []
+    /// Items moved between trucks in the last few days (see `unseenMoves`).
+    private(set) var recentMoves: [ItemMove] = []
     private(set) var invites: [Invite] = []
     // Per-truck details, keyed by vehicle id. To keep reads (and cost) down, these are
     // only loaded when needed: for a truck whose page is open, for screens that list
@@ -249,6 +251,13 @@ final class FleetModel {
                 self.checkUsageAlert()
             }
         }
+
+        let since = Calendar.current.date(byAdding: .day, value: -ItemMoves.noticeDays, to: .now) ?? .now
+        let movesQuery = FS.itemMoves(fleetId).whereField("movedAt", isGreaterThan: since)
+            .order(by: "movedAt", descending: true).limit(to: 50)
+        baseListeners.append(firestoreListen(movesQuery) { [weak self] (items: [ItemMove], _) in
+            self?.recentMoves = items
+        })
 
         baseListeners.append(firestoreListen(FS.checklists(fleetId)) { [weak self] (items: [ChecklistTemplate], _) in
             self?.checklists = items.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }

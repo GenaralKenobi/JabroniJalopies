@@ -69,8 +69,12 @@ struct SessionRootView: View {
 
 struct MainTabView: View {
     @Environment(FleetModel.self) private var fleet
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var selectedTab: Tab = DemoConfig.initialTab ?? .fleet
+    /// Items moved between trucks since this person last looked, shown when the app opens.
+    @State private var moveNotice: [ItemMove] = []
+    @State private var openedAt = Date.now
 
     enum Tab: String {
         case fleet, defects, upcoming, settings
@@ -95,10 +99,73 @@ struct MainTabView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(Tab.settings)
         }
+        // Told once, when the app opens (or comes back to the front), not while someone's working.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active {
+                openedAt = .now
+                checkMoves()
+            }
+        }
+        .onChange(of: fleet.recentMoves) { _, _ in
+            if Date.now.timeIntervalSince(openedAt) < 20 { checkMoves() }
+        }
+        .sheet(isPresented: Binding(get: { !moveNotice.isEmpty }, set: { if !$0 { dismissMoves() } })) {
+            MovedItemsNotice(moves: moveNotice) { dismissMoves() }
+        }
+    }
+
+    private func checkMoves() {
+        let unseen = fleet.unseenMoves
+        if !unseen.isEmpty { moveNotice = unseen }
+    }
+
+    private func dismissMoves() {
+        fleet.markMovesSeen(moveNotice)
+        moveNotice = []
     }
 
     private var defectBadge: Int {
         fleet.allOpenDefects.count
             + (fleet.isManager ? fleet.allPendingServices.count + fleet.allPendingLengthChanges.count : 0)
+    }
+}
+
+
+/// "Items moved between trucks": shown once to each person when they open the app.
+struct MovedItemsNotice: View {
+    let moves: [ItemMove]
+    let onDone: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(moves) { move in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(move.itemName).font(.headline)
+                            Label {
+                                Text("\(move.fromVehicleName) → \(move.toVehicleName)\((move.toLocation ?? "").isEmpty ? "" : " (\(move.toLocation!))")")
+                            } icon: {
+                                Image(systemName: "arrow.left.arrow.right")
+                            }
+                            .foregroundStyle(Color.brand)
+                            Text("Moved by \(move.movedByName), \(move.movedAt.formatted(.relative(presentation: .named)))")
+                                .font(.caption)
+                                .foregroundStyle(Color.secondary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } footer: {
+                    Text("Check the trucks you're using today have what you need.")
+                }
+            }
+            .navigationTitle("Items Moved")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Got It") { onDone() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled()
     }
 }

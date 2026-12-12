@@ -234,6 +234,16 @@ async function emulatorUser(email, password) {
     await page.locator('a[href*="/inspections/"]').last().click();
     await page.getByText('Results').waitFor();
     await check('checklist-history');
+    // Move a kit to another truck: it leaves Van 12, arrives on Car 2, and says where it came from
+    await page.goto(BASE + '/v/van-12/contents');
+    await page.getByText('Spill kit').first().click();
+    await page.getByLabel('Move to truck').selectOption({ label: 'Car 2' });
+    await page.getByLabel('Where on that truck').fill('Cab');
+    await page.getByText('⇄ Move Spill kit').click();
+    await page.getByText('Spill kit').waitFor({ state: 'detached' });
+    await page.goto(BASE + '/v/car-2/contents');
+    await page.getByText(/Moved here from Van 12/).waitFor();
+    await check('item-moved');
 
     // Equipment: add a rope, cut it, approve
     await page.goto(BASE + '/equipment/new');
@@ -303,6 +313,12 @@ async function emulatorUser(email, password) {
     await page.getByRole('button', { name: 'Join' }).click();
     await page.waitForTimeout(3000);
     await check('driver-joined');
+    // The driver is told about the move when they open the app, once
+    await page.getByText('Items moved between trucks').waitFor();
+    if (!(await page.getByText(/Spill kit/).count())) failures.push('[move-notice] the moved kit is not listed');
+    await check('move-notice');
+    await page.getByRole('button', { name: 'Got It' }).click();
+    await page.getByText('Items moved between trucks').waitFor({ state: 'detached' });
     await page.getByText('Van 7').first().click();
     await page.getByRole('button', { name: /Start Checklist/ }).click();
     await page.waitForTimeout(500);

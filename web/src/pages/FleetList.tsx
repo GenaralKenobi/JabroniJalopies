@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Empty, OfflineBanner, Page, Section, Spinner, useFleet } from '../ui/kit';
 import { ConditionBadge, DueBadge, OverdueBadge, VehicleThumb, vehicleCondition } from './common';
-import { sameDay, summaryReminderStatus } from '../logic/logic';
+import { relativeTime, sameDay, summaryReminderStatus } from '../logic/logic';
 import { vehicleName, yearMakeModel } from '../logic/model';
 import { photoQueue } from '../data/photos';
 import { useObservable } from '../data/store';
@@ -14,6 +14,7 @@ export function FleetListPage() {
     <Page title={fleet.fleet?.name ?? 'Fleet'}
       actions={fleet.isManager ? <Link className="btn small secondary" to="/v/new">＋ Add Vehicle</Link> : undefined}>
       <OfflineBanner />
+      <MovedItemsBanner />
       {photoQueue.pending.length > 0 && (
         <div className="banner blue">📷 {photoQueue.pending.length} photo{photoQueue.pending.length === 1 ? '' : 's'} waiting to upload. {photoQueue.lastError ?? ''}</div>
       )}
@@ -49,5 +50,27 @@ export function FleetListPage() {
         </Section>
       )}
     </Page>
+  );
+}
+
+/**
+ * Items moved between trucks since this person last looked (e.g. kits swapped the evening before),
+ * shown when they open the website until they tap Got It.
+ */
+function MovedItemsBanner() {
+  const fleet = useFleet();
+  const moves = fleet.unseenMoves;
+  if (!moves.length) return null;
+  return (
+    <div className="banner orange" style={{ display: 'block' }} role="status" aria-label="Items moved">
+      <div className="strong" style={{ marginBottom: 6 }}>⇄ Items moved between trucks</div>
+      {moves.map((m) => (
+        <div key={m.id} style={{ marginBottom: 6 }}>
+          <span className="strong">{m.itemName}</span>: {m.fromVehicleName} → {m.toVehicleName}{m.toLocation ? ` (${m.toLocation})` : ''}
+          <div className="caption">Moved by {m.movedByName}, {relativeTime(m.movedAt)}</div>
+        </div>
+      ))}
+      <button className="btn small" onClick={() => fleet.markMovesSeen(moves)}>Got It</button>
+    </div>
   );
 }

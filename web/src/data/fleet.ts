@@ -1,5 +1,5 @@
 import {
-  deleteField, doc, getDocFromServer, onSnapshot, query, updateDoc, waitForPendingWrites, where, type Query, type Unsubscribe,
+  deleteField, doc, getDocFromServer, limit, onSnapshot, orderBy, query, updateDoc, waitForPendingWrites, where, type Query, type Unsubscribe,
 } from 'firebase/firestore';
 import { fb } from './firebase';
 import { docData } from './convert';
@@ -9,10 +9,10 @@ import {
   appliesTo, checklistStateOf, isMinorDefect, isOpen, urgencyRank, vehicleName, vehicleUnit,
   type ChecklistItem, type ChecklistTemplate, type Defect, type DefectOwner, type DistanceUnit, type Equipment,
   type Fleet, type Invite, type LengthChange, type Member, type MemberContact, type Reminder, type ServiceRecord,
-  type Vehicle, type VehicleSummary,
+  type ItemMove, type Vehicle, type VehicleSummary,
 } from '../logic/model';
 import {
-  isSkippedTooOften, periodicIsDue, reminderNextDate, reminderNextOdometer, scheduledEntry, scheduledSortDate,
+  MOVE_NOTICE_DAYS, isSkippedTooOften, periodicIsDue, unseenMoves, reminderNextDate, reminderNextOdometer, scheduledEntry, scheduledSortDate,
   type Person, type ScheduledDue,
 } from '../logic/logic';
 
@@ -30,6 +30,8 @@ export class FleetStore extends Observable {
   contacts: Record<string, MemberContact> = {};
   invites: Invite[] = [];
   checklists: ChecklistTemplate[] = [];
+  /** Items moved between trucks in the last few days (see unseenMoves). */
+  recentMoves: ItemMove[] = [];
   vehicles: Vehicle[] = [];
   vehiclesLoaded = false;
   checklistsLoaded = false;
@@ -81,6 +83,26 @@ export class FleetStore extends Observable {
 
   member(uid: string) { return this.members.find((m) => m.id === uid); }
   vehicle(id: string | undefined) { return this.vehicles.find((v) => v.id === id); }
+
+  /** Moves this person hasn't been told about yet, on trucks they can see (remembered in this browser). */
+  get unseenMoves(): ItemMove[] {
+    let seen: Date | undefined;
+    try {
+      const raw = localStorage.getItem(`movesSeenUpTo.${this.fleetId}`);
+      if (raw) seen = new Date(Number(raw));
+    } catch { /* storage unavailable: show them */ }
+    return unseenMoves(this.recentMoves, seen, this.uid, (id) => !!this.vehicle(id));
+  }
+
+  markMovesSeen(moves: ItemMove[]) {
+    const latest = Math.max(0, ...moves.map((m) => m.movedAt.getTime()));
+    if (!latest) return;
+    try {
+      const key = `movesSeenUpTo.${this.fleetId}`;
+      if (Number(localStorage.getItem(key) ?? 0) < latest) localStorage.setItem(key, String(latest));
+    } catch { /* storage unavailable */ }
+    this.update();
+  }
   equipmentItem(id: string | undefined) { return this.equipment.find((e) => e.id === id); }
   unitOf(vehicle: Vehicle): DistanceUnit { return vehicleUnit(vehicle, this.fleetUnit); }
 
@@ -341,6 +363,10 @@ export class FleetStore extends Observable {
       this.checklists = items.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
       this.checklistsLoaded = true;
     }));
+
+    const since = new Date(Date.now() - MOVE_NOTICE_DAYS * 86_400_000);
+    this.base.push(this.listen<ItemMove>(query(P.itemMoves(this.fleetId), where('movedAt', '>', since), orderBy('movedAt', 'desc'), limit(50)),
+      (items) => { this.recentMoves = items; }));
 
     this.base.push(this.listen<Member>(P.members(this.fleetId), (items) => {
       this.members = items.sort((a, b) => a.displayName.localeCompare(b.displayName));

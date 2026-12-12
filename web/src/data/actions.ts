@@ -15,11 +15,11 @@ import {
   type ScheduledDue,
 } from '../logic/logic';
 import {
-  isMinorDefect, isOpen, type ChainInventory, type ChainLogItem, type ChainLogKind, type ChainSize, type ChecklistTemplate,
+  isMinorDefect, isOpen, vehicleName, type ChainInventory, type ChainLogItem, type ChainLogKind, type ChainSize, type ChecklistTemplate,
   type Defect, type DefectEvent, type DefectEventType, type DefectOwner, type DefectPhoto, type DefectResolution,
   type DefectPriority,
   type Equipment, type Invite, type LengthChange, type Member, type Reminder, type Role, type ServiceRecord,
-  type SpecSection, type TruckItem, type Vehicle, type ServiceType, type KitPart, type TruckKit,
+  type SpecSection, type TruckItem, type Vehicle, type ServiceType, type KitPart, type TruckKit, type ItemMove,
 } from '../logic/model';
 
 // Every write the website makes, matching VehicleMaintenance/Backend/FleetModel+*.swift so the
@@ -182,9 +182,34 @@ export function saveTruckItem(s: FleetStore, vehicleId: string, item: Partial<Tr
     name: item.name.trim(), location: (item.location ?? '').trim(), notes: (item.notes ?? '').trim(),
     quantity: item.quantity, updatedAt: new Date(), updatedBy: s.uid, updatedByName: s.myName,
     parts: parts.length ? parts : undefined,
+    movedFromName: item.movedFromName, movedAt: item.movedAt,
   };
   const ref = item.id ? doc(P.contents(s.fleetId, vehicleId), item.id) : doc(P.contents(s.fleetId, vehicleId));
   inBackground(writeBatch(fb().db).set(ref, toFirestore(record)).commit(), `Saving ${record.name}`);
+}
+
+/**
+ * Moves an item (a kit and everything in it, too) to another truck, and records the move so
+ * everyone who can see either truck is told the next time they open the app (FleetModel+Contents.swift).
+ */
+export function moveTruckItem(s: FleetStore, item: TruckItem, fromVehicleId: string, toVehicleId: string, location: string) {
+  if (fromVehicleId === toVehicleId) return;
+  const nameOf = (vehicleId: string) => { const v = s.vehicle(vehicleId); return v ? vehicleName(v) : 'another truck'; };
+  const fromName = nameOf(fromVehicleId);
+  const toName = nameOf(toVehicleId);
+  const now = new Date();
+  const { id, ...rest } = item;
+  const moved = { ...rest, location: location.trim(), movedFromName: fromName, movedAt: now, updatedAt: now, updatedBy: s.uid, updatedByName: s.myName };
+  const record: Omit<ItemMove, 'id'> = {
+    itemName: item.name, fromVehicleId, fromVehicleName: fromName, toVehicleId, toVehicleName: toName,
+    toLocation: location.trim() || undefined, movedAt: now, movedBy: s.uid, movedByName: s.myName,
+    expireAt: new Date(now.getTime() + 30 * 86_400_000),
+  };
+  const b = writeBatch(fb().db);
+  b.set(doc(P.contents(s.fleetId, toVehicleId)), toFirestore(moved));
+  b.delete(doc(P.contents(s.fleetId, fromVehicleId), id));
+  b.set(doc(P.itemMoves(s.fleetId)), toFirestore(record));
+  inBackground(b.commit(), `Moving ${item.name}`);
 }
 
 // Written out by hand: toFirestore drops `id` keys, and the app needs each kit's and part's id.

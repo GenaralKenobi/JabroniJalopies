@@ -90,6 +90,9 @@ struct TruckItem: Codable, Identifiable, Hashable {
     var updatedByName: String?
     /// What's inside it, for a kit such as a first-aid kit (gauze, eyewash, tourniquet…).
     var parts: [KitPart]? = nil
+    /// Set when the item was moved here from another truck, shown on the list for a few days.
+    var movedFromName: String? = nil
+    var movedAt: Date? = nil
 
     static func new(location: String = "") -> TruckItem {
         TruckItem(name: "", quantity: nil, location: location, notes: "")
@@ -97,6 +100,28 @@ struct TruckItem: Codable, Identifiable, Hashable {
 }
 
 /// One thing inside a kit, e.g. "Gauze pads" ×4.
+/// fleets/{f}/itemMoves/{id}: an item moved from one truck to another, so the crew hears
+/// about it the next time they open the app. Deleted automatically after 30 days.
+struct ItemMove: Codable, Identifiable, Hashable {
+    @DocumentID var id: String?
+    var itemName: String
+    var fromVehicleId: String
+    var fromVehicleName: String
+    var toVehicleId: String
+    var toVehicleName: String
+    var toLocation: String?
+    var movedAt: Date
+    var movedBy: String
+    var movedByName: String
+    var expireAt: Date?
+
+    /// "First-aid kit: Van 12 → Truck 3 (Cab)"
+    var summary: String {
+        let place = (toLocation ?? "").isEmpty ? "" : " (\(toLocation!))"
+        return "\(itemName): \(fromVehicleName) → \(toVehicleName)\(place)"
+    }
+}
+
 /// A truck's mechanic or dealer. Any of the fields can be missing.
 struct ServiceContact: Codable, Hashable {
     var name: String?

@@ -294,3 +294,24 @@ describe('two-column print layout', () => {
     expect(bedColumn[i + 1]).toEqual({ kind: 'entry', section: 1, entry: 0 });
   });
 });
+
+describe('items moved between trucks', () => {
+  test('each person is told once about other people\'s recent moves on trucks they can see', async () => {
+    const { unseenMoves, movedLabel } = await import('../src/logic/logic');
+    const now = new Date();
+    const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
+    const move = (itemName: string, hours: number, movedBy = 'dan', toVehicleId = 'truck-3') => ({
+      id: itemName, itemName, fromVehicleId: 'van-12', fromVehicleName: 'Van 12', toVehicleId, toVehicleName: 'Truck 3',
+      movedAt: ago(hours), movedBy, movedByName: 'Dan',
+    });
+    const moves = [move('First-aid kit', 14), move('Mine', 10, 'me'), move('Old', 24 * 5), move('Spill kit', 2), move('Hidden', 1, 'dan', 'secret')];
+    const canSee = (id: string) => id !== 'secret' && id !== 'van-12-hidden';
+    // 'Hidden' goes from van-12 (visible) so it still shows; make one fully hidden:
+    const hidden = { ...move('Fully hidden', 1), fromVehicleId: 'x', toVehicleId: 'y' };
+    const unseen = unseenMoves([...moves, hidden], undefined, 'me', (id) => canSee(id) && id !== 'x' && id !== 'y', now);
+    expect(unseen.map((m) => m.itemName)).toEqual(['First-aid kit', 'Spill kit', 'Hidden']);
+    expect(unseenMoves(moves, ago(5), 'me', () => true, now).map((m) => m.itemName)).toEqual(['Spill kit', 'Hidden']);
+    expect(movedLabel({ movedFromName: 'Van 12', movedAt: ago(48) }, now)).toMatch(/^Moved here from Van 12 on /);
+    expect(movedLabel({ movedFromName: 'Van 12', movedAt: ago(24 * 8) }, now)).toBeUndefined();
+  });
+});

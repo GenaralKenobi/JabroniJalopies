@@ -37,6 +37,7 @@ enum FS {
     }
     static func chainLogs(_ f: String, _ v: String) -> CollectionReference { vehicle(f, v).collection("chainLogs") }
     static func contents(_ f: String, _ v: String) -> CollectionReference { vehicle(f, v).collection("contents") }
+    static func itemMoves(_ f: String) -> CollectionReference { fleet(f).collection("itemMoves") }
     static func checklistState(_ f: String, _ v: String) -> DocumentReference {
         vehicle(f, v).collection("checklistState").document("periodic")
     }
