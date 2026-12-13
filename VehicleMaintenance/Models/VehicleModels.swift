@@ -93,6 +93,8 @@ struct TruckItem: Codable, Identifiable, Hashable {
     /// Set when the item was moved here from another truck, shown on the list for a few days.
     var movedFromName: String? = nil
     var movedAt: Date? = nil
+    /// The truck it came from, for "Move Back".
+    var movedFromVehicleId: String? = nil
 
     static func new(location: String = "") -> TruckItem {
         TruckItem(name: "", quantity: nil, location: location, notes: "")
@@ -114,6 +116,14 @@ struct ItemMove: Codable, Identifiable, Hashable {
     var movedBy: String
     var movedByName: String
     var expireAt: Date?
+    /// The item's id (kept the same as it moves), to recognise it being moved back.
+    var itemId: String? = nil
+    /// Set when this move takes the item back where it came from: the move it undoes.
+    /// People who weren't told about that move aren't told about either.
+    var returnsMoveId: String? = nil
+    var returnsMoveAt: Date? = nil
+
+    var isMoveBack: Bool { returnsMoveId != nil }
 
     /// "First-aid kit: Van 12 → Truck 3 (Cab)"
     var summary: String {

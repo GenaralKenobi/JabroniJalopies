@@ -66,7 +66,7 @@ function MovedItemsBanner() {
       <div className="strong" style={{ marginBottom: 6 }}>⇄ Items moved between trucks</div>
       {moves.map((m) => (
         <div key={m.id} style={{ marginBottom: 6 }}>
-          <span className="strong">{m.itemName}</span>: {m.fromVehicleName} → {m.toVehicleName}{m.toLocation ? ` (${m.toLocation})` : ''}
+          <span className="strong">{m.itemName}{m.returnsMoveId ? ' (moved back)' : ''}</span>: {m.fromVehicleName} → {m.toVehicleName}{m.toLocation ? ` (${m.toLocation})` : ''}
           <div className="caption">Moved by {m.movedByName}, {relativeTime(m.movedAt)}</div>
         </div>
       ))}

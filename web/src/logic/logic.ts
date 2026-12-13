@@ -725,10 +725,24 @@ export const MOVED_LABEL_DAYS = 7;
 /** Moves to tell this person about: other people's, recent, newer than what they've seen, on trucks they can see. */
 export function unseenMoves(moves: ItemMove[], seenUpTo: Date | undefined, me: string, canSee: (vehicleId: string) => boolean, now = new Date()): ItemMove[] {
   const cutoff = now.getTime() - MOVE_NOTICE_DAYS * 86_400_000;
+  const seen = seenUpTo?.getTime() ?? 0;
+  const undone = new Set(moves.map((m) => m.returnsMoveId).filter(Boolean));
   return moves
-    .filter((m) => m.movedBy !== me && m.movedAt.getTime() > cutoff && m.movedAt.getTime() > (seenUpTo?.getTime() ?? 0))
+    .filter((m) => m.movedBy !== me && m.movedAt.getTime() > cutoff && m.movedAt.getTime() > seen)
+    // A move that was undone isn't worth telling anyone about, and the move back only matters
+    // to people who were told about the first move.
+    .filter((m) => !undone.has(m.id) && (!m.returnsMoveAt || m.returnsMoveAt.getTime() <= seen))
     .filter((m) => canSee(m.fromVehicleId) || canSee(m.toVehicleId))
     .sort((a, b) => a.movedAt.getTime() - b.movedAt.getTime());
+}
+
+/** The move that brought this item to `from` from `to`, if moving it to `to` now is taking it back. */
+export function moveBeingUndone(itemId: string, itemName: string, from: string, to: string, recent: ItemMove[]): ItemMove | undefined {
+  const undone = new Set(recent.map((m) => m.returnsMoveId).filter(Boolean));
+  return recent
+    .filter((m) => (m.itemId === itemId || (!m.itemId && m.itemName === itemName))
+      && m.toVehicleId === from && m.fromVehicleId === to && !m.returnsMoveId && !undone.has(m.id))
+    .sort((a, b) => b.movedAt.getTime() - a.movedAt.getTime())[0];
 }
 
 /** "Moved here from Van 12 on Dec 11", for a week after the move. */

@@ -65,6 +65,14 @@ export function ContentsPage() {
           )}
         </Section>
         <Section plain><button className="btn" disabled={!editing.name.trim()} onClick={() => { saveTruckItem(fleet, vehicleId, editing); setEditing(undefined); setKitSaved(false); }}>Save</button></Section>
+        {editing.id && editing.movedAt && moveTargets.some((v) => v.id === editing.movedFromVehicleId) && (
+          <Section footer="Takes it back where it came from. Anyone who hadn't seen the first move isn't told about either.">
+            <Row className="accent" chevron={false} onClick={() => {
+              moveTruckItem(fleet, editing as TruckItem, vehicleId, editing.movedFromVehicleId!, editing.location ?? '');
+              setEditing(undefined);
+            }}>↩︎ Move Back to {vehicleName(fleet.vehicle(editing.movedFromVehicleId)!)}</Row>
+          </Section>
+        )}
         {editing.id && moveTargets.length > 0 && (
           <Section header="Move to Another Truck" footer={`It's taken off ${vehicleName(vehicle)} and added to the other truck${editing.parts?.length ? ' with everything inside it' : ''}. Everyone who can see either truck is told the next time they open the app.`}>
             <Field label="Move to">

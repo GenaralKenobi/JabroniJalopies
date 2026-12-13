@@ -120,21 +120,29 @@ extension FleetModel {
         guard let itemId = item.id, sourceId != targetId else { return }
         let fromName = vehicle(sourceId)?.displayName ?? "another truck"
         let toName = vehicle(targetId)?.displayName ?? "another truck"
+        // Taking it back where it came from cancels the earlier notice for anyone who hadn't seen it.
+        let undoing = ItemMoves.moveBeingUndone(itemId: itemId, itemName: item.name, from: sourceId, to: targetId,
+                                                recent: recentMoves)
         var moved = item
         moved.id = nil
         moved.location = location.trimmed
-        moved.movedFromName = fromName
-        moved.movedAt = .now
+        moved.movedFromName = undoing == nil ? fromName : nil
+        moved.movedFromVehicleId = undoing == nil ? sourceId : nil
+        moved.movedAt = undoing == nil ? .now : nil
         moved.updatedAt = .now
         moved.updatedBy = uid
         moved.updatedByName = myName
-        let record = ItemMove(itemName: item.name, fromVehicleId: sourceId, fromVehicleName: fromName,
+        var record = ItemMove(itemName: item.name, fromVehicleId: sourceId, fromVehicleName: fromName,
                               toVehicleId: targetId, toVehicleName: toName,
                               toLocation: moved.location.isEmpty ? nil : moved.location,
                               movedAt: .now, movedBy: uid, movedByName: myName,
                               expireAt: Calendar.current.date(byAdding: .day, value: 30, to: .now))
+        record.itemId = itemId
+        record.returnsMoveId = undoing?.id
+        record.returnsMoveAt = undoing?.movedAt
         let batch = FS.db.batch()
-        try batch.setData(from: moved, forDocument: FS.contents(fleetId, targetId).document())
+        // The same id on the new truck, so a later move back is recognised.
+        try batch.setData(from: moved, forDocument: FS.contents(fleetId, targetId).document(itemId))
         batch.deleteDocument(FS.contents(fleetId, sourceId).document(itemId))
         try batch.setData(from: record, forDocument: FS.itemMoves(fleetId).document())
         commitInBackground(batch, "Moving \(item.name)")

@@ -11,7 +11,7 @@ import { inBackground } from './store';
 import { enqueuePhotos } from './photos';
 import { deleteEquipment, deleteVehicle, deleteAll } from './deleter';
 import {
-  chainCount, chainItemChange, cleanServiceContact, missingContents, retentionExpiry, sortedChainSizes, startOfDay, type InspectionPlan,
+  chainCount, moveBeingUndone, chainItemChange, cleanServiceContact, missingContents, retentionExpiry, sortedChainSizes, startOfDay, type InspectionPlan,
   type ScheduledDue,
 } from '../logic/logic';
 import {
@@ -199,14 +199,22 @@ export function moveTruckItem(s: FleetStore, item: TruckItem, fromVehicleId: str
   const toName = nameOf(toVehicleId);
   const now = new Date();
   const { id, ...rest } = item;
-  const moved = { ...rest, location: location.trim(), movedFromName: fromName, movedAt: now, updatedAt: now, updatedBy: s.uid, updatedByName: s.myName };
+  // Taking it back where it came from cancels the earlier notice for anyone who hadn't seen it.
+  const undoing = moveBeingUndone(id, item.name, fromVehicleId, toVehicleId, s.recentMoves);
+  const moved = {
+    ...rest, location: location.trim(), updatedAt: now, updatedBy: s.uid, updatedByName: s.myName,
+    movedFromName: undoing ? undefined : fromName, movedAt: undoing ? undefined : now,
+    movedFromVehicleId: undoing ? undefined : fromVehicleId,
+  };
   const record: Omit<ItemMove, 'id'> = {
     itemName: item.name, fromVehicleId, fromVehicleName: fromName, toVehicleId, toVehicleName: toName,
     toLocation: location.trim() || undefined, movedAt: now, movedBy: s.uid, movedByName: s.myName,
     expireAt: new Date(now.getTime() + 30 * 86_400_000),
+    itemId: id, returnsMoveId: undoing?.id, returnsMoveAt: undoing?.movedAt,
   };
   const b = writeBatch(fb().db);
-  b.set(doc(P.contents(s.fleetId, toVehicleId)), toFirestore(moved));
+  // The same id on the new truck, so a later move back is recognised.
+  b.set(doc(P.contents(s.fleetId, toVehicleId), id), toFirestore(moved));
   b.delete(doc(P.contents(s.fleetId, fromVehicleId), id));
   b.set(doc(P.itemMoves(s.fleetId)), toFirestore(record));
   inBackground(b.commit(), `Moving ${item.name}`);

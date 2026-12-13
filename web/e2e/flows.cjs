@@ -244,6 +244,21 @@ async function emulatorUser(email, password) {
     await page.goto(BASE + '/v/car-2/contents');
     await page.getByText(/Moved here from Van 12/).waitFor();
     await check('item-moved');
+    // Move another item over and straight back: nobody who hadn't seen it is told about either move
+    await page.goto(BASE + '/v/van-12/contents');
+    await page.getByText('Rain gear').first().click();
+    await page.getByLabel('Move to truck').selectOption({ label: 'Car 2' });
+    await page.getByText('⇄ Move Rain gear').click();
+    await page.getByText('Rain gear').waitFor({ state: 'detached' });
+    await page.waitForTimeout(1500);
+    await page.goto(BASE + '/v/car-2/contents');
+    await page.getByText('Rain gear').first().click();
+    await page.getByText(/Move Back to Van 12/).click();
+    await page.getByText('Rain gear').waitFor({ state: 'detached' });
+    await page.waitForTimeout(1500);
+    await page.goto(BASE + '/v/van-12/contents');
+    await page.getByText('Rain gear').first().waitFor();
+    await check('item-moved-back');
 
     // Equipment: add a rope, cut it, approve
     await page.goto(BASE + '/equipment/new');
@@ -316,6 +331,7 @@ async function emulatorUser(email, password) {
     // The driver is told about the move when they open the app, once
     await page.getByText('Items moved between trucks').waitFor();
     if (!(await page.getByText(/Spill kit/).count())) failures.push('[move-notice] the moved kit is not listed');
+    if (await page.locator('[aria-label="Items moved"]').getByText(/Rain gear/).count()) failures.push('[move-notice] an item moved back was still listed');
     await check('move-notice');
     await page.getByRole('button', { name: 'Got It' }).click();
     await page.getByText('Items moved between trucks').waitFor({ state: 'detached' });

@@ -154,6 +154,8 @@ export interface TruckItem {
   /** Set when the item was moved here from another truck; shown on the list for a week. */
   movedFromName?: string;
   movedAt?: Date;
+  /** The truck it came from, for "Move Back". */
+  movedFromVehicleId?: string;
 }
 
 /** fleets/{f}/itemMoves/{id}: an item moved between trucks, so the crew is told when they next open the app. */
@@ -169,6 +171,11 @@ export interface ItemMove {
   movedBy: string;
   movedByName: string;
   expireAt?: Date;
+  /** The item's id (kept as it moves), to recognise it being moved back. */
+  itemId?: string;
+  /** Set when this move takes the item back: the move it undoes. People who weren't told about that move aren't told about either. */
+  returnsMoveId?: string;
+  returnsMoveAt?: Date;
 }
 
 // ---------- Maintenance ----------

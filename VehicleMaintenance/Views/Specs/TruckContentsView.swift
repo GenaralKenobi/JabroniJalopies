@@ -343,11 +343,20 @@ struct TruckItemFormView: View {
                 } else {
                     if !fleet.moveTargets(from: vehicleId).isEmpty {
                         Section {
+                            if let homeId = item.movedFromVehicleId, item.movedAt != nil,
+                               let home = fleet.moveTargets(from: vehicleId).first(where: { $0.id == homeId }) {
+                                Button {
+                                    try? fleet.move(item, from: vehicleId, to: homeId, location: item.location)
+                                    dismiss()
+                                } label: {
+                                    Label("Move Back to \(home.displayName)", systemImage: "arrow.uturn.backward")
+                                }
+                            }
                             Button { moving = true } label: {
                                 Label("Move to Another Truck", systemImage: "arrow.left.arrow.right")
                             }
                         } footer: {
-                            Text("Everyone who can see either truck is told about the move the next time they open the app.")
+                            Text("Everyone who can see either truck is told about the move the next time they open the app. Moving it back cancels that for anyone who hadn't seen it yet.")
                         }
                     }
                     Section {

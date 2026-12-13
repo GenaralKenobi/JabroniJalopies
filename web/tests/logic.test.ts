@@ -316,3 +316,18 @@ describe('items moved between trucks', () => {
     expect(movedLabel({ movedFromName: 'Van 12', movedAt: ago(24 * 8) }, now)).toBeUndefined();
   });
 });
+
+describe('moving an item back', () => {
+  test('cancels the notice for people who had not seen it, and tells people who had', async () => {
+    const { unseenMoves, moveBeingUndone } = await import('../src/logic/logic');
+    const now = new Date();
+    const out = { id: 'm1', itemId: 'kit-1', itemName: 'Spill kit', fromVehicleId: 'van-12', fromVehicleName: 'Van 12',
+      toVehicleId: 'car-2', toVehicleName: 'Car 2', movedAt: new Date(now.getTime() - 5 * 3_600_000), movedBy: 'dan', movedByName: 'Dan' };
+    expect(moveBeingUndone('kit-1', 'Spill kit', 'car-2', 'van-12', [out])?.id).toBe('m1');
+    expect(moveBeingUndone('kit-1', 'Spill kit', 'car-2', 'truck-3', [out])).toBeUndefined();
+    const back = { ...out, id: 'm2', fromVehicleId: 'car-2', toVehicleId: 'van-12', movedAt: new Date(now.getTime() - 3_600_000),
+      returnsMoveId: 'm1', returnsMoveAt: out.movedAt };
+    expect(unseenMoves([back, out], undefined, 'me', () => true, now)).toEqual([]);
+    expect(unseenMoves([back, out], out.movedAt, 'me', () => true, now).map((m) => m.id)).toEqual(['m2']);
+  });
+});

@@ -115,3 +115,36 @@ struct ItemMoveTests {
         #expect(move("Kit", hoursAgo: 1).summary == "Kit: Van 12 → Truck 3 (Cab)")
     }
 }
+
+struct MoveBackTests {
+    private func move(_ id: String, from: String, to: String, hoursAgo: Double, returns: ItemMove? = nil) -> ItemMove {
+        var m = ItemMove(itemName: "Spill kit", fromVehicleId: from, fromVehicleName: from, toVehicleId: to, toVehicleName: to,
+                         toLocation: nil, movedAt: Date.now.addingTimeInterval(-hoursAgo * 3600), movedBy: "dan", movedByName: "Dan")
+        m.id = id
+        m.itemId = "kit-1"
+        m.returnsMoveId = returns?.id
+        m.returnsMoveAt = returns?.movedAt
+        return m
+    }
+
+    @Test func movingBackIsRecognised() {
+        let out = move("m1", from: "van-12", to: "car-2", hoursAgo: 5)
+        #expect(ItemMoves.moveBeingUndone(itemId: "kit-1", itemName: "Spill kit", from: "car-2", to: "van-12", recent: [out])?.id == "m1")
+        // Moving it on to a third truck isn't a move back.
+        #expect(ItemMoves.moveBeingUndone(itemId: "kit-1", itemName: "Spill kit", from: "car-2", to: "truck-3", recent: [out]) == nil)
+    }
+
+    @Test func peopleWhoHadntSeenTheMoveHearNothing() {
+        let out = move("m1", from: "van-12", to: "car-2", hoursAgo: 5)
+        let back = move("m2", from: "car-2", to: "van-12", hoursAgo: 1, returns: out)
+        #expect(ItemMoves.unseen([back, out], seenUpTo: nil, me: "me", canSee: { _ in true }).isEmpty)
+    }
+
+    @Test func peopleWhoSawTheMoveAreToldItWentBack() {
+        let out = move("m1", from: "van-12", to: "car-2", hoursAgo: 5)
+        let back = move("m2", from: "car-2", to: "van-12", hoursAgo: 1, returns: out)
+        let told = ItemMoves.unseen([back, out], seenUpTo: out.movedAt, me: "me", canSee: { _ in true })
+        #expect(told.map(\.id) == ["m2"])
+        #expect(told.first?.isMoveBack == true)
+    }
+}
