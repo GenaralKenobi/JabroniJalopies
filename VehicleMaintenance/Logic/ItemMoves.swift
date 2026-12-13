@@ -1,11 +1,11 @@
 import Foundation
 
-/// Telling the crew about items moved between trucks: each person sees each move once,
-/// the next time they open the app, for a few days after it happens.
+/// Telling the crew about items moved between trucks: each person sees each move once, the
+/// next time they open the app, however long that is (move records are kept for 30 days).
 enum ItemMoves {
-    /// How long after a move people are told about it, and how long a moved item shows
-    /// "Moved here from …" on its truck's list.
-    static let noticeDays = 3
+    /// Moves are kept (and can be told about) for this long; a moved item shows
+    /// "Moved here from …" on its truck's list for a week.
+    static let noticeDays = 30
     static let movedLabelDays = 7
 
     static func unseen(_ moves: [ItemMove], seenUpTo: Date?, me: String, canSee: (String) -> Bool,

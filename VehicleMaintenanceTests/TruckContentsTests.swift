@@ -89,9 +89,10 @@ struct ItemMoveTests {
 
     @Test func peopleAreToldOnceAboutOtherPeoplesRecentMoves() {
         let moves = [move("First-aid kit", hoursAgo: 14), move("Chainsaw", by: "me", hoursAgo: 10),
-                     move("Old move", hoursAgo: 24 * 5), move("Spill kit", hoursAgo: 2)]
+                     move("A week ago", hoursAgo: 24 * 7), move("Spill kit", hoursAgo: 2), move("Too old", hoursAgo: 24 * 31)]
+        // Told even if they haven't opened the app for days (records are kept 30 days).
         let unseen = ItemMoves.unseen(moves, seenUpTo: nil, me: "me", canSee: { _ in true })
-        #expect(unseen.map(\.itemName) == ["First-aid kit", "Spill kit"])
+        #expect(unseen.map(\.itemName) == ["A week ago", "First-aid kit", "Spill kit"])
         // After seeing the first one, only newer moves are left.
         let later = ItemMoves.unseen(moves, seenUpTo: moves[0].movedAt, me: "me", canSee: { _ in true })
         #expect(later.map(\.itemName) == ["Spill kit"])

@@ -718,7 +718,8 @@ export function layoutPrintColumns(doc: PrintDoc, h: {
 
 // ---------- Items moved between trucks (ItemMoves.swift) ----------
 
-export const MOVE_NOTICE_DAYS = 3;
+/** Moves are kept, and told about, for 30 days: someone away for a while still hears about them. */
+export const MOVE_NOTICE_DAYS = 30;
 export const MOVED_LABEL_DAYS = 7;
 
 /** Moves to tell this person about: other people's, recent, newer than what they've seen, on trucks they can see. */

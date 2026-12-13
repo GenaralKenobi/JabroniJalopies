@@ -309,7 +309,8 @@ describe('items moved between trucks', () => {
     // 'Hidden' goes from van-12 (visible) so it still shows; make one fully hidden:
     const hidden = { ...move('Fully hidden', 1), fromVehicleId: 'x', toVehicleId: 'y' };
     const unseen = unseenMoves([...moves, hidden], undefined, 'me', (id) => canSee(id) && id !== 'x' && id !== 'y', now);
-    expect(unseen.map((m) => m.itemName)).toEqual(['First-aid kit', 'Spill kit', 'Hidden']);
+    // 'Old' (5 days) is still told about: someone away for days still hears about moves.
+    expect(unseen.map((m) => m.itemName)).toEqual(['Old', 'First-aid kit', 'Spill kit', 'Hidden']);
     expect(unseenMoves(moves, ago(5), 'me', () => true, now).map((m) => m.itemName)).toEqual(['Spill kit', 'Hidden']);
     expect(movedLabel({ movedFromName: 'Van 12', movedAt: ago(48) }, now)).toMatch(/^Moved here from Van 12 on /);
     expect(movedLabel({ movedFromName: 'Van 12', movedAt: ago(24 * 8) }, now)).toBeUndefined();
