@@ -142,7 +142,7 @@ struct MovedItemsNotice: View {
                 Section {
                     ForEach(moves) { move in
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(move.isMoveBack ? "\(move.itemName) (moved back)" : move.itemName).font(.headline)
+                            Text(move.noticeTitle).font(.headline)
                             Label {
                                 Text("\(move.fromVehicleName) → \(move.toVehicleName)\((move.toLocation ?? "").isEmpty ? "" : " (\(move.toLocation!))")")
                             } icon: {

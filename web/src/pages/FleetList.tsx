@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Empty, OfflineBanner, Page, Section, Spinner, useFleet } from '../ui/kit';
 import { ConditionBadge, DueBadge, OverdueBadge, VehicleThumb, vehicleCondition } from './common';
 import { relativeTime, sameDay, summaryReminderStatus } from '../logic/logic';
-import { vehicleName, yearMakeModel } from '../logic/model';
+import { moveNoticeTitle, vehicleName, yearMakeModel } from '../logic/model';
 import { photoQueue } from '../data/photos';
 import { useObservable } from '../data/store';
 
@@ -66,7 +66,7 @@ function MovedItemsBanner() {
       <div className="strong" style={{ marginBottom: 6 }}>⇄ Items moved between trucks</div>
       {moves.map((m) => (
         <div key={m.id} style={{ marginBottom: 6 }}>
-          <span className="strong">{m.itemName}{m.returnsMoveId ? ' (moved back)' : ''}</span>: {m.fromVehicleName} → {m.toVehicleName}{m.toLocation ? ` (${m.toLocation})` : ''}
+          <span className="strong">{moveNoticeTitle(m)}</span>: {m.fromVehicleName} → {m.toVehicleName}{m.toLocation ? ` (${m.toLocation})` : ''}
           <div className="caption">Moved by {m.movedByName}, {relativeTime(m.movedAt)}</div>
         </div>
       ))}

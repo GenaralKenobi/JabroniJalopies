@@ -242,8 +242,14 @@ async function emulatorUser(email, password) {
     await page.getByText('⇄ Move Spill kit').click();
     await page.getByText('Spill kit').waitFor({ state: 'detached' });
     await page.goto(BASE + '/v/car-2/contents');
-    await page.getByText(/Moved here from Van 12/).waitFor();
+    await page.getByText(/On loan from Van 12/).waitFor();
     await check('item-moved');
+    // A manager says it now belongs to Car 2: no longer on loan, and the crew is told
+    await page.getByText('Spill kit').first().click();
+    await page.getByText('✓ It Now Belongs to Car 2').click();
+    await page.getByText(/On loan from Van 12/).waitFor({ state: 'detached' });
+    await page.waitForTimeout(1500);
+    await check('item-belongs');
     // Move another item over and straight back: nobody who hadn't seen it is told about either move
     await page.goto(BASE + '/v/van-12/contents');
     await page.getByText('Rain gear').first().click();
@@ -330,7 +336,8 @@ async function emulatorUser(email, password) {
     await check('driver-joined');
     // The driver is told about the move when they open the app, once
     await page.getByText('Items moved between trucks').waitFor();
-    if (!(await page.getByText(/Spill kit/).count())) failures.push('[move-notice] the moved kit is not listed');
+    if ((await page.locator('[aria-label="Items moved"]').getByText(/Spill kit/).count()) !== 1) failures.push('[move-notice] the spill kit should be listed once');
+    if (!(await page.getByText('Spill kit (now belongs to Car 2)').count())) failures.push('[move-notice] "now belongs to" is not listed');
     if (await page.locator('[aria-label="Items moved"]').getByText(/Rain gear/).count()) failures.push('[move-notice] an item moved back was still listed');
     await check('move-notice');
     await page.getByRole('button', { name: 'Got It' }).click();

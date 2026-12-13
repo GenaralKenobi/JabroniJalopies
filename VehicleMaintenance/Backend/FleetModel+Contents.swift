@@ -116,19 +116,21 @@ extension FleetModel {
 
     /// Moves an item (and everything inside it, for a kit) to another truck, and records the
     /// move so everyone who can see either truck is told the next time they open the app.
-    func move(_ item: TruckItem, from sourceId: String, to targetId: String, location: String) throws {
+    /// `permanent` (managers): the item now belongs to the other truck, rather than being on loan.
+    func move(_ item: TruckItem, from sourceId: String, to targetId: String, location: String, permanent: Bool = false) throws {
         guard let itemId = item.id, sourceId != targetId else { return }
         let fromName = vehicle(sourceId)?.displayName ?? "another truck"
         let toName = vehicle(targetId)?.displayName ?? "another truck"
         // Taking it back where it came from cancels the earlier notice for anyone who hadn't seen it.
-        let undoing = ItemMoves.moveBeingUndone(itemId: itemId, itemName: item.name, from: sourceId, to: targetId,
-                                                recent: recentMoves)
+        let undoing = permanent ? nil : ItemMoves.moveBeingUndone(itemId: itemId, itemName: item.name,
+                                                                  from: sourceId, to: targetId, recent: recentMoves)
+        let onLoan = undoing == nil && !permanent
         var moved = item
         moved.id = nil
         moved.location = location.trimmed
-        moved.movedFromName = undoing == nil ? fromName : nil
-        moved.movedFromVehicleId = undoing == nil ? sourceId : nil
-        moved.movedAt = undoing == nil ? .now : nil
+        moved.movedFromName = onLoan ? fromName : nil
+        moved.movedFromVehicleId = onLoan ? sourceId : nil
+        moved.movedAt = onLoan ? .now : nil
         moved.updatedAt = .now
         moved.updatedBy = uid
         moved.updatedByName = myName
@@ -140,12 +142,32 @@ extension FleetModel {
         record.itemId = itemId
         record.returnsMoveId = undoing?.id
         record.returnsMoveAt = undoing?.movedAt
+        record.permanent = permanent ? true : nil
         let batch = FS.db.batch()
         // The same id on the new truck, so a later move back is recognised.
         try batch.setData(from: moved, forDocument: FS.contents(fleetId, targetId).document(itemId))
         batch.deleteDocument(FS.contents(fleetId, sourceId).document(itemId))
         try batch.setData(from: record, forDocument: FS.itemMoves(fleetId).document())
         commitInBackground(batch, "Moving \(item.name)")
+    }
+
+    /// Managers: an item on loan here now belongs to this truck. Clears "On loan" and tells the crew.
+    func makePermanent(_ item: TruckItem, vehicle vehicleId: String) throws {
+        guard let itemId = item.id, let homeId = item.movedFromVehicleId else { return }
+        let toName = vehicle(vehicleId)?.displayName ?? "this truck"
+        var record = ItemMove(itemName: item.name, fromVehicleId: homeId, fromVehicleName: item.movedFromName ?? "another truck",
+                              toVehicleId: vehicleId, toVehicleName: toName,
+                              toLocation: item.location.isEmpty ? nil : item.location,
+                              movedAt: .now, movedBy: uid, movedByName: myName,
+                              expireAt: Calendar.current.date(byAdding: .day, value: 30, to: .now))
+        record.itemId = itemId
+        record.permanent = true
+        let batch = FS.db.batch()
+        batch.updateData(["movedFromName": FieldValue.delete(), "movedFromVehicleId": FieldValue.delete(),
+                          "movedAt": FieldValue.delete(), "updatedAt": Date.now, "updatedBy": uid, "updatedByName": myName],
+                         forDocument: FS.contents(fleetId, vehicleId).document(itemId))
+        try batch.setData(from: record, forDocument: FS.itemMoves(fleetId).document())
+        commitInBackground(batch, "Updating \(item.name)")
     }
 
     /// Moves this person hasn't been told about yet, on trucks they can see (not their own moves).

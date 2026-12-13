@@ -90,11 +90,14 @@ struct TruckItem: Codable, Identifiable, Hashable {
     var updatedByName: String?
     /// What's inside it, for a kit such as a first-aid kit (gauze, eyewash, tourniquet…).
     var parts: [KitPart]? = nil
-    /// Set when the item was moved here from another truck, shown on the list for a few days.
+    /// Set while the item is on loan from another truck (moved here, not yet moved back or
+    /// made this truck's own by a manager): shown as "On loan from Van 12".
     var movedFromName: String? = nil
     var movedAt: Date? = nil
-    /// The truck it came from, for "Move Back".
+    /// The truck it's on loan from, for "Move Back".
     var movedFromVehicleId: String? = nil
+
+    var isOnLoan: Bool { movedFromVehicleId != nil && movedAt != nil }
 
     static func new(location: String = "") -> TruckItem {
         TruckItem(name: "", quantity: nil, location: location, notes: "")
@@ -122,8 +125,18 @@ struct ItemMove: Codable, Identifiable, Hashable {
     /// People who weren't told about that move aren't told about either.
     var returnsMoveId: String? = nil
     var returnsMoveAt: Date? = nil
+    /// A manager said the item now belongs to the truck it went to (not just on loan).
+    var permanent: Bool? = nil
 
     var isMoveBack: Bool { returnsMoveId != nil }
+    var isPermanent: Bool { permanent == true }
+
+    /// How the notice describes it: "(moved back)" / "(now belongs to Car 2)".
+    var noticeTitle: String {
+        if isMoveBack { return "\(itemName) (moved back)" }
+        if isPermanent { return "\(itemName) (now belongs to \(toVehicleName))" }
+        return itemName
+    }
 
     /// "First-aid kit: Van 12 → Truck 3 (Cab)"
     var summary: String {

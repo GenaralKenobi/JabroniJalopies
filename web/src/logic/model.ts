@@ -176,7 +176,16 @@ export interface ItemMove {
   /** Set when this move takes the item back: the move it undoes. People who weren't told about that move aren't told about either. */
   returnsMoveId?: string;
   returnsMoveAt?: Date;
+  /** A manager said the item now belongs to the truck it went to (not just on loan). */
+  permanent?: boolean;
 }
+
+/** On loan from another truck: moved here, not yet moved back or made this truck's own. */
+export const isOnLoan = (item: Pick<TruckItem, 'movedFromVehicleId' | 'movedAt'>) => !!item.movedFromVehicleId && !!item.movedAt;
+
+/** How a move notice describes it: "(moved back)" / "(now belongs to Car 2)". */
+export const moveNoticeTitle = (m: ItemMove) =>
+  m.returnsMoveId ? `${m.itemName} (moved back)` : m.permanent ? `${m.itemName} (now belongs to ${m.toVehicleName})` : m.itemName;
 
 // ---------- Maintenance ----------
 

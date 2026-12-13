@@ -343,13 +343,22 @@ struct TruckItemFormView: View {
                 } else {
                     if !fleet.moveTargets(from: vehicleId).isEmpty {
                         Section {
-                            if let homeId = item.movedFromVehicleId, item.movedAt != nil,
+                            if item.isOnLoan, let homeId = item.movedFromVehicleId,
                                let home = fleet.moveTargets(from: vehicleId).first(where: { $0.id == homeId }) {
                                 Button {
                                     try? fleet.move(item, from: vehicleId, to: homeId, location: item.location)
                                     dismiss()
                                 } label: {
                                     Label("Move Back to \(home.displayName)", systemImage: "arrow.uturn.backward")
+                                }
+                            }
+                            if item.isOnLoan, fleet.isManager {
+                                Button {
+                                    try? fleet.makePermanent(item, vehicle: vehicleId)
+                                    dismiss()
+                                } label: {
+                                    Label("It Now Belongs to \(fleet.vehicle(vehicleId)?.displayName ?? "This Truck")",
+                                          systemImage: "checkmark.seal")
                                 }
                             }
                             Button { moving = true } label: {
@@ -461,6 +470,7 @@ struct MoveItemView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var targetId = ""
     @State private var location: String
+    @State private var permanent = false
     @State private var errorMessage: String?
 
     init(item: TruckItem, vehicleId: String, onMoved: @escaping () -> Void) {
@@ -482,10 +492,13 @@ struct MoveItemView: View {
                     }
                     TextField("Where on that truck (e.g. Cab)", text: $location)
                         .textInputAutocapitalization(.words)
+                    if fleet.isManager {
+                        Toggle("It now belongs to that truck", isOn: $permanent)
+                    }
                 } header: {
                     Text(item.name)
                 } footer: {
-                    Text("It's taken off \(fleet.vehicle(vehicleId)?.displayName ?? "this truck") and added to the other truck\(item.parts?.isEmpty == false ? " with everything inside it" : ""). Everyone who can see either truck is told the next time they open the app.")
+                    Text("It's taken off \(fleet.vehicle(vehicleId)?.displayName ?? "this truck") and added to the other truck\(item.parts?.isEmpty == false ? " with everything inside it" : ""), marked \"On loan\" until it's moved back\(fleet.isManager ? " (unless it now belongs to that truck)" : ""). Everyone who can see either truck is told the next time they open the app.")
                 }
                 if let errorMessage {
                     Text(errorMessage).foregroundStyle(.red)
@@ -498,7 +511,7 @@ struct MoveItemView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Move") {
                         do {
-                            try fleet.move(item, from: vehicleId, to: targetId, location: location)
+                            try fleet.move(item, from: vehicleId, to: targetId, location: location, permanent: permanent)
                             dismiss()
                             onMoved()
                         } catch {

@@ -312,8 +312,8 @@ describe('items moved between trucks', () => {
     // 'Old' (5 days) is still told about: someone away for days still hears about moves.
     expect(unseen.map((m) => m.itemName)).toEqual(['Old', 'First-aid kit', 'Spill kit', 'Hidden']);
     expect(unseenMoves(moves, ago(5), 'me', () => true, now).map((m) => m.itemName)).toEqual(['Spill kit', 'Hidden']);
-    expect(movedLabel({ movedFromName: 'Van 12', movedAt: ago(48) }, now)).toMatch(/^Moved here from Van 12 on /);
-    expect(movedLabel({ movedFromName: 'Van 12', movedAt: ago(24 * 8) }, now)).toBeUndefined();
+    expect(movedLabel({ movedFromName: 'Van 12', movedAt: ago(24 * 20), movedFromVehicleId: 'van-12' })).toMatch(/^On loan from Van 12 since /);
+    expect(movedLabel({ movedFromName: 'Van 12', movedAt: ago(48) })).toBeUndefined();
   });
 });
 
@@ -329,5 +329,19 @@ describe('moving an item back', () => {
       returnsMoveId: 'm1', returnsMoveAt: out.movedAt };
     expect(unseenMoves([back, out], undefined, 'me', () => true, now)).toEqual([]);
     expect(unseenMoves([back, out], out.movedAt, 'me', () => true, now).map((m) => m.id)).toEqual(['m2']);
+  });
+});
+
+describe('items that now belong to another truck', () => {
+  test('are not undone by moving back, and the notice says where they belong', async () => {
+    const { moveBeingUndone } = await import('../src/logic/logic');
+    const { moveNoticeTitle } = await import('../src/logic/model');
+    const out = { id: 'm1', itemId: 'kit-1', itemName: 'Spill kit', fromVehicleId: 'van-12', fromVehicleName: 'Van 12',
+      toVehicleId: 'car-2', toVehicleName: 'Car 2', movedAt: new Date(), movedBy: 'mia', movedByName: 'Mia', permanent: true };
+    expect(moveBeingUndone('kit-1', 'Spill kit', 'car-2', 'van-12', [out])).toBeUndefined();
+    expect(moveNoticeTitle(out)).toBe('Spill kit (now belongs to Car 2)');
+    const { unseenMoves } = await import('../src/logic/logic');
+    const loan = { ...out, id: 'm0', permanent: undefined, movedAt: new Date(Date.now() - 3_600_000) };
+    expect(unseenMoves([out, loan], undefined, 'dan', () => true).map((m) => m.id)).toEqual(['m1']);
   });
 });

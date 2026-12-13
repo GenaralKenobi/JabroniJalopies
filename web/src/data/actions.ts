@@ -182,7 +182,7 @@ export function saveTruckItem(s: FleetStore, vehicleId: string, item: Partial<Tr
     name: item.name.trim(), location: (item.location ?? '').trim(), notes: (item.notes ?? '').trim(),
     quantity: item.quantity, updatedAt: new Date(), updatedBy: s.uid, updatedByName: s.myName,
     parts: parts.length ? parts : undefined,
-    movedFromName: item.movedFromName, movedAt: item.movedAt,
+    movedFromName: item.movedFromName, movedAt: item.movedAt, movedFromVehicleId: item.movedFromVehicleId,
   };
   const ref = item.id ? doc(P.contents(s.fleetId, vehicleId), item.id) : doc(P.contents(s.fleetId, vehicleId));
   inBackground(writeBatch(fb().db).set(ref, toFirestore(record)).commit(), `Saving ${record.name}`);
@@ -192,7 +192,7 @@ export function saveTruckItem(s: FleetStore, vehicleId: string, item: Partial<Tr
  * Moves an item (a kit and everything in it, too) to another truck, and records the move so
  * everyone who can see either truck is told the next time they open the app (FleetModel+Contents.swift).
  */
-export function moveTruckItem(s: FleetStore, item: TruckItem, fromVehicleId: string, toVehicleId: string, location: string) {
+export function moveTruckItem(s: FleetStore, item: TruckItem, fromVehicleId: string, toVehicleId: string, location: string, permanent = false) {
   if (fromVehicleId === toVehicleId) return;
   const nameOf = (vehicleId: string) => { const v = s.vehicle(vehicleId); return v ? vehicleName(v) : 'another truck'; };
   const fromName = nameOf(fromVehicleId);
@@ -200,17 +200,18 @@ export function moveTruckItem(s: FleetStore, item: TruckItem, fromVehicleId: str
   const now = new Date();
   const { id, ...rest } = item;
   // Taking it back where it came from cancels the earlier notice for anyone who hadn't seen it.
-  const undoing = moveBeingUndone(id, item.name, fromVehicleId, toVehicleId, s.recentMoves);
+  const undoing = permanent ? undefined : moveBeingUndone(id, item.name, fromVehicleId, toVehicleId, s.recentMoves);
+  const onLoan = !undoing && !permanent;
   const moved = {
     ...rest, location: location.trim(), updatedAt: now, updatedBy: s.uid, updatedByName: s.myName,
-    movedFromName: undoing ? undefined : fromName, movedAt: undoing ? undefined : now,
-    movedFromVehicleId: undoing ? undefined : fromVehicleId,
+    movedFromName: onLoan ? fromName : undefined, movedAt: onLoan ? now : undefined,
+    movedFromVehicleId: onLoan ? fromVehicleId : undefined,
   };
   const record: Omit<ItemMove, 'id'> = {
     itemName: item.name, fromVehicleId, fromVehicleName: fromName, toVehicleId, toVehicleName: toName,
     toLocation: location.trim() || undefined, movedAt: now, movedBy: s.uid, movedByName: s.myName,
     expireAt: new Date(now.getTime() + 30 * 86_400_000),
-    itemId: id, returnsMoveId: undoing?.id, returnsMoveAt: undoing?.movedAt,
+    itemId: id, returnsMoveId: undoing?.id, returnsMoveAt: undoing?.movedAt, permanent: permanent || undefined,
   };
   const b = writeBatch(fb().db);
   // The same id on the new truck, so a later move back is recognised.
@@ -218,6 +219,26 @@ export function moveTruckItem(s: FleetStore, item: TruckItem, fromVehicleId: str
   b.delete(doc(P.contents(s.fleetId, fromVehicleId), id));
   b.set(doc(P.itemMoves(s.fleetId)), toFirestore(record));
   inBackground(b.commit(), `Moving ${item.name}`);
+}
+
+/** Managers: an item on loan here now belongs to this truck. Clears "On loan" and tells the crew. */
+export function makeItemPermanent(s: FleetStore, item: TruckItem, vehicleId: string) {
+  if (!item.movedFromVehicleId) return;
+  const v = s.vehicle(vehicleId);
+  const now = new Date();
+  const record: Omit<ItemMove, 'id'> = {
+    itemName: item.name, fromVehicleId: item.movedFromVehicleId, fromVehicleName: item.movedFromName ?? 'another truck',
+    toVehicleId: vehicleId, toVehicleName: v ? vehicleName(v) : 'this truck', toLocation: item.location || undefined,
+    movedAt: now, movedBy: s.uid, movedByName: s.myName, expireAt: new Date(now.getTime() + 30 * 86_400_000),
+    itemId: item.id, permanent: true,
+  };
+  const b = writeBatch(fb().db);
+  b.update(doc(P.contents(s.fleetId, vehicleId), item.id), {
+    movedFromName: deleteField(), movedFromVehicleId: deleteField(), movedAt: deleteField(),
+    updatedAt: now, updatedBy: s.uid, updatedByName: s.myName,
+  });
+  b.set(doc(P.itemMoves(s.fleetId)), toFirestore(record));
+  inBackground(b.commit(), `Updating ${item.name}`);
 }
 
 // Written out by hand: toFirestore drops `id` keys, and the app needs each kit's and part's id.

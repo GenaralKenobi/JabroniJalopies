@@ -104,13 +104,14 @@ struct ItemMoveTests {
         #expect(ItemMoves.unseen(moves, seenUpTo: nil, me: "me", canSee: { $0 == "truck-3" }).count == 1)
     }
 
-    @Test func movedLabelShowsForAWeek() {
+    @Test func onLoanLabelStaysUntilMovedBackOrMadePermanent() {
         var item = TruckItem.new()
         item.name = "First-aid kit"
         item.movedFromName = "Van 12"
-        item.movedAt = Date.now.addingTimeInterval(-2 * 86400)
-        #expect(ItemMoves.movedLabel(item)?.hasPrefix("Moved here from Van 12 on ") == true)
-        item.movedAt = Date.now.addingTimeInterval(-8 * 86400)
+        item.movedFromVehicleId = "van-12"
+        item.movedAt = Date.now.addingTimeInterval(-20 * 86400)
+        #expect(ItemMoves.movedLabel(item)?.hasPrefix("On loan from Van 12 since ") == true)
+        item.movedFromVehicleId = nil
         #expect(ItemMoves.movedLabel(item) == nil)
         #expect(move("Kit", hoursAgo: 1).summary == "Kit: Van 12 → Truck 3 (Cab)")
     }
@@ -146,5 +147,31 @@ struct MoveBackTests {
         let told = ItemMoves.unseen([back, out], seenUpTo: out.movedAt, me: "me", canSee: { _ in true })
         #expect(told.map(\.id) == ["m2"])
         #expect(told.first?.isMoveBack == true)
+    }
+}
+
+
+struct PermanentMoveTests {
+    @Test func permanentMovesAreNotUndoneByMovingBackAndSayWhereTheyBelong() {
+        var out = ItemMove(itemName: "Spill kit", fromVehicleId: "van-12", fromVehicleName: "Van 12", toVehicleId: "car-2",
+                           toVehicleName: "Car 2", toLocation: nil, movedAt: .now, movedBy: "mia", movedByName: "Mia")
+        out.id = "m1"
+        out.itemId = "kit-1"
+        out.permanent = true
+        #expect(ItemMoves.moveBeingUndone(itemId: "kit-1", itemName: "Spill kit", from: "car-2", to: "van-12", recent: [out]) == nil)
+        #expect(out.noticeTitle == "Spill kit (now belongs to Car 2)")
+    }
+
+    @Test func aLoanMadePermanentIsToldAboutOnce() {
+        var loan = ItemMove(itemName: "Spill kit", fromVehicleId: "van-12", fromVehicleName: "Van 12", toVehicleId: "car-2",
+                            toVehicleName: "Car 2", toLocation: nil, movedAt: Date.now.addingTimeInterval(-3600), movedBy: "mia", movedByName: "Mia")
+        loan.id = "m1"
+        loan.itemId = "kit-1"
+        var belongs = loan
+        belongs.id = "m2"
+        belongs.movedAt = .now
+        belongs.permanent = true
+        let told = ItemMoves.unseen([belongs, loan], seenUpTo: nil, me: "dan", canSee: { _ in true })
+        #expect(told.map(\.id) == ["m2"])
     }
 }

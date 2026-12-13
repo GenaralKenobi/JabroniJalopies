@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Empty, Field, Page, Row, Section, confirmAction, useFleet } from '../ui/kit';
 import { useContents } from '../data/records';
-import { copyContents, deleteKit, deleteTruckItem, moveTruckItem, saveKit, saveTruckItem, setTruckLead } from '../data/actions';
+import { copyContents, deleteKit, deleteTruckItem, makeItemPermanent, moveTruckItem, saveKit, saveTruckItem, setTruckLead } from '../data/actions';
 import { contentsLocations, groupContents, movedLabel, parseIntLenient, partsText, relativeTime } from '../logic/logic';
-import { vehicleName, type KitPart, type TruckItem } from '../logic/model';
+import { isOnLoan, vehicleName, type KitPart, type TruckItem } from '../logic/model';
 import { friendlyError } from '../data/store';
 
 export function ContentsPage() {
@@ -18,6 +18,7 @@ export function ContentsPage() {
   const [kitSaved, setKitSaved] = useState(false);
   const [moveTo, setMoveTo] = useState('');
   const [moveLocation, setMoveLocation] = useState<string>();
+  const [movePermanent, setMovePermanent] = useState(false);
   const newPart = (name = '', quantity?: number): KitPart => ({ id: crypto.randomUUID().toUpperCase(), name, quantity });
   const kits = [...(fleet.fleet?.kits ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   if (!vehicle) return <Page back title="Truck"><Empty title="Vehicle not found" /></Page>;
@@ -65,7 +66,14 @@ export function ContentsPage() {
           )}
         </Section>
         <Section plain><button className="btn" disabled={!editing.name.trim()} onClick={() => { saveTruckItem(fleet, vehicleId, editing); setEditing(undefined); setKitSaved(false); }}>Save</button></Section>
-        {editing.id && editing.movedAt && moveTargets.some((v) => v.id === editing.movedFromVehicleId) && (
+        {editing.id && isOnLoan(editing) && fleet.isManager && (
+          <Section footer="It stops being on loan: it's part of this truck now, and the crew is told.">
+            <Row className="accent" chevron={false} onClick={() => { makeItemPermanent(fleet, editing as TruckItem, vehicleId); setEditing(undefined); }}>
+              ✓ It Now Belongs to {vehicleName(vehicle)}
+            </Row>
+          </Section>
+        )}
+        {editing.id && isOnLoan(editing) && moveTargets.some((v) => v.id === editing.movedFromVehicleId) && (
           <Section footer="Takes it back where it came from. Anyone who hadn't seen the first move isn't told about either.">
             <Row className="accent" chevron={false} onClick={() => {
               moveTruckItem(fleet, editing as TruckItem, vehicleId, editing.movedFromVehicleId!, editing.location ?? '');
@@ -83,9 +91,15 @@ export function ContentsPage() {
             </Field>
             <Field label="Where"><input className="right" placeholder="e.g. Cab" value={moveLocation ?? editing.location ?? ''}
               onChange={(e) => setMoveLocation(e.target.value)} aria-label="Where on that truck" /></Field>
+            {fleet.isManager && (
+              <label className="row" style={{ cursor: 'pointer' }}>
+                <span className="grow">It now belongs to that truck<div className="caption">Otherwise it shows "On loan" until it's moved back.</div></span>
+                <input type="checkbox" className="toggle" checked={movePermanent} onChange={(e) => setMovePermanent(e.target.checked)} aria-label="It now belongs to that truck" />
+              </label>
+            )}
             <Row className="accent" chevron={false} disabled={!moveTo} onClick={() => {
-              moveTruckItem(fleet, editing as TruckItem, vehicleId, moveTo, moveLocation ?? editing.location ?? '');
-              setEditing(undefined); setMoveTo(''); setMoveLocation(undefined);
+              moveTruckItem(fleet, editing as TruckItem, vehicleId, moveTo, moveLocation ?? editing.location ?? '', movePermanent);
+              setEditing(undefined); setMoveTo(''); setMoveLocation(undefined); setMovePermanent(false);
             }}>⇄ Move {editing.name || 'Item'}</Row>
           </Section>
         )}
