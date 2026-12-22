@@ -33,6 +33,13 @@ describe('VINs', () => {
     expect(readVinResult(VIN, { ...result, Make: '' })).toBeUndefined();
   });
 
+  test('tidies wording real vehicles come back with', () => {
+    const specs = readVinResult(VIN, { ...result, EngineModel: '3.5L V6 Cyclone', DriveType: '4WD/4-Wheel Drive/4x4',
+      GVWR: 'Class 1: 6,000 lb or less (2,722 kg or less)', GVWR_to: '' })!.specs;
+    const found = Object.fromEntries(specs.map((s) => [s.label, s.value]));
+    expect([found.Engine, found['Drive type'], found.GVWR]).toEqual(['3.5L V6 Cyclone', '4WD', 'Class 1: 6,000 lb or less']);
+  });
+
   test('fills only empty specs, and running it twice changes nothing', () => {
     const sections = defaultSpecSections();
     sections[0].rows.find((r) => r.label === 'Fuel type')!.value = 'E85';

@@ -59,6 +59,15 @@ struct VINTests {
         #expect(throws: AppError.self) { try VINLookup.parse(Data("<html>".utf8), vin: vin) }
     }
 
+    @Test func tidiesWordingRealVehiclesComeBackWith() throws {
+        let specs = try #require(try details(["EngineModel": "3.5L V6 Cyclone", "DriveType": "4WD/4-Wheel Drive/4x4",
+                                              "GVWR": "Class 1: 6,000 lb or less (2,722 kg or less)"])).specs
+        func value(_ label: String) -> String? { specs.first { $0.label == label }?.value }
+        #expect(value("Engine") == "3.5L V6 Cyclone")
+        #expect(value("Drive type") == "4WD")
+        #expect(value("GVWR") == "Class 1: 6,000 lb or less")
+    }
+
     @Test func fillsOnlyEmptySpecs() throws {
         let found = try #require(try details())
         var sections = SpecDefaults.sections()
@@ -75,10 +84,12 @@ struct VINTests {
 
     @Test func correctedVINTakesBackOnlyWhatItFilledIn() throws {
         let found = try #require(try details())
-        var year = 2026, make = "", model = "Transit 250"
-        let fill = VINFormFill.apply(found, year: &year, make: &make, model: &model, yearIsDefault: true)
-        #expect(year == 2021 && make == "Ford" && model == "Transit 250")
-        fill.undo(year: &year, make: &make, model: &model, defaultYear: 2026)
-        #expect(year == 2026 && make.isEmpty && model == "Transit 250")
+        var vehicle = Vehicle.new()
+        vehicle.year = 2026
+        vehicle.model = "Transit 250"
+        let fill = VINFormFill.apply(found, to: &vehicle, yearIsDefault: true)
+        #expect(vehicle.yearMakeModel == "2021 Ford Transit 250")
+        fill.undo(in: &vehicle, defaultYear: 2026)
+        #expect(vehicle.yearMakeModel == "2026 Transit 250")
     }
 }

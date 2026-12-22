@@ -237,7 +237,7 @@ struct VehicleFormView: View {
         vinBeingLookedUp = nil
         vinProblem = nil
         vinDetails = nil
-        vinFill.undo(year: &draft.year, make: &draft.make, model: &draft.model, defaultYear: Vehicle.new().year)
+        vinFill.undo(in: &draft, defaultYear: Vehicle.new().year)
         vinFill = VINFormFill()
     }
 
@@ -251,8 +251,7 @@ struct VehicleFormView: View {
                 let details = try await VINLookup.details(for: vin)
                 guard !Task.isCancelled else { return }
                 vinDetails = details
-                vinFill = VINFormFill.apply(details, year: &draft.year, make: &draft.make, model: &draft.model,
-                                            yearIsDefault: original == nil && !yearWasPicked)
+                vinFill = VINFormFill.apply(details, to: &draft, yearIsDefault: original == nil && !yearWasPicked)
             } catch {
                 guard !Task.isCancelled else { return }
                 vinProblem = error.localizedDescription

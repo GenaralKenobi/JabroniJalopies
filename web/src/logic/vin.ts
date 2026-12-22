@@ -45,7 +45,7 @@ export function readVinResult(vin: string, result: Record<string, unknown>): Vin
     ['Engine', engine(field('DisplacementL'), field('EngineConfiguration'), field('EngineCylinders'), field('EngineModel'))],
     ['Fuel type', [field('FuelTypePrimary'), field('FuelTypeSecondary')].filter(Boolean).join(' / ')],
     ['Transmission', [speeds && `${speeds}-speed`, field('TransmissionStyle')].filter(Boolean).join(' ')],
-    ['Drive type', field('DriveType')],
+    ['Drive type', field('DriveType').split('/')[0]], // "4WD/4-Wheel Drive/4x4"
     ['Brake system', field('BrakeSystemType')],
     ['GVWR', weight(field('GVWR'), field('GVWR_to'))],
   ];
@@ -63,12 +63,14 @@ function tidyMake(make: string): string {
 
 function engine(liters: string, layout: string, cylinders: string, model: string): string {
   const kind = { 'v-shaped': `V${cylinders}`, 'in-line': `Inline-${cylinders}` }[layout.toLowerCase()] ?? `${cylinders}-cylinder`;
-  return [Number(liters) > 0 && `${Number(liters).toFixed(1)}L`, cylinders && kind, model].filter(Boolean).join(' ');
+  const size = [Number(liters) > 0 && `${Number(liters).toFixed(1)}L`, cylinders && kind].filter(Boolean).join(' ');
+  // Some makers repeat the size in the engine's name.
+  return model.startsWith(size) ? model : [size, model].filter(Boolean).join(' ');
 }
 
 /** NHTSA gives a weight class, sometimes as a from–to pair, with kilograms in brackets that are left out here. */
 function weight(from: string, to: string): string {
-  const pounds = (text: string) => text.replace(/\s*\([^)]*kg\)/g, '').trim();
+  const pounds = (text: string) => text.replace(/\s*\([^)]*kg[^)]*\)/g, '').trim();
   return [...new Set([pounds(from), pounds(to)].filter(Boolean))].join(' to ');
 }
 

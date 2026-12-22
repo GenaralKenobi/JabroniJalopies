@@ -47,7 +47,7 @@ struct VINDetails: Equatable {
         let speeds = field("TransmissionSpeeds")
         add("Transmission", [speeds.isEmpty ? "" : "\(speeds)-speed", field("TransmissionStyle")]
             .filter { !$0.isEmpty }.joined(separator: " "))
-        add("Drive type", field("DriveType"))
+        add("Drive type", field("DriveType").components(separatedBy: "/")[0]) // "4WD/4-Wheel Drive/4x4"
         add("Brake system", field("BrakeSystemType"))
         add("GVWR", Self.weight(from: field("GVWR"), to: field("GVWR_to")))
         self.specs = specs
@@ -99,14 +99,16 @@ struct VINDetails: Equatable {
             default: parts.append("\(cylinders)-cylinder")
             }
         }
-        if !model.isEmpty { parts.append(model) }
-        return parts.joined(separator: " ")
+        let size = parts.joined(separator: " ")
+        // Some makers repeat the size in the engine's name.
+        if model.hasPrefix(size) { return model }
+        return model.isEmpty ? size : "\(size) \(model)"
     }
 
     /// NHTSA gives a weight class, sometimes as a from–to pair, with kilograms in brackets that are left out here.
     static func weight(from: String, to: String) -> String {
         func pounds(_ text: String) -> String {
-            text.replacingOccurrences(of: #"\s*\([^)]*kg\)"#, with: "", options: .regularExpression).trimmed
+            text.replacingOccurrences(of: #"\s*\([^)]*kg[^)]*\)"#, with: "", options: .regularExpression).trimmed
         }
         let low = pounds(from), high = pounds(to)
         return high.isEmpty || high == low ? low : low.isEmpty ? high : "\(low) to \(high)"
@@ -121,28 +123,27 @@ struct VINFormFill: Equatable {
     private var model: String?
 
     /// - Parameter yearIsDefault: the form's year is just the starting value, not one somebody picked.
-    static func apply(_ details: VINDetails, year: inout Int, make: inout String, model: inout String,
-                      yearIsDefault: Bool) -> VINFormFill {
+    static func apply(_ details: VINDetails, to vehicle: inout Vehicle, yearIsDefault: Bool) -> VINFormFill {
         var fill = VINFormFill()
-        if yearIsDefault, let value = details.year {
-            year = value
-            fill.year = value
+        if yearIsDefault, let year = details.year {
+            vehicle.year = year
+            fill.year = year
         }
-        if make.trimmed.isEmpty {
-            make = details.make
+        if vehicle.make.trimmed.isEmpty {
+            vehicle.make = details.make
             fill.make = details.make
         }
-        if model.trimmed.isEmpty, !details.model.isEmpty {
-            model = details.model
+        if vehicle.model.trimmed.isEmpty, !details.model.isEmpty {
+            vehicle.model = details.model
             fill.model = details.model
         }
         return fill
     }
 
     /// Removes what was filled in, unless it's been edited since.
-    func undo(year: inout Int, make: inout String, model: inout String, defaultYear: Int) {
-        if let value = self.year, year == value { year = defaultYear }
-        if let value = self.make, make == value { make = "" }
-        if let value = self.model, model == value { model = "" }
+    func undo(in vehicle: inout Vehicle, defaultYear: Int) {
+        if let year, vehicle.year == year { vehicle.year = defaultYear }
+        if let make, vehicle.make == make { vehicle.make = "" }
+        if let model, vehicle.model == model { vehicle.model = "" }
     }
 }
