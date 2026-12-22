@@ -226,6 +226,7 @@ jobs:
           shoot 12-rope light -initialTab fleet -demoScreen equipment-detail
           shoot 13-chain-totals light -initialTab settings -demoScreen chains
           shoot 14-equipment light -initialTab settings -demoScreen equipment
+          shoot 14b-new-vehicle light -initialTab fleet -demoScreen newvehicle
           shoot 15-fleet-dark dark -initialTab fleet
           shoot 16-vehicle-dark dark -initialTab fleet -demoScreen vehicle
 

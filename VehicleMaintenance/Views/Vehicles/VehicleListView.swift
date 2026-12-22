@@ -96,6 +96,10 @@ struct VehicleListView: View {
     }
 
     private func openDemoScreenIfNeeded() {
+        if !didOpenDemoScreen, DemoConfig.screen == "newvehicle" {
+            didOpenDemoScreen = true
+            showingAddVehicle = true
+        }
         guard !didOpenDemoScreen, let screen = DemoConfig.screen,
               ["vehicle", "specs", "contents", "checklist", "defect", "truckchains", "equipment-detail"].contains(screen),
               !fleet.vehicles.isEmpty, fleet.openDefects.count >= fleet.vehicles.count,
