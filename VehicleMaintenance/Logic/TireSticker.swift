@@ -74,7 +74,7 @@ struct TireSticker: Equatable {
             }
         }
         // No labels were readable, but the size was.
-        if front.size == nil, rear.size == nil, spare.size == nil { front.size = Self.sizes(in: text).first }
+        if front.size == nil, rear.size == nil, spare.size == nil { front.size = Self.sizes(in: text).first ?? nil }
     }
 
     init() {}
