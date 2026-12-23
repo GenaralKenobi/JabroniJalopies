@@ -46,7 +46,7 @@ struct TireAndOilSection: View {
             }
 
             ForEach(SetupSpec.allCases) { spec in
-                LabeledContent(spec.label) {
+                LabeledContent(spec.title) {
                     TextField(placeholder(for: spec), text: Binding(
                         get: { values[spec] ?? "" },
                         set: { values[spec] = $0 }
@@ -69,7 +69,7 @@ struct TireAndOilSection: View {
         case .tireSize: "e.g. LT245/75R17"
         case .engineOil: "e.g. 5W-30"
         case .oilCapacity: "e.g. 6 qt"
-        default: "PSI"
+        default: "PSI when cold"
         }
     }
 
@@ -101,7 +101,7 @@ struct TireAndOilSection: View {
             (.sparePressure, sticker.spare.pressure.map(String.init)),
         ]
         for case let (spec, value?) in found { values[spec] = value }
-        let missing = found.filter { $0.1 == nil }.map(\.0.label)
+        let missing = found.filter { $0.1 == nil }.map(\.0.title)
         message = "Check these against the sticker before saving."
             + (missing.isEmpty ? "" : " Not found: \(missing.joined(separator: ", ")).")
     }

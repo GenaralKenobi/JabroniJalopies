@@ -12,6 +12,15 @@ enum SetupSpec: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var label: String { rawValue }
+    /// Short enough for the form; the box itself says PSI.
+    var title: String {
+        switch self {
+        case .frontPressure: "Front pressure"
+        case .rearPressure: "Rear pressure"
+        case .sparePressure: "Spare pressure"
+        default: label
+        }
+    }
 
     var isPressure: Bool { [.frontPressure, .rearPressure, .sparePressure].contains(self) }
 
