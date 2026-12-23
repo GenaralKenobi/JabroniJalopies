@@ -39,7 +39,7 @@ If you use the app as a member of a fleet, your fleet's managers can see the inf
 
 - **No location tracking.** The app doesn't use GPS. When you attach a photo, the app re-processes it, which removes embedded location data.
 - **No advertising, analytics or tracking.** We don't use advertising identifiers, analytics tools or third-party tracking. We don't sell or share personal information for advertising.
-- **No contacts and no other photos.** The app only accesses photos you choose to attach, and the camera only when you choose to take a photo or scan a VIN.
+- **No contacts and no other photos.** The app only accesses photos you choose to attach, and the camera only when you choose to take a photo or scan a VIN or tire sticker.
 - **No access to your calendar.** When you add a reminder or a planned day to your calendar, the phone's own New Event screen opens and you choose whether to save it. The app can't read your calendar, and the event is then kept by your calendar service (for example iCloud or Google), not by us.
 
 ## Who can see your information
@@ -49,7 +49,7 @@ If you use the app as a member of a fleet, your fleet's managers can see the inf
   - Drivers can see the vehicles they have access to, those vehicles' defects and checklists, and fellow members' names and roles. Drivers can't see other members' email addresses or phone numbers, or service costs; only managers can.
 - **Our service providers:** Google Firebase (Google Cloud) hosts the database, authentication, photo storage and notification delivery on our behalf, under Google's data processing terms. Apple delivers notifications to iPhones. Under Google's terms, Google doesn't use this data to target ads.
 - **Us (Tailgate Labs):** as the people who run the app, we can technically access the database and photo storage, including every fleet's records and photos. We only do so to operate, support and secure the app, for example to fix a problem you report, at a fleet's request, or to investigate misuse. We don't browse fleets' data for any other reason, and we don't sell it or use it for advertising.
-- **The US government's vehicle database (NHTSA):** when a manager scans or types a VIN while adding or editing a vehicle, the app or website sends that VIN to NHTSA's public database to look up the vehicle's details. Only the VIN is sent, with no name, email or fleet information; like any website, NHTSA can see the device's IP address. VINs are scanned on the phone, and no picture is saved or sent.
+- **The US government's vehicle database (NHTSA):** when a manager scans or types a VIN while adding or editing a vehicle, the app or website sends that VIN to NHTSA's public database to look up the vehicle's details. Only the VIN is sent, with no name, email or fleet information; like any website, NHTSA can see the device's IP address. VINs and tire stickers are read on the phone, and those pictures aren't saved or sent.
 - **Legal requirements:** we, or our providers, may disclose information if required by law.
 
 Members of one fleet can't see another fleet's data through the app. This is enforced by server-side security rules, not just hidden in the app.

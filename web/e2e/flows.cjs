@@ -293,6 +293,10 @@ async function emulatorUser(email, password) {
     const filledIn = [await field('Year'), await field('Make'), await field('Model')].join(' ');
     if (filledIn !== '2021 Ford Transit') failures.push(`[vehicle-vin] Expected 2021 Ford Transit, saw: ${filledIn}`);
     await check('vehicle-vin');
+    await page.getByLabel('Tire size').fill('235/65R16C');
+    await page.getByLabel('Oil capacity').fill('6 qt');
+    await page.getByLabel('Oil capacity').scrollIntoViewIfNeeded();
+    await check('vehicle-tires-oil');
     await page.getByRole('button', { name: 'Save' }).click();
     await check('vehicle-add');
 
@@ -301,6 +305,8 @@ async function emulatorUser(email, password) {
     const newTruck = page.url();
     await page.goto(newTruck + '/specs');
     await page.getByText('3.5L V6').waitFor();
+    await page.getByText('235/65R16C').waitFor();
+    await page.getByText('6 qt').waitFor();
     await check('vehicle-vin-specs');
     await page.goto(newTruck + '/chains');
     await page.getByLabel('Chain sizes').fill('18, 20');

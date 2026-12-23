@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { Banner, Empty, Field, Page, Row, Section, useFleet, useSafeNavigate } from '../ui/kit';
 import { addVehicle, updateSpecs, updateVehicle } from '../data/actions';
 import { blobToBytes, processPhoto } from '../data/photos';
-import { newVehicle } from '../logic/defaults';
+import { applySetupSpecs, newVehicle, SETUP_SPECS, setupSpecValues } from '../logic/defaults';
 import { parseIntLenient } from '../logic/logic';
 import { readingName, type Vehicle } from '../logic/model';
 import {
@@ -25,6 +25,8 @@ export function VehicleFormPage() {
   const vinRequest = useRef<AbortController>(undefined);
   const vinFilled = useRef<ReturnType<typeof vinFormFill>>({});
   const yearPicked = useRef(false);
+  const [originalSetup] = useState(() => setupSpecValues(draft.specSections));
+  const [setup, setSetup] = useState(originalSetup);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -78,6 +80,12 @@ export function VehicleFormPage() {
     setVinLoading(false);
   }
 
+  /** The truck's specs with what the form and the VIN add. */
+  function specsFrom(sections: Vehicle['specSections']) {
+    const entered = applySetupSpecs(setup, originalSetup, sections);
+    return vinDetails ? fillSpecs(vinDetails, entered) : entered;
+  }
+
   function save() {
     const vehicle = {
       ...draft, name: draft.name.trim(), make: draft.make.trim(), model: draft.model.trim(),
@@ -87,14 +95,12 @@ export function VehicleFormPage() {
     try {
       if (original) {
         updateVehicle(fleet, vehicle, original);
-        if (vinDetails) {
-          // `original` is the latest copy, in case someone changed the specs while this was open.
-          const specs = fillSpecs(vinDetails, original.specSections);
-          if (JSON.stringify(specs) !== JSON.stringify(original.specSections)) updateSpecs(fleet, original.id, specs);
-        }
+        // `original` is the latest copy, in case someone changed the specs while this was open.
+        const specs = specsFrom(original.specSections);
+        if (JSON.stringify(specs) !== JSON.stringify(original.specSections)) updateSpecs(fleet, original.id, specs);
         navigate(-1);
       } else {
-        if (vinDetails) vehicle.specSections = fillSpecs(vinDetails, vehicle.specSections);
+        vehicle.specSections = specsFrom(vehicle.specSections);
         const id = addVehicle(fleet, vehicle);
         navigate(`/v/${id}`, { replace: true });
       }
@@ -151,6 +157,12 @@ export function VehicleFormPage() {
         <Field label={readingName(unit)}><input inputMode="numeric" className="right" value={odometerText} onChange={(e) => setOdometerText(e.target.value)} /><span className="unit">{unit}</span></Field>
         <Field label="License plate"><input className="right" value={draft.licensePlate} onChange={(e) => set({ licensePlate: e.target.value })} /></Field>
       </Section>
+      <Section header="Tires and Oil" footer="Tire size and pressures are on the sticker on the driver's door frame, which the iPhone app can read with the camera. Oil type and capacity are in the owner's manual.">
+        {SETUP_SPECS.map(({ label, placeholder }) => (
+          <Field key={label} label={label}><input className="right" value={setup[label]} placeholder={placeholder} autoCorrect="off" aria-label={label}
+            inputMode={placeholder === 'PSI' ? 'numeric' : undefined} onChange={(e) => setSetup((s) => ({ ...s, [label]: e.target.value }))} /></Field>
+        ))}
+      </Section>
       <Section header="Service Shop or Dealer" footer="Who services this truck. Fill in whatever you have; everyone who can see the truck can call or look it up.">
         <Field label="Name"><input className="right" placeholder="e.g. Main Street Ford" value={draft.serviceContact?.name ?? ''}
           onChange={(e) => set({ serviceContact: { ...draft.serviceContact, name: e.target.value } })} aria-label="Shop name" /></Field>
@@ -163,7 +175,7 @@ export function VehicleFormPage() {
       </Section>
       {!valid && <div className="section-footer" style={{ marginTop: -12, marginBottom: 16 }}>Enter a name, make or model.</div>}
       {error && <Banner color="red">{error}</Banner>}
-      {!original && <Section><Row><span className="caption">Fluid, tire and pressure specs aren't part of a VIN. Fill them in from the truck's page after saving.</span></Row></Section>}
+      {!original && <Section><Row><span className="caption">Other fluids, filters and torque can be filled in from the truck's page after saving.</span></Row></Section>}
     </Page>
   );
 }

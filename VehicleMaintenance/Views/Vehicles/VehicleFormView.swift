@@ -23,6 +23,8 @@ struct VehicleFormView: View {
     @State private var vinBeingLookedUp: String?
     @State private var vinTask: Task<Void, Never>?
     @State private var yearWasPicked = false
+    @State private var setupSpecs: [SetupSpec: String]
+    private let originalSetupSpecs: [SetupSpec: String]
     @State private var shopName: String
     @State private var shopPhone: String
     @State private var shopWebsite: String
@@ -36,6 +38,8 @@ struct VehicleFormView: View {
     init(vehicle: Vehicle? = nil) {
         original = vehicle
         _draft = State(initialValue: vehicle ?? .new())
+        originalSetupSpecs = SetupSpec.values(in: vehicle?.specSections ?? [])
+        _setupSpecs = State(initialValue: originalSetupSpecs)
         _odometerText = State(initialValue: vehicle.map { String($0.odometer) } ?? "")
         let contact = vehicle?.serviceContact
         _shopName = State(initialValue: contact?.name ?? "")
@@ -109,6 +113,8 @@ struct VehicleFormView: View {
                         .autocorrectionDisabled()
                 }
 
+                TireAndOilSection(values: $setupSpecs)
+
                 Section {
                     TextField("Name (e.g. Main Street Ford)", text: $shopName)
                         .textContentType(.organizationName)
@@ -130,7 +136,7 @@ struct VehicleFormView: View {
 
                 if original == nil {
                     Section {
-                        Text("Fluid, tire and pressure specs aren't part of a VIN. Fill them in from the vehicle's Specs page after saving.")
+                        Text("Other fluids, filters and torque can be filled in from the vehicle's Specs page after saving.")
                             .font(.footnote)
                             .foregroundStyle(Color.secondary)
                     }
@@ -260,6 +266,12 @@ struct VehicleFormView: View {
         }
     }
 
+    /// The truck's specs with what the form and the VIN add.
+    private func specs(from sections: [SpecSection], details: VINDetails?) -> [SpecSection] {
+        let entered = SetupSpec.applying(setupSpecs, changedFrom: originalSetupSpecs, to: sections)
+        return details?.filling(entered) ?? entered
+    }
+
     private func save() {
         var vehicle = draft
         vehicle.name = vehicle.name.trimmed
@@ -274,9 +286,10 @@ struct VehicleFormView: View {
             fleet.update(vehicle, from: original)
             // Start from the latest specs, in case someone changed them while this was open.
             let current = fleet.vehicle(original.id)?.specSections ?? original.specSections
-            if let details, let id = original.id, details.filling(current) != current {
+            let updated = specs(from: current, details: details)
+            if let id = original.id, updated != current {
                 do {
-                    try fleet.updateSpecs(of: id, to: details.filling(current))
+                    try fleet.updateSpecs(of: id, to: updated)
                 } catch {
                     errorMessage = error.localizedDescription
                     return
@@ -285,7 +298,7 @@ struct VehicleFormView: View {
             dismiss()
             return
         }
-        if let details { vehicle.specSections = details.filling(vehicle.specSections) }
+        vehicle.specSections = specs(from: vehicle.specSections, details: details)
         do {
             try fleet.add(vehicle)
             dismiss()

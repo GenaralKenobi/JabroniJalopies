@@ -1,0 +1,134 @@
+import CoreGraphics
+import Foundation
+
+/// The tire size and pressures on a door-frame sticker.
+struct TireSticker: Equatable {
+    struct Tire: Equatable {
+        var size: String?
+        /// Cold pressure in PSI.
+        var pressure: Int?
+    }
+
+    var front = Tire()
+    var rear = Tire()
+    var spare = Tire()
+
+    var isEmpty: Bool { self == TireSticker() }
+
+    /// "LT245/75R17", or both when the front and rear differ.
+    var size: String? {
+        guard let front = front.size, let rear = rear.size, front != rear else { return front.size ?? rear.size }
+        return "\(front) front, \(rear) rear"
+    }
+
+    /// A piece of text the camera read, with where it was on the picture (y grows downward).
+    struct Piece {
+        var text: String
+        var center: CGPoint
+        var height: CGFloat
+    }
+
+    /// Puts the pieces back into the sticker's rows, left to right, since each row belongs to one tire.
+    static func rows(_ pieces: [Piece]) -> [String] {
+        var rows: [[Piece]] = []
+        for piece in pieces.sorted(by: { $0.center.y < $1.center.y }) {
+            if let last = rows.last?.last, abs(piece.center.y - last.center.y) < min(piece.height, last.height) * 0.6 {
+                rows[rows.count - 1].append(piece)
+            } else {
+                rows.append([piece])
+            }
+        }
+        return rows.map { row in row.sorted { $0.center.x < $1.center.x }.map(\.text).joined(separator: " ") }
+    }
+
+    private enum Position { case front, rear, spare }
+
+    /// Finds the values after each FRONT, REAR and SPARE. Anything unclear is left empty rather than guessed.
+    init(rows: [String]) {
+        let text = rows.joined(separator: "\n")
+            .folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX")).uppercased()
+
+        // Labels with no number between them go together: "FRONT AVANT", or column headings "FRONT REAR SPARE".
+        var groups: [(positions: [Position], start: String.Index)] = []
+        for match in text.matches(of: #/\b(?:(FRONT|AVANT|DELANTER[AO]S?)|(REAR|ARRIERE|TRASER[AO]S?)|(SPARE|SECOURS|REFACCION|REPUESTO))\b/#) {
+            let position: Position = match.output.1 != nil ? .front : match.output.2 != nil ? .rear : .spare
+            if let last = groups.last, !text[last.start..<match.range.lowerBound].contains(where: \.isNumber) {
+                if !last.positions.contains(position) { groups[groups.count - 1].positions.append(position) }
+                groups[groups.count - 1].start = match.range.upperBound
+            } else {
+                groups.append((positions: [position], start: match.range.upperBound))
+            }
+        }
+
+        let labels = text.matches(of: #/\b(?:FRONT|AVANT|DELANTER[AO]S?|REAR|ARRIERE|TRASER[AO]S?|SPARE|SECOURS|REFACCION|REPUESTO)\b/#)
+        for group in groups {
+            let end = labels.first { $0.range.lowerBound >= group.start }?.range.lowerBound ?? text.endIndex
+            let values = String(text[group.start..<end])
+            let sizes = Self.spread(Self.sizes(in: values), over: group.positions)
+            let pressures = Self.spread(Self.pressures(in: values), over: group.positions)
+            for (index, position) in group.positions.enumerated() {
+                var tire = self[position]
+                tire.size = tire.size ?? sizes[index]
+                tire.pressure = tire.pressure ?? pressures[index]
+                self[position] = tire
+            }
+        }
+        // No labels were readable, but the size was.
+        if front.size == nil, rear.size == nil, spare.size == nil { front.size = Self.sizes(in: text).first }
+    }
+
+    init() {}
+
+    private subscript(position: Position) -> Tire {
+        get {
+            switch position {
+            case .front: front
+            case .rear: rear
+            case .spare: spare
+            }
+        }
+        set {
+            switch position {
+            case .front: front = newValue
+            case .rear: rear = newValue
+            case .spare: spare = newValue
+            }
+        }
+    }
+
+    /// Matches values to the labels they follow.
+    private static func spread<Value>(_ values: [Value?], over positions: [Position]) -> [Value?] {
+        if positions.count == 1 { return [values.first ?? nil] }
+        if values.count == positions.count { return values }
+        // "FRONT/REAR 265/70R17 35 PSI" is one value for both.
+        if values.count == 1, positions == [.front, .rear] { return [values[0], values[0]] }
+        return positions.map { _ in nil }
+    }
+
+    static func sizes(in text: String) -> [String?] {
+        // P265/70R17, LT245/75R17E, T125/70D16, 225/70R19.5, 11R22.5. The camera often reads 0 as O.
+        text.matches(of: #/(?:(LT|ST|P|T)\s?)?([0-9O]{3})\s?/\s?([0-9O]{2})\s?(ZR|R|D|B)\s?([0-9O]{2}(?:\.5)?)(LT|[C-H]\b)?|\b([0-9]{1,2}(?:\.[0-9]{2})?R[0-9]{2}\.5)/#)
+            .map { match in
+                let output = match.output
+                if let short = output.7 { return String(short) }
+                func digits(_ part: Substring?) -> String { (part ?? "").replacingOccurrences(of: "O", with: "0") }
+                return "\(output.1 ?? "")\(digits(output.2))/\(digits(output.3))\(output.4 ?? "")\(digits(output.5))\(output.6 ?? "")"
+            }
+    }
+
+    /// Pressures in PSI; nil for one that's out of range, or that the sticker's own kPa figure contradicts.
+    static func pressures(in text: String) -> [Int?] {
+        func numbers(_ matches: [Substring]) -> [Int] { matches.compactMap { Int($0.replacingOccurrences(of: "O", with: "0")) } }
+        let psi = numbers(text.matches(of: #/\b([0-9O]{2,3})\s?PSI/#).map(\.output.1))
+        let kpa = numbers(text.matches(of: #/\b([0-9O]{3})\s?KPA/#).map(\.output.1)).map { Double($0) / 6.895 }
+        let values: [Int?]
+        if psi.isEmpty {
+            values = kpa.map { Int($0.rounded()) }
+        } else if psi.count == kpa.count {
+            values = zip(psi, kpa).map { abs(Double($0) - $1) <= 2 ? $0 : nil }
+        } else {
+            values = psi
+        }
+        return values.map { value in value.flatMap { (15...130).contains($0) ? $0 : nil } }
+    }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { defaultSpecSections } from '../src/logic/defaults';
+import { applySetupSpecs, defaultSpecSections, setupSpecValues } from '../src/logic/defaults';
 import { fillSpecs, normalizeVin, readVinResult, undoVinFill, vinCheckDigitOk, vinFormFill, vinWellFormed } from '../src/logic/vin';
 
 const VIN = '1M8GDM9AXKP042788'; // The standard check-digit example; its check digit is X.
@@ -50,6 +50,18 @@ describe('VINs', () => {
     expect(value(filled, 'Engine')).toBe('3.5L V6');
     expect(value(sections, 'GVWR')).toBe('');
     expect(fillSpecs(readVinResult(VIN, result)!, filled)).toEqual(filled);
+  });
+
+  test('tire and oil boxes write only what changed', () => {
+    const sections = defaultSpecSections().filter((s) => s.title !== 'Fluids');
+    const before = setupSpecValues(sections);
+    const latest = applySetupSpecs({ ...before, 'Rear pressure (cold, PSI)': '80' }, before, sections);
+    const after = applySetupSpecs({ ...before, 'Tire size': ' LT245/75R17 ', 'Oil capacity': '6 qt' }, before, latest);
+    expect(value(after, 'Tire size')).toBe('LT245/75R17');
+    expect(value(after, 'Rear pressure (cold, PSI)')).toBe('80');
+    expect(value(after, 'Oil capacity')).toBe('6 qt');
+    expect(after.map((s) => s.title)).toEqual(['Tires & Wheels', 'Parts & Capacities', 'Fluids']);
+    expect(applySetupSpecs(before, before, sections)).toEqual(sections);
   });
 
   test('typed details stay, and a corrected VIN takes back only its own', () => {
