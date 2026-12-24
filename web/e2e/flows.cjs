@@ -282,33 +282,12 @@ async function emulatorUser(email, password) {
     // Vehicle: add one
     await page.goto(BASE + '/v/new');
     await page.locator('.field', { hasText: 'Name' }).first().locator('input').fill('Truck 99');
-    // Typing a VIN fills in the details. The government database is stubbed so the test doesn't depend on it.
-    await page.route('https://vpic.nhtsa.dot.gov/**', (route) => route.fulfill({
-      headers: { 'Access-Control-Allow-Origin': '*' },
-      json: { Results: [{ Make: 'FORD', Model: 'Transit', ModelYear: '2021', BodyClass: 'Van', DisplacementL: '3.5', EngineConfiguration: 'V-Shaped', EngineCylinders: '6', FuelTypePrimary: 'Gasoline' }] },
-    }));
-    await page.locator('.field', { hasText: 'VIN' }).first().locator('input').fill('1M8GDM9AXKP042788');
-    await page.getByText('2021 Ford Transit').waitFor();
-    const field = (label) => page.locator('.field', { hasText: label }).first().locator('input').inputValue();
-    const filledIn = [await field('Year'), await field('Make'), await field('Model')].join(' ');
-    if (filledIn !== '2021 Ford Transit') failures.push(`[vehicle-vin] Expected 2021 Ford Transit, saw: ${filledIn}`);
-    await check('vehicle-vin');
-    await page.getByLabel('Tire size').fill('235/65R16C');
-    await page.getByLabel('Oil capacity').fill('6 qt');
-    await page.getByLabel('Oil capacity').scrollIntoViewIfNeeded();
-    await check('vehicle-tires-oil');
     await page.getByRole('button', { name: 'Save' }).click();
     await check('vehicle-add');
 
     // Chain tracking on a brand-new truck: set sizes, log chains added, and the count must show.
-    await page.waitForURL(/\/v\/(?!new)[^/]+$/);
-    const newTruck = page.url();
-    await page.goto(newTruck + '/specs');
-    await page.getByText('3.5L V6').waitFor();
-    await page.getByText('235/65R16C').waitFor();
-    await page.getByText('6 qt').waitFor();
-    await check('vehicle-vin-specs');
-    await page.goto(newTruck + '/chains');
+    await page.waitForURL(/\/v\/[^/]+$/);
+    await page.goto(page.url() + '/chains');
     await page.getByLabel('Chain sizes').fill('18, 20');
     await page.getByText('Save Sizes').click();
     await page.waitForTimeout(1500);

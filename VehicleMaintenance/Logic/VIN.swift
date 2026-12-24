@@ -1,6 +1,6 @@
 import Foundation
 
-/// Checking VINs, and finding them in what the camera reads. (The website's copy is web/src/logic/vin.ts.)
+/// Checking VINs, and finding them in what the camera reads.
 enum VIN {
     static let length = 17
 

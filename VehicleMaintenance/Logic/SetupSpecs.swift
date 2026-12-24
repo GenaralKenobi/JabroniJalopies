@@ -1,7 +1,6 @@
 import Foundation
 
 /// The specs that can be filled in while setting a vehicle up, because a VIN doesn't include them.
-/// (The website's copy is in web/src/logic/defaults.ts.)
 enum SetupSpec: String, CaseIterable, Identifiable {
     case tireSize = "Tire size"
     case frontPressure = "Front pressure (cold, PSI)"

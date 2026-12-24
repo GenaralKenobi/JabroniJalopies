@@ -58,7 +58,7 @@ A SwiftUI app for running a vehicle fleet. It covers morning checklists, defect 
 
 ### Vehicle specs quick view
 - A glanceable card for each vehicle: fluids, tires and wheels (with pressures emphasized), and parts and capacities.
-- **VIN reader:** managers scan a VIN with the camera (read on the phone) or type it, and the vehicle's details fill in from NHTSA's free database. The website looks up typed VINs.
+- **VIN reader:** managers scan a VIN with the camera (read on the phone) or type it, and the vehicle's details fill in from NHTSA's free database. App only for now.
 - **Door sticker:** the app reads tire size and pressures from a photo of the door-frame sticker, on the phone. Oil type and capacity are typed in.
 - Managers can edit values and add, rename or remove fields and whole sections. Empty fields are hidden from drivers.
 

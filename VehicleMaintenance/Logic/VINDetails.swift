@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a VIN says about a vehicle. (The website's copy is web/src/logic/vin.ts.)
+/// What a VIN says about a vehicle.
 struct VINDetails: Equatable {
     struct Spec: Equatable {
         var label: String

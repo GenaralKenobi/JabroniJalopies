@@ -56,39 +56,6 @@ export function defaultSpecSections(): SpecSection[] {
   }));
 }
 
-/** Specs that can be filled in while setting a vehicle up, because a VIN doesn't include them (SetupSpecs.swift). */
-export const SETUP_SPECS = [
-  { label: 'Tire size', section: 'Tires & Wheels', placeholder: 'e.g. LT245/75R17' },
-  { label: 'Front pressure (cold, PSI)', section: 'Tires & Wheels', placeholder: 'PSI' },
-  { label: 'Rear pressure (cold, PSI)', section: 'Tires & Wheels', placeholder: 'PSI' },
-  { label: 'Spare pressure (PSI)', section: 'Tires & Wheels', placeholder: 'PSI' },
-  { label: 'Engine oil', section: 'Fluids', placeholder: 'e.g. 5W-30' },
-  { label: 'Oil capacity', section: 'Fluids', placeholder: 'e.g. 6 qt' },
-];
-
-const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.toLowerCase();
-
-export function setupSpecValues(sections: SpecSection[]): Record<string, string> {
-  const rows = sections.flatMap((s) => s.rows);
-  return Object.fromEntries(SETUP_SPECS.map(({ label }) => [label, rows.find((r) => sameText(r.label, label))?.value ?? '']));
-}
-
-/** Writes only the values that changed on the form, so anything else someone edited meanwhile is kept. */
-export function applySetupSpecs(values: Record<string, string>, original: Record<string, string>, sections: SpecSection[]): SpecSection[] {
-  const updated = structuredClone(sections);
-  for (const { label, section: title } of SETUP_SPECS) {
-    const value = (values[label] ?? '').trim();
-    if (value === (original[label] ?? '').trim()) continue;
-    const row = updated.flatMap((s) => s.rows).find((r) => sameText(r.label, label));
-    if (row) { row.value = value; continue; }
-    const added = { id: uuid(), label, value };
-    const section = updated.find((s) => sameText(s.title, title));
-    if (section) section.rows.push(added);
-    else updated.push({ id: uuid(), title, rows: [added] });
-  }
-  return updated;
-}
-
 /** Sections with only the rows that have values (what the quick view shows). */
 export function filledSpecs(sections: SpecSection[]): SpecSection[] {
   return sections.map((s) => ({ ...s, rows: s.rows.filter((r) => r.value.trim()) })).filter((s) => s.rows.length);
