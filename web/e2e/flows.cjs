@@ -336,6 +336,31 @@ async function emulatorUser(email, password) {
     if (!uploaded) failures.push('[photo] The defect photo never finished uploading.');
     await page.getByText('Dent in rear door').first().click();
     await check('photo-defect');
+
+    // A manager's own copy of everything: one zip with spreadsheets, that photo and the full records.
+    await page.goto(BASE + '/settings/storage');
+    await page.getByRole('button', { name: 'Make a Copy' }).click();
+    await page.getByText(/^Ready: /).waitFor({ timeout: 60000 });
+    await check('fleet-copy');
+    // Phones that can share files get the share sheet; the test browser downloads instead.
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save Copy' }).click()]);
+    const zip = `${OUT}/fleet-copy.zip`;
+    await download.saveAs(zip);
+    const unzip = (...args) => require('child_process').execFileSync('unzip', args, { maxBuffer: 1e9 });
+    unzip('-tq', zip); // throws if any checksum is wrong
+    const expectIn = (file, text) => {
+      if (!unzip('-p', zip, file).toString('utf8').includes(text)) failures.push(`[fleet-copy] ${file} doesn't mention "${text}".`);
+    };
+    if (!/^Acme Delivery copy \d{4}-\d\d-\d\d\.zip$/.test(download.suggestedFilename())) failures.push(`[fleet-copy] named ${download.suggestedFilename()}`);
+    expectIn('Spreadsheets/Trucks.csv', 'Truck 99');
+    expectIn('Spreadsheets/Service History.csv', '412.5');
+    expectIn('Spreadsheets/Problems.csv', 'Dent in rear door.jpg');
+    expectIn('Spreadsheets/Truck Contents.csv', 'Gauze pads x4; Eyewash');
+    expectIn('Spreadsheets/Members.csv', 'dan@demo.test');
+    expectIn('All Records.json', 'new.driver@demo.test');
+    const jpg = unzip('-p', zip, 'Photos/Van 7/*Dent in rear door.jpg');
+    if (jpg[0] !== 0xff || jpg[1] !== 0xd8) failures.push('[fleet-copy] the photo in the copy is not a JPEG.');
+    require('fs').unlinkSync(zip);
   });
 
   // ---------- A new driver accepts the seeded invite ----------

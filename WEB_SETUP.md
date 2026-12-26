@@ -20,6 +20,12 @@ The website republishes itself whenever its code changes (the **website** job in
 - **Add it to the Home Screen** (Share → Add to Home Screen) so it opens full screen like an app, with the Jalopies icon.
 - Managers have everything they have in the app: vehicles, checklists, members and invites, reminders, service sign-off, defects, equipment, chains and storage clean-up.
 
+## Keeping your own copy of the data
+
+Managers can go to **Settings → Data & Storage → Your Own Copy** and tap **Make a Copy**, then **Save Copy**. On iPhone, choose **Save to Files** or **Dropbox** in the share sheet. On a computer it goes to Downloads. The zip has spreadsheets of every record, the photos of problems, and a `Read Me.txt` that explains the rest.
+
+Photos need the storage bucket to allow the website to download them (`firebase/storage-cors.json`). **Deploy Firebase Rules** sets that up. If you use your own web address, add it to that file.
+
 ## What's different from the app
 
 - **No notifications.** Instant defect alerts, reminders and the daily checklist reminder come through the iPhone app only.
