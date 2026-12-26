@@ -62,7 +62,7 @@ export function safeFileName(name: string, fallback: string): string {
   return clean || fallback;
 }
 
-export interface CopyPhoto { defectId: string; path: string; name: string }
+export interface CopyPhoto { photoId: string; defectId: string; path: string; name: string }
 
 interface OwnedDefect { owner: string; defect: Defect }
 
@@ -78,11 +78,11 @@ export function photosToCopy(data: FleetRecords): { photos: CopyPhoto[]; notUplo
   const photos: CopyPhoto[] = [];
   let notUploaded = 0;
   for (const { owner, defect } of allDefects(data)) {
-    for (const photo of Object.values(defect.photos ?? {})) {
+    for (const [photoId, photo] of Object.entries(defect.photos ?? {})) {
       if (!photo.path) { notUploaded++; continue; }
       const folder = safeFileName(owner, 'Truck');
       photos.push({
-        defectId: defect.id, path: photo.path,
+        photoId, defectId: defect.id, path: photo.path,
         name: `Photos/${folder}/${dateStamp(defect.reportedAt)} ${safeFileName(defect.title, 'Problem')}.jpg`,
       });
     }
@@ -204,6 +204,22 @@ export function readme(fleetName: string, when: Date, s: CopySummary): string {
     ...(s.photosWanted && s.notUploaded ? [`${plural(s.notUploaded, 'photo')} had not finished uploading from someone's phone, so could not be included.`, ''] : []),
     'This is a snapshot: it does not update, and it cannot be loaded back into the app.',
     'It includes names, emails, phone numbers and costs, so keep it somewhere private.',
+    '',
+  ].join('\r\n');
+}
+
+/** The Read Me for the copy kept in Dropbox (firebase/functions/dropboxCopy.js). */
+export function dropboxReadme(fleetName: string, when: Date): string {
+  return [
+    `${fleetName} - copy of fleet records from Jabroni Jalopies`,
+    `Last updated ${cellText(when)}. This folder is updated automatically every night.`,
+    '',
+    'Spreadsheets/    The latest records. Replaced each time, so make your own copy before editing one.',
+    'Photos/          Photos of problems, in a folder per truck. New ones are added; none are removed.',
+    'Monthly Copies/  One zip per month with that month\'s last spreadsheets and every record with every field.',
+    '',
+    'Changes made here do not go back into the app.',
+    'It includes names, emails, phone numbers and costs, so be careful who you share this folder with.',
     '',
   ].join('\r\n');
 }

@@ -361,6 +361,35 @@ async function emulatorUser(email, password) {
     const jpg = unzip('-p', zip, 'Photos/Van 7/*Dent in rear door.jpg');
     if (jpg[0] !== 0xff || jpg[1] !== 0xd8) failures.push('[fleet-copy] the photo in the copy is not a JPEG.');
     require('fs').unlinkSync(zip);
+
+    // Connect Dropbox (its sign-in is faked): the connection is saved where nobody can read it back, and the status shows.
+    await page.route('https://api.dropboxapi.com/oauth2/token', (route) => route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      json: { refresh_token: 'demo-refresh', scope: 'account_info.read files.content.write files.metadata.read' },
+    }));
+    await page.getByRole('button', { name: 'Connect Dropbox' }).click();
+    const allow = await page.getByRole('link', { name: /Open Dropbox/ }).getAttribute('href');
+    if (!/^https:\/\/www\.dropbox\.com\/oauth2\/authorize\?.*token_access_type=offline&code_challenge=[\w-]{43}&/.test(allow)) failures.push(`[dropbox] link: ${allow}`);
+    await page.getByPlaceholder('Paste it here').fill('demo-code');
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.getByText(/^Connected\. The first copy starts/).waitFor();
+    const admin = { headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' } };
+    const saved = await (await fetch(`${FIRESTORE}/integrations/dropbox`, admin)).json();
+    if (saved.fields?.refreshToken?.stringValue !== 'demo-refresh') failures.push('[dropbox] the connection was not saved.');
+    // The copy function isn't running here, so write the status it would.
+    await fetch(`${FIRESTORE}/backups/dropbox`, { method: 'PATCH', ...admin, body: JSON.stringify({ fields: {
+      state: { stringValue: 'ok' }, folder: { stringValue: '/Acme Delivery' }, connectedByName: { stringValue: 'Mia Rodriguez' },
+      lastSuccessAt: { timestampValue: new Date().toISOString() }, records: { integerValue: '95' }, photos: { integerValue: '1' },
+    } }) });
+    await page.getByText(/95 records, 1 photo\./).waitFor();
+    await page.getByRole('button', { name: 'Copy Now' }).click();
+    await page.getByText('Starting a copy…').waitFor();
+    await page.getByRole('button', { name: 'Copy Now' }).scrollIntoViewIfNeeded();
+    await check('dropbox');
+    await page.getByRole('button', { name: 'Disconnect Dropbox' }).click();
+    await page.waitForTimeout(1000);
+    if ((await fetch(`${FIRESTORE}/integrations/dropbox`, admin)).status !== 404) failures.push('[dropbox] disconnecting left the connection behind.');
+    await fetch(`${FIRESTORE}/backups/dropbox`, { method: 'DELETE', ...admin });
   });
 
   // ---------- A new driver accepts the seeded invite ----------

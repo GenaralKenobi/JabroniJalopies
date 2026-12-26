@@ -45,7 +45,7 @@ describe('spreadsheets', () => {
 describe('copy contents', () => {
   test('photo names are safe on any computer, and photos still on a phone are counted', () => {
     expect(photosToCopy(data())).toEqual({
-      photos: [{ defectId: 'd1', path: 'fleets/f/a.jpg', name: 'Photos/Van 12/2026-12-26 Brakes parking brake.jpg' }], notUploaded: 1,
+      photos: [{ photoId: 'a', defectId: 'd1', path: 'fleets/f/a.jpg', name: 'Photos/Van 12/2026-12-26 Brakes parking brake.jpg' }], notUploaded: 1,
     });
     expect(safeFileName('../..', 'Truck')).not.toMatch(/[/\\]|^\./);
     expect(safeFileName('???', 'Truck')).toBe('Truck');

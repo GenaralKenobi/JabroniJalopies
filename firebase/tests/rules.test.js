@@ -466,3 +466,33 @@ describe('defect photos (Storage)', () => {
     await assertSucceeds(deleteObject(ref(storage('mia'), path)));
   });
 });
+
+describe('nightly Dropbox copy', () => {
+  const path = `fleets/${FLEET}/integrations/dropbox`;
+  const connection = (uid) => ({ refreshToken: 'secret', appKey: 'key', connectedBy: uid, timeZone: 'America/New_York', requestedAt: serverTimestamp() });
+
+  it('lets managers connect, start a copy and disconnect, but never read the connection', async () => {
+    const d = db('mia');
+    await assertSucceeds(setDoc(doc(d, path), connection('mia')));
+    await assertSucceeds(updateDoc(doc(d, path), { requestedAt: serverTimestamp() }));
+    await assertFails(getDoc(doc(d, path)));
+    await assertFails(getDocs(collection(d, `fleets/${FLEET}/integrations`)));
+    await assertSucceeds(deleteDoc(doc(d, path)));
+  });
+
+  it('refuses drivers, outsiders and connecting in someone else\'s name', async () => {
+    for (const uid of ['dan', 'olly']) {
+      await assertFails(setDoc(doc(db(uid), path), connection(uid)));
+      await assertFails(getDoc(doc(db(uid), `fleets/${FLEET}/backups/dropbox`)));
+    }
+    await assertFails(setDoc(doc(db('mia'), path), connection('dan')));
+    await assertSucceeds(setDoc(doc(db('mia'), path), connection('mia')));
+    await assertFails(updateDoc(doc(db('dan'), path), { requestedAt: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(db('dan'), path)));
+  });
+
+  it('shows managers how the last copy went, and only the server writes it', async () => {
+    await assertSucceeds(getDoc(doc(db('mia'), `fleets/${FLEET}/backups/dropbox`)));
+    await assertFails(setDoc(doc(db('mia'), `fleets/${FLEET}/backups/dropbox`), { state: 'ok' }));
+  });
+});

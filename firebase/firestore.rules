@@ -11,6 +11,8 @@ rules_version = '2';
 //   fleets/{fleetId}/members/{uid}               per-fleet profile (name) + role
 //   fleets/{fleetId}/contacts/{uid}              email + phone (the person and managers only)
 //   fleets/{fleetId}/checklists/{checklistId}    checklist templates
+//   fleets/{fleetId}/integrations/dropbox        the Dropbox connection (nobody can read it)
+//   fleets/{fleetId}/backups/dropbox             how the last Dropbox copy went (managers)
 //   fleets/{fleetId}/vehicles/{vehicleId}        vehicle, specs, assignments, truck lead,
 //                                                summary (badge counts), checklist schedule state
 //     .../reminders/{id}                         maintenance schedule
@@ -235,6 +237,30 @@ service cloud.firestore {
           && onlyChanges(['phone', 'updatedAt']);
 
         allow delete: if isManager(fleetId) || (signedIn() && request.auth.uid == uid);
+      }
+
+      // ----- nightly copy to a manager's Dropbox -----
+      // Holds the key to the manager's Dropbox app folder, so nobody can read it back; only
+      // the copy function does, with admin access. Any manager can start a copy
+      // (requestedAt) or disconnect (delete).
+      match /integrations/dropbox {
+        allow read: if false;
+        allow create, update: if isManager(fleetId) && (
+          (request.resource.data.keys().hasOnly(['refreshToken', 'appKey', 'connectedBy', 'timeZone', 'requestedAt'])
+            && request.resource.data.connectedBy == request.auth.uid
+            && request.resource.data.refreshToken is string
+            && request.resource.data.appKey is string
+            && request.resource.data.timeZone is string
+            && request.resource.data.requestedAt == request.time)
+          || (resource != null && onlyChanges(['requestedAt'])
+            && request.resource.data.requestedAt == request.time));
+        allow delete: if isManager(fleetId);
+      }
+
+      // How the last copy went. Written only by the copy function.
+      match /backups/dropbox {
+        allow read: if isManager(fleetId);
+        allow write: if false;
       }
 
       // ----- checklist templates -----

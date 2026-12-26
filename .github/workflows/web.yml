@@ -25,6 +25,7 @@ jobs:
           cache-dependency-path: |
             web/package-lock.json
             firebase/package-lock.json
+            firebase/functions/package-lock.json
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -34,6 +35,7 @@ jobs:
         run: |
           (cd web && npm ci)
           (cd firebase && npm ci)
+          (cd firebase/functions && npm ci)
           (cd web && npx playwright install --with-deps chromium)
 
       - name: Type-check, unit tests and production build
@@ -54,6 +56,10 @@ jobs:
             sleep 2
           done
           node scripts/seed-demo.mjs
+
+      - name: Dropbox copy test (with a stand-in for Dropbox)
+        working-directory: firebase/functions
+        run: npm run test:copy
 
       - name: End-to-end tests (manager and driver, real security rules)
         working-directory: web
