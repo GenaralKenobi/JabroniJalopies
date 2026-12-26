@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-do
 import { session } from './data/session';
 import { useObservable } from './data/store';
 import { ErrorToast, LoadingScreen } from './ui/kit';
+import { isMinorDefect } from './logic/model';
 import { SignInPage, VerifyEmailPage } from './pages/Auth';
 import { FleetPickerPage } from './pages/Fleets';
 import { FleetListPage } from './pages/FleetList';
@@ -47,7 +48,7 @@ function Gate() {
 
 function Main() {
   const fleet = useObservable(session.fleet!);
-  const defectsBadge = fleet.allOpenDefects.length + (fleet.isManager ? fleet.allPendingServices.length + fleet.allPendingLengthChanges.length : 0);
+  const defectsBadge = fleet.allOpenDefects.filter((e) => !isMinorDefect(e.defect)).length + (fleet.isManager ? fleet.allPendingServices.length + fleet.allPendingLengthChanges.length : 0);
   if (!fleet.ready) return <LoadingScreen waitingFor={fleet.waitingFor} />;
   return (
     <div className="app">

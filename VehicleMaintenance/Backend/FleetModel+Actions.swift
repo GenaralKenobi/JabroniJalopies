@@ -560,7 +560,10 @@ extension FleetModel {
                          forDocument: owner.defects(fleetId: fleetId).document(defectId))
         commitInBackground(batch, "Changing priority")
         if defect.isOpen {
-            let minorChange = (priority == .whenever ? 1 : 0) - (defect.isMinor ? 1 : 0)
+            var after = defect
+            after.priority = priority.rawValue
+            after.unsafe = unsafe
+            let minorChange = (after.isMinor ? 1 : 0) - (defect.isMinor ? 1 : 0)
             adjustSummary(of: owner, ["unsafeDefects": defect.unsafe != unsafe ? (unsafe ? 1 : -1) : 0, "minorDefects": minorChange])
         }
     }
@@ -568,13 +571,18 @@ extension FleetModel {
     /// Managers note that a problem is being worked on (or clear it).
     func setInProgress(_ working: Bool, note: String, on defect: Defect, owner: DefectOwner) throws {
         guard let defectId = defect.id else { return }
-        let value: Any = working
-            ? try FS.encode(DefectProgress(since: .now, by: uid, byName: myName, note: note.trimmed.isEmpty ? nil : note.trimmed))
-            : FieldValue.delete()
+        var after = defect
+        after.inProgress = working
+            ? DefectProgress(since: .now, by: uid, byName: myName, note: note.trimmed.isEmpty ? nil : note.trimmed)
+            : nil
+        let value: Any = if let progress = after.inProgress { try FS.encode(progress) } else { FieldValue.delete() }
         let batch = FS.db.batch()
         batch.updateData(["inProgress": value, "updatedAt": Date.now],
                          forDocument: owner.defects(fleetId: fleetId).document(defectId))
         commitInBackground(batch, working ? "Marking as being worked on" : "Updating defect")
+        if defect.isOpen {
+            adjustSummary(of: owner, ["minorDefects": (after.isMinor ? 1 : 0) - (defect.isMinor ? 1 : 0)])
+        }
     }
 
     /// Changes the "being worked on" note, keeping who marked it and when.

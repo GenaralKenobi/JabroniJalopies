@@ -501,18 +501,20 @@ export function setDefectPriority(s: FleetStore, owner: DefectOwner, defect: Def
   if (isOpen(defect)) {
     adjustSummary(s, owner, {
       unsafeDefects: defect.unsafe !== unsafe ? (unsafe ? 1 : -1) : 0,
-      minorDefects: (priority === 'whenever' ? 1 : 0) - (isMinorDefect(defect) ? 1 : 0),
+      minorDefects: (isMinorDefect({ ...defect, priority, unsafe }) ? 1 : 0) - (isMinorDefect(defect) ? 1 : 0),
     });
   }
 }
 
 /** Managers note that a problem is being worked on (or clear it). */
 export function setDefectInProgress(s: FleetStore, owner: DefectOwner, defect: Defect, working: boolean, note: string) {
-  const value = working
-    ? toFirestore({ since: new Date(), by: s.uid, byName: s.myName, note: note.trim() || undefined })
-    : deleteField();
+  const progress = working ? { since: new Date(), by: s.uid, byName: s.myName, note: note.trim() || undefined } : undefined;
+  const value = progress ? toFirestore(progress) : deleteField();
   inBackground(updateDoc(doc(ownerDefects(s, owner), defect.id), { inProgress: value, updatedAt: new Date() }),
     working ? 'Marking as being worked on' : 'Updating defect');
+  if (isOpen(defect)) {
+    adjustSummary(s, owner, { minorDefects: (isMinorDefect({ ...defect, inProgress: progress }) ? 1 : 0) - (isMinorDefect(defect) ? 1 : 0) });
+  }
 }
 
 /** Changes the "being worked on" note, keeping who marked it and when. */

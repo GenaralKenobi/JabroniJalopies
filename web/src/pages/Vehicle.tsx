@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  Badge, Banner, Empty, OfflineBanner, Page, Row, Section, confirmAction, useFleet,
+  Banner, Empty, OfflineBanner, Page, Row, Section, confirmAction, useFleet,
 } from '../ui/kit';
 import {
-  ConditionBadge, DefectRowContent, DueBadge, ScheduledRowContent, VehicleThumb, vehicleCondition,
+  ConditionBadge, DefectRowContent, DueBadge, EquipmentProblemBadge, ScheduledRowContent, VehicleThumb, vehicleCondition,
 } from './common';
 import { RECENT_INSPECTIONS, useChainInventory, useVehicleRecords } from '../data/records';
 import { removeVehicle, setTruckLead, updateOdometer } from '../data/actions';
@@ -186,12 +186,10 @@ export function VehiclePage() {
       <Section header="Chainsaws & Ropes">
         {equipment.length === 0 && <Row><span className="muted">None on this truck</span></Row>}
         {equipment.map((item) => {
-          const open = fleet.equipmentDefects[item.id]?.length ?? item.summary?.openDefects ?? 0;
-          const unsafe = (fleet.equipmentDefects[item.id] ?? []).some((d) => d.unsafe) || (item.summary?.unsafeDefects ?? 0) > 0;
           return (
             <Row key={item.id} to={`/equipment/${item.id}`} icon={item.type === 'chainsaw' ? '🪚' : '🪢'}>
               {equipmentName(item)}
-              {open > 0 && <div className="badges">{unsafe ? <Badge color="red">Do not use</Badge> : <Badge color="orange">{open} problem{open === 1 ? '' : 's'}</Badge>}</div>}
+              <div className="badges"><EquipmentProblemBadge item={item} /></div>
             </Row>
           );
         })}

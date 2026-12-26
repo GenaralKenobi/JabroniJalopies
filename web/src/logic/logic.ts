@@ -6,7 +6,7 @@ import {
   type ChecklistState, type ChecklistTemplate, type Defect, type DefectEvent, type DistanceUnit,
   type Inspection, type InspectionResult, type ItemFrequency, type ItemMove, type Reminder, type TruckItem, type VehicleSummary,
   type DefectPriority,
-  detailLines, frequencyLabel, isMinorDefect, isOpen,
+  defectTag, detailLines, frequencyLabel, isMinorDefect, isOpen,
 } from './model';
 
 // ---------- Dates (local time, like the phone's calendar) ----------
@@ -160,7 +160,7 @@ export const conditionLabel = (c: Condition) =>
 export function conditionOf(defects: Defect[]): Condition {
   const open = defects.filter(isOpen);
   if (open.some((d) => d.unsafe)) return 'unsafe';
-  // Only "fix whenever" problems don't flag the truck.
+  // Minor problems (fix whenever, or fix soon and being worked on) don't flag the truck.
   return open.some((d) => !isMinorDefect(d)) ? 'attention' : 'ok';
 }
 
@@ -168,6 +168,23 @@ export function conditionFromSummary(summary?: VehicleSummary): Condition {
   if ((summary?.unsafeDefects ?? 0) > 0) return 'unsafe';
   if ((summary?.openDefects ?? 0) - (summary?.minorDefects ?? 0) > 0) return 'attention';
   return 'ok';
+}
+
+/** Counts for a group of open defects. Minor ones are listed separately, not counted as problems. */
+export function defectCounts(defects: Defect[]) {
+  const open = defects.filter(isOpen);
+  const minor = open.filter(isMinorDefect);
+  const flagged = open.length - minor.length;
+  const unsafe = open.filter((d) => d.unsafe).length;
+  const whenever = minor.filter((d) => defectTag(d) === 'whenever').length;
+  const beingWorkedOn = minor.length - whenever;
+  const summary = [
+    flagged ? `${flagged} problem${flagged === 1 ? '' : 's'}` : '',
+    unsafe ? `${unsafe} unsafe` : '',
+    beingWorkedOn ? `${beingWorkedOn} being worked on` : '',
+    whenever ? `${whenever} fix whenever` : '',
+  ].filter(Boolean).join(' · ');
+  return { flagged, unsafe, summary };
 }
 
 // ---------- Repeating checklist items ----------
