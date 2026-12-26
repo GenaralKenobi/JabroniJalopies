@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Badge, Banner, Empty, Field, Page, Row, Section, confirmAction, useFleet, useSafeNavigate } from '../ui/kit';
-import { DefectRowContent } from './common';
+import { DefectRowContent, EquipmentProblemBadge } from './common';
 import { useEquipmentRecords } from '../data/records';
 import {
   addEquipment, moveEquipment, removeEquipment, requestLengthReduction, reviewLengthChange, updateEquipment,
@@ -34,19 +34,15 @@ export function EquipmentListPage() {
 
 function EquipmentRow({ item }: { item: Equipment }) {
   const fleet = useFleet();
-  const open = fleet.equipmentDefects[item.id]?.length ?? item.summary?.openDefects ?? 0;
-  const unsafe = (fleet.equipmentDefects[item.id] ?? []).some((d) => d.unsafe) || (item.summary?.unsafeDefects ?? 0) > 0;
   const pending = fleet.pendingLengthChanges[item.id]?.length ?? item.summary?.pendingLengthChanges ?? 0;
   return (
     <Row to={`/equipment/${item.id}`} icon={item.type === 'chainsaw' ? '🪚' : '🪢'}>
       {equipmentName(item)}
       <div className="caption">{detailLine(item)}</div>
-      {(open > 0 || pending > 0) && (
-        <div className="badges">
-          {open > 0 && (unsafe ? <Badge color="red">Do not use</Badge> : <Badge color="orange">{open} problem{open === 1 ? '' : 's'}</Badge>)}
-          {pending > 0 && <Badge color="blue">Length change pending</Badge>}
-        </div>
-      )}
+      <div className="badges">
+        <EquipmentProblemBadge item={item} />
+        {pending > 0 && <Badge color="blue">Length change pending</Badge>}
+      </div>
     </Row>
   );
 }

@@ -11,7 +11,7 @@ import {
 } from '../logic/logic';
 import {
   checklistStateOf, detailLines, frequencyLabel, isScheduled, readingName, vehicleName, type ChecklistItem, type Defect,
-  DEFECT_PRIORITIES, priorityLabel, type DefectPriority,
+  DEFECT_PRIORITIES, isMinorDefect, priorityLabel, type DefectPriority,
 } from '../logic/model';
 
 // ---------- Saved progress (drafts): answers in localStorage, photos in IndexedDB ----------
@@ -359,7 +359,7 @@ function ItemCard({ item, answer, existing, lastDone, skips, photosEnabled, phot
         </div>
       )}
       {existing && (
-        <div className="banner orange" style={{ margin: 0, display: 'block' }}>
+        <div className={`banner ${isMinorDefect(existing) ? 'gray' : 'orange'}`} style={{ margin: 0, display: 'block' }}>
           <div className="strong">{existing.status === 'reportedFixed' ? 'Defect reported fixed — awaiting manager' : 'Open defect'}</div>
           {existing.details && <div className="subtitle">{existing.details}</div>}
           <div className="caption">{existing.reportedByName}, {relativeTime(existing.reportedAt)}</div>

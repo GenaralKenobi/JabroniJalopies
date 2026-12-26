@@ -77,7 +77,7 @@ struct DefectStatusBadge: View {
 
     private var color: Color {
         switch defect.status {
-        case .open: defect.tag.map(DefectPriority.color) ?? .orange
+        case .open: defect.isMinor ? .secondary : defect.tag.map(DefectPriority.color) ?? .orange
         case .reportedFixed: .blue
         case .closed: .green
         }

@@ -185,10 +185,10 @@ final class FleetModel {
         return VehicleCondition(openDefects: equipmentDefects[equipmentId] ?? [])
     }
 
-    /// Equipment on a truck that needs attention: open defects or a rope below its minimum length.
+    /// Equipment on a truck that needs attention: open defects (not minor ones) or a rope below its minimum length.
     func equipmentAlerts(on vehicleId: String) -> [EquipmentAlert] {
         equipment(on: vehicleId).compactMap { item in
-            let defects = equipmentDefects[item.id ?? ""] ?? []
+            let defects = (equipmentDefects[item.id ?? ""] ?? []).filter { !$0.isMinor }
             guard !defects.isEmpty || item.isBelowMinimumLength else { return nil }
             return EquipmentAlert(equipment: item, defects: defects)
         }

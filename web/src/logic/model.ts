@@ -69,7 +69,7 @@ export interface VehicleSummary {
   lastChecklistBy?: string;
   openDefects?: number;
   unsafeDefects?: number;
-  /** How many open defects are "fix whenever" ones, which don't flag the truck. */
+  /** How many open defects are minor ones (isMinorDefect), which don't flag the truck. */
   minorDefects?: number;
   pendingServices?: number;
   nextDueDate?: Date;
@@ -408,13 +408,20 @@ export function defectTag(d: Pick<Defect, 'unsafe' | 'priority'>): DefectPriorit
   return d.priority === 'immediately' || d.priority === 'soon' || d.priority === 'whenever' ? d.priority : undefined;
 }
 
-/** "Fix whenever" (and not unsafe): doesn't flag the truck as needing attention. */
-export const isMinorDefect = (d: Pick<Defect, 'unsafe' | 'priority'>) => defectTag(d) === 'whenever';
-
-/** For sorting: unsafe, fix immediately, fix soon, untagged, fix whenever. */
-export function urgencyRank(d: Pick<Defect, 'unsafe' | 'priority'>): number {
+/**
+ * "Fix whenever", or "fix soon" (or untagged) and already being worked on: doesn't flag the truck,
+ * isn't counted as a defect, and shows gray instead of orange.
+ */
+export function isMinorDefect(d: Pick<Defect, 'unsafe' | 'priority' | 'inProgress'>): boolean {
   const tag = defectTag(d);
-  return tag === 'unsafe' ? 0 : tag === 'immediately' ? 1 : tag === 'soon' || !tag ? 2 : 4;
+  return tag === 'whenever' || ((tag === 'soon' || !tag) && !!d.inProgress);
+}
+
+/** For sorting: unsafe, fix immediately, fix soon and untagged, those being worked on, fix whenever. */
+export function urgencyRank(d: Pick<Defect, 'unsafe' | 'priority' | 'inProgress'>): number {
+  const tag = defectTag(d);
+  if (tag === 'whenever') return 4;
+  return tag === 'unsafe' ? 0 : tag === 'immediately' ? 1 : isMinorDefect(d) ? 3 : 2;
 }
 
 export const isOpen = (d: Pick<Defect, 'status'>) => d.status !== 'closed';

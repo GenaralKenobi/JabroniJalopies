@@ -48,7 +48,7 @@ enum VehicleSummaries {
     }
 
     /// Summary fields that differ from the loaded open defects.
-    /// `countMinor` is for trucks, whose summaries also count "fix whenever" problems.
+    /// `countMinor` is for trucks, whose summaries also count minor problems (`Defect.isMinor`).
     static func defectChanges(_ defects: [Defect], openDefects: Int?, unsafeDefects: Int?,
                               countMinor: Bool = false, minorDefects: Int? = nil,
                               prefix: String = "summary") -> [String: Any] {

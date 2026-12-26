@@ -711,7 +711,8 @@ private struct ItemCard: View {
     }
 
     private func existingDefectBanner(_ defect: Defect) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let color: Color = defect.unsafe ? .red : defect.isMinor ? .secondary : .orange
+        return VStack(alignment: .leading, spacing: 4) {
             Label(defect.status == .reportedFixed ? "Defect reported fixed — awaiting manager" : "Open defect",
                   systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline.weight(.semibold))
@@ -722,10 +723,10 @@ private struct ItemCard: View {
                 .font(.caption)
                 .foregroundStyle(Color.secondary)
         }
-        .foregroundStyle(defect.unsafe ? Color.red : Color.orange)
+        .foregroundStyle(color)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background((defect.unsafe ? Color.red : Color.orange).opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func verdictFeedback(_ new: ItemVerdict?) -> SensoryFeedback? {

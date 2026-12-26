@@ -21,8 +21,7 @@ struct DefectsTabView: View {
                 ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                     Section {
                         TruckGroupHeader(name: group.name, summary: group.summary,
-                                         symbol: group.unsafeCount > 0 ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill",
-                                         color: group.unsafeCount > 0 ? .red : .orange,
+                                         symbol: group.symbolName, color: group.color,
                                          isExpanded: expanded.binding(group.id, in: $expanded))
                         if expanded.open.contains(group.id) {
                             ForEach(group.entries) { entry in
@@ -112,11 +111,15 @@ extension DefectsTabView {
         let name: String
         var entries: [Entry] = []
 
-        var unsafeCount: Int { entries.filter(\.defect.unsafe).count }
-        var summary: String {
-            let count = entries.count == 1 ? "1 problem" : "\(entries.count) problems"
-            let unsafe = unsafeCount
-            return unsafe == 0 ? count : "\(count) · \(unsafe) unsafe"
+        var counts: DefectCounts { DefectCounts(entries.map(\.defect)) }
+        var summary: String { counts.summary }
+        var symbolName: String {
+            let counts = self.counts
+            return counts.unsafe > 0 ? "exclamationmark.octagon.fill" : counts.flagged > 0 ? "exclamationmark.triangle.fill" : "clock"
+        }
+        var color: Color {
+            let counts = self.counts
+            return counts.unsafe > 0 ? .red : counts.flagged > 0 ? .orange : .secondary
         }
     }
 
@@ -143,8 +146,9 @@ extension DefectsTabView {
         }
         // Trucks with unsafe problems first, then the most problems, then by name.
         return order.compactMap { groups[$0] }.sorted { lhs, rhs in
-            if (lhs.unsafeCount > 0) != (rhs.unsafeCount > 0) { return lhs.unsafeCount > 0 }
-            if lhs.entries.count != rhs.entries.count { return lhs.entries.count > rhs.entries.count }
+            let left = lhs.counts, right = rhs.counts
+            if (left.unsafe > 0) != (right.unsafe > 0) { return left.unsafe > 0 }
+            if left.flagged != right.flagged { return left.flagged > right.flagged }
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
     }
@@ -157,8 +161,8 @@ struct DefectRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: defect.unsafe ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(defect.status == .closed ? Color.secondary : defect.unsafe ? Color.red : Color.orange)
+            Image(systemName: defect.unsafe ? "exclamationmark.octagon.fill" : defect.isMinor ? "clock" : "exclamationmark.triangle.fill")
+                .foregroundStyle(defect.status == .closed || defect.isMinor ? Color.secondary : defect.unsafe ? Color.red : Color.orange)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 3) {
                 if let context {

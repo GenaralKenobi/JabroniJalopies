@@ -104,6 +104,7 @@ button { font: inherit; }
 .badge.gray { background: var(--field); color: var(--secondary); }
 .badge.blue { background: color-mix(in srgb, var(--blue) 15%, transparent); }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.badges:empty { display: none; }
 
 /* ---------- Forms ---------- */
 .field { display: flex; align-items: center; gap: 12px; padding: 6px 16px; min-height: 46px; position: relative; }
@@ -152,6 +153,7 @@ input::placeholder, textarea::placeholder { color: var(--secondary); opacity: 0.
 .banner.orange { background: color-mix(in srgb, var(--orange) 16%, var(--card)); color: var(--text); }
 .banner.blue { background: color-mix(in srgb, var(--blue) 12%, var(--card)); color: var(--text); }
 .banner.green { background: color-mix(in srgb, var(--green) 14%, var(--card)); color: var(--text); }
+.banner.gray { background: var(--field); color: var(--text); }
 .banner button { margin-left: auto; }
 .empty { text-align: center; color: var(--secondary); padding: 48px 24px; }
 .empty .big { font-size: 44px; margin-bottom: 8px; }
