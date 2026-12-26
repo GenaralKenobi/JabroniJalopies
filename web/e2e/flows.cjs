@@ -100,7 +100,7 @@ async function emulatorUser(email, password) {
     const defectUrl = page.url();
     const tabCount = async () => Number(await page.locator('.tab-badge').first().innerText());
     const countBefore = await tabCount();
-    await page.getByLabel('Priority').selectOption({ label: 'Fix soon' });
+    await page.locator('select', { hasText: 'Fix whenever' }).selectOption({ label: 'Fix soon' });
     await page.waitForTimeout(500);
     if ((await tabCount()) !== countBefore - 1) failures.push(`[minor] Defects tab shows ${await tabCount()}, expected ${countBefore - 1}.`);
     await page.goto(BASE + '/defects');
