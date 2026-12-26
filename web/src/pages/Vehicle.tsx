@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  Badge, Banner, Empty, OfflineBanner, Page, Row, Section, confirmAction, useFleet,
-} from '../ui/kit';
+  Badge, Banner, Empty, OfflineBanner, Page, Row, Section, confirmAction, useFleet, NotSavedBanner, useNotSaved } from '../ui/kit';
 import {
   ConditionBadge, DefectRowContent, DueBadge, ScheduledRowContent, VehicleThumb, vehicleCondition,
 } from './common';
@@ -25,6 +24,7 @@ export function VehiclePage() {
   const vehicle = fleet.vehicle(vehicleId);
   const records = useVehicleRecords(fleet.fleetId, vehicleId, fleet.isManager, RECENT_INSPECTIONS);
   const chains = useChainInventory(fleet.fleetId, vehicleId);
+  const notSaved = useNotSaved(fleet.fleetId, vehicleId);
   const [picking, setPicking] = useState(false);
   const [showAllServices, setShowAllServices] = useState(false);
 
@@ -75,6 +75,7 @@ export function VehiclePage() {
     <Page back="/" title={vehicleName(vehicle)} inlineTitle
       actions={fleet.isManager ? <Link className="btn plain" to={`/v/${vehicleId}/edit`}>Edit</Link> : undefined}>
       <OfflineBanner />
+      {notSaved && <NotSavedBanner />}
       <Section>
         <div className="row">
           <VehicleThumb vehicle={vehicle} />

@@ -3,6 +3,8 @@ import { Link, useNavigate, type NavigateOptions, type To } from 'react-router-d
 import { errors, loadingProblems, useObservable } from '../data/store';
 import { session } from '../data/session';
 import type { FleetStore } from '../data/fleet';
+import { hasOfflineCopy, hasUnsentChanges, whenSent } from '../data/offline';
+import { photoQueue } from '../data/photos';
 
 /**
  * Like useNavigate, but "back" (-1) goes to the home screen when there's no earlier page
@@ -170,8 +172,36 @@ export function useOnline(): boolean {
 
 export function OfflineBanner() {
   const online = useOnline();
-  if (online) return null;
-  return <Banner color="orange">You're offline. Changes are saved in this browser and sent when you have signal. Keep this page open until they're sent.</Banner>;
+  const [sending, setSending] = useState(false);
+  useObservable(photoQueue);
+  useEffect(() => {
+    if (!online) { setSending(false); return; }
+    let cancelled = false;
+    hasUnsentChanges(3000).then((unsent) => {
+      if (cancelled || !unsent) return;
+      setSending(true);
+      whenSent().then(() => { if (!cancelled) setSending(false); });
+    });
+    return () => { cancelled = true; };
+  }, [online]);
+  const photos = photoQueue.pending.length;
+  if (!online) {
+    return <Banner color="orange">You're offline. Changes are saved on this phone. Open the website again when you have signal to send them.{photos > 0 && ` Photos waiting: ${photos}.`}</Banner>;
+  }
+  if (sending || photos > 0) {
+    return <Banner color="blue">Sending {sending ? 'your saved changes' : `${photos} photo${photos === 1 ? '' : 's'}`}… Keep the website open until this goes away.</Banner>;
+  }
+  return null;
+}
+
+/** With no signal: whether this truck's (or saw's or rope's) history and lists were never saved on this phone. */
+export function useNotSaved(fleetId: string, id: string): boolean {
+  const online = useOnline();
+  return !online && !hasOfflineCopy(fleetId, id);
+}
+
+export function NotSavedBanner() {
+  return <Banner color="orange">Some of this isn't saved on this phone yet, so lists here may be missing records. They'll load when you have signal.</Banner>;
 }
 
 /** Turns a value to an <input type="date"> string and back (local dates). */

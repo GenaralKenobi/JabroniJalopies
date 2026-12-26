@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { Badge, Banner, Empty, Field, Page, Row, Section, confirmAction, useFleet, useSafeNavigate } from '../ui/kit';
+import { Badge, Banner, Empty, Field, Page, Row, Section, confirmAction, useFleet, useSafeNavigate, NotSavedBanner, useNotSaved } from '../ui/kit';
 import { DefectRowContent } from './common';
 import { useEquipmentRecords } from '../data/records';
 import {
@@ -64,6 +64,7 @@ export function EquipmentPage() {
   const navigate = useSafeNavigate();
   const item = fleet.equipmentItem(equipmentId);
   const records = useEquipmentRecords(fleet.fleetId, equipmentId, item?.type === 'rope');
+  const notSaved = useNotSaved(fleet.fleetId, equipmentId);
   const [feet, setFeet] = useState('');
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState<string>();
@@ -77,6 +78,7 @@ export function EquipmentPage() {
     <Page back title={equipmentName(item)} inlineTitle actions={fleet.isManager ? <Link className="btn plain" to={`/equipment/${item.id}/edit`}>Edit</Link> : undefined}>
       <h1 className="page-title" style={{ fontSize: 26 }}>{equipmentName(item)}</h1>
       <div className="page-subtitle">{equipmentTypeName(item.type)}{truck ? ` on ${vehicleName(truck)}` : ' · not on a truck'}</div>
+      {notSaved && <NotSavedBanner />}
       {below && <Banner color="red">⚠︎ Shorter than the minimum length ({formatFeet(item.minLengthFeet!)}).</Banner>}
       <Section>
         {item.type === 'chainsaw' ? (

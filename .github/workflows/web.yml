@@ -64,6 +64,10 @@ jobs:
           node e2e/flows.cjs | tee ../e2e.log
           grep -q "ALL FLOWS OK" ../e2e.log
 
+      - name: Offline tests (no signal, then signal again)
+        working-directory: web
+        run: node e2e/offline.cjs
+
       - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@v6

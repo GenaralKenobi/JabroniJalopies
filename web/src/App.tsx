@@ -1,6 +1,9 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { session } from './data/session';
+import { saveOfflineCopy } from './data/offline';
 import { useObservable } from './data/store';
+import type { FleetStore } from './data/fleet';
 import { ErrorToast, LoadingScreen } from './ui/kit';
 import { SignInPage, VerifyEmailPage } from './pages/Auth';
 import { FleetPickerPage } from './pages/Fleets';
@@ -45,9 +48,30 @@ function Gate() {
   return <Main key={session.fleet.fleetId} />;
 }
 
+/** Saves the fleet's records on the phone shortly after opening, when signal returns, and every hour. */
+function useOfflineCopy(fleet: FleetStore) {
+  const { ready } = fleet;
+  useEffect(() => {
+    if (!ready) return;
+    let stopped = false;
+    let running = false;
+    const save = async () => {
+      if (running || !navigator.onLine) return;
+      running = true;
+      await saveOfflineCopy(fleet, () => stopped).catch(() => undefined);
+      running = false;
+    };
+    const first = setTimeout(save, 3000);
+    const hourly = setInterval(save, 3600_000);
+    window.addEventListener('online', save);
+    return () => { stopped = true; clearTimeout(first); clearInterval(hourly); window.removeEventListener('online', save); };
+  }, [fleet, ready]);
+}
+
 function Main() {
   const fleet = useObservable(session.fleet!);
   const defectsBadge = fleet.allOpenDefects.length + (fleet.isManager ? fleet.allPendingServices.length + fleet.allPendingLengthChanges.length : 0);
+  useOfflineCopy(fleet);
   if (!fleet.ready) return <LoadingScreen waitingFor={fleet.waitingFor} />;
   return (
     <div className="app">

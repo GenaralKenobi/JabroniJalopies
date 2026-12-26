@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { getDocs, query, where } from 'firebase/firestore';
-import { Banner, Empty, Field, Page, Row, Section, fromDateInput, toDateInput, useFleet } from '../ui/kit';
+import { Banner, Empty, Field, Page, Row, Section, fromDateInput, toDateInput, useFleet, NotSavedBanner, useNotSaved, useOnline } from '../ui/kit';
 import { useChainInventory, useChainLogs } from '../data/records';
 import { addChains, correctChainCounts, emptyUsedChainBox, setChainSizes } from '../data/actions';
 import { docData } from '../data/convert';
@@ -21,6 +21,7 @@ export function ChainsPage() {
   const vehicle = fleet.vehicle(vehicleId);
   const { inventory, loaded } = useChainInventory(fleet.fleetId, vehicleId);
   const logs = useChainLogs(fleet.fleetId, vehicleId);
+  const notSaved = useNotSaved(fleet.fleetId, vehicleId);
   const [mode, setMode] = useState<Mode>('usedBox');
   const [values, setValues] = useState<Record<string, string>>({});
   const [sizesText, setSizesText] = useState('');
@@ -56,6 +57,7 @@ export function ChainsPage() {
     <Page back title="Chains" inlineTitle>
       <h1 className="page-title" style={{ fontSize: 26 }}>Chains</h1>
       <div className="page-subtitle">{vehicleName(vehicle)}</div>
+      {notSaved && <NotSavedBanner />}
       {loaded && sizes.length > 0 && inventory && (
         <Section header="On the Truck" footer={inventory.correctedAt ? `Last counted by ${inventory.correctedByName ?? 'a manager'} ${dayAndTime(inventory.correctedAt)}.` : undefined}>
           {sizes.map((s) => {
@@ -87,8 +89,8 @@ export function ChainsPage() {
           <Section plain><button className="btn" onClick={submit}>{mode === 'usedBox' ? 'Log Used Box' : mode === 'added' ? 'Log Chains Added' : 'Save Count'}</button></Section>
         </>
       )}
-      {loaded && sizes.length === 0 && !fleet.isManager && <Empty icon="🔗" title="No Chain Tracking">A manager can set up which chain sizes this truck carries.</Empty>}
-      {fleet.isManager && (
+      {loaded && sizes.length === 0 && !fleet.isManager && !notSaved && <Empty icon="🔗" title="No Chain Tracking">A manager can set up which chain sizes this truck carries.</Empty>}
+      {fleet.isManager && !notSaved && (
         <Section header="Chain Sizes" footer='Sizes this truck carries, in inches, e.g. "16, 18, 20". Existing counts are kept.'>
           <Field><input placeholder="16, 18, 20" value={sizesText} onChange={(e) => setSizesText(e.target.value)} aria-label="Chain sizes" /></Field>
           <Row className="accent" chevron={false} onClick={() => {
@@ -121,6 +123,7 @@ export function ChainTotalsPage() {
   const [since, setSince] = useState(addDays(new Date(), -30));
   const [rows, setRows] = useState<ChainTotalsRow[]>();
   const [error, setError] = useState<string>();
+  const online = useOnline();
   const vehicleIds = fleet.vehicles.map((v) => v.id).join(',');
   useEffect(() => {
     let cancelled = false;
@@ -139,7 +142,7 @@ export function ChainTotalsPage() {
       } catch (e) { if (!cancelled) setError(friendlyError(e)); }
     })();
     return () => { cancelled = true; };
-  }, [fleet.fleetId, vehicleIds, since]);
+  }, [fleet.fleetId, vehicleIds, since, online]);
   return (
     <Page back title="Chain Totals" inlineTitle>
       <h1 className="page-title" style={{ fontSize: 26 }}>Chain Totals</h1>
@@ -147,6 +150,7 @@ export function ChainTotalsPage() {
         <Field label="Activity since"><input type="date" className="right" value={toDateInput(since)} onChange={(e) => { const d = fromDateInput(e.target.value); if (d) setSince(d); }} /></Field>
       </Section>
       {error && <Banner color="red">{error}</Banner>}
+      {!online && <Banner color="orange">You're offline: these totals only count what's saved on this phone.</Banner>}
       {rows && rows.length === 0 && <Empty icon="🔗" title="No Chains Tracked">Set up chain sizes on a truck's Chains page.</Empty>}
       {rows && rows.length > 0 && (
         <Section footer="On trucks: what every truck has now. Dull, thrown away and added: logged since the date above.">

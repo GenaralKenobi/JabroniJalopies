@@ -1,17 +1,18 @@
-import { collection, deleteDoc, getDocs, limit, query, where, writeBatch, type Query } from 'firebase/firestore';
+import { collection, deleteDoc, getDocFromServer, getDocsFromServer, limit, query, where, writeBatch, type Query } from 'firebase/firestore';
 import { deleteObject, ref } from 'firebase/storage';
 import { docData } from './convert';
 import { fb } from './firebase';
 import { EQUIPMENT_SUBCOLLECTIONS, P, VEHICLE_SUBCOLLECTIONS } from './paths';
 import type { Defect } from '../logic/model';
 
-// Client-side deletes (Firestore doesn't cascade to subcollections). Needs a connection.
+// Client-side deletes (Firestore doesn't cascade to subcollections). Needs a connection: everything is
+// read from the server, so with no signal it stops before deleting anything.
 // Mirrors FleetDeleter.swift.
 
 export async function deleteAll(q: Query): Promise<number> {
   let deleted = 0;
   for (;;) {
-    const snapshot = await getDocs(query(q, limit(300)));
+    const snapshot = await getDocsFromServer(query(q, limit(300)));
     if (snapshot.empty) return deleted;
     const batch = writeBatch(fb().db);
     snapshot.docs.forEach((d) => batch.delete(d.ref));
@@ -21,7 +22,7 @@ export async function deleteAll(q: Query): Promise<number> {
 }
 
 export async function deletePhotos(defects: Query) {
-  const snapshot = await getDocs(defects);
+  const snapshot = await getDocsFromServer(defects);
   for (const d of snapshot.docs) {
     const defect = docData<Defect>(d);
     for (const photo of Object.values(defect.photos ?? {})) {
@@ -31,6 +32,7 @@ export async function deletePhotos(defects: Query) {
 }
 
 export async function deleteVehicle(fleetId: string, vehicleId: string) {
+  await getDocFromServer(P.vehicle(fleetId, vehicleId));
   await deletePhotos(P.defects(fleetId, vehicleId));
   for (const name of VEHICLE_SUBCOLLECTIONS) {
     await deleteAll(collection(fb().db, 'fleets', fleetId, 'vehicles', vehicleId, name));
@@ -39,6 +41,7 @@ export async function deleteVehicle(fleetId: string, vehicleId: string) {
 }
 
 export async function deleteEquipment(fleetId: string, equipmentId: string) {
+  await getDocFromServer(P.equipment(fleetId, equipmentId));
   await deletePhotos(P.equipmentDefects(fleetId, equipmentId));
   for (const name of EQUIPMENT_SUBCOLLECTIONS) {
     await deleteAll(collection(fb().db, 'fleets', fleetId, 'equipment', equipmentId, name));
@@ -47,8 +50,8 @@ export async function deleteEquipment(fleetId: string, equipmentId: string) {
 }
 
 export async function deleteFleetData(fleetId: string) {
-  for (const v of (await getDocs(P.vehicles(fleetId))).docs) await deleteVehicle(fleetId, v.id);
-  for (const e of (await getDocs(P.equipmentCollection(fleetId))).docs) await deleteEquipment(fleetId, e.id);
+  for (const v of (await getDocsFromServer(P.vehicles(fleetId))).docs) await deleteVehicle(fleetId, v.id);
+  for (const e of (await getDocsFromServer(P.equipmentCollection(fleetId))).docs) await deleteEquipment(fleetId, e.id);
   await deleteAll(P.checklists(fleetId));
   await deleteAll(P.contacts(fleetId));
   await deleteAll(query(P.invites(), where('fleetId', '==', fleetId)));

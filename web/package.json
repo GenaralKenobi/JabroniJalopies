@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build && node scripts/licenses.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "node e2e/flows.cjs"
+    "e2e": "node e2e/flows.cjs && node e2e/offline.cjs"
   },
   "dependencies": {
     "firebase": "13.4.0",

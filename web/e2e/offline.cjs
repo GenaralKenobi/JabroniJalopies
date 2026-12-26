@@ -1,0 +1,188 @@
+// Checks the website with no signal: it opens, shows trucks never opened on that phone, keeps
+// changes and photos after being closed, refuses deletes, and sends everything afterwards.
+// Needs the emulators with the demo data, and the website built into dist-emulator with
+// VITE_EMULATOR=1. It serves the website itself, so it can switch it off.
+const { chromium, devices } = require('playwright');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+
+const DIST = path.join(__dirname, '../dist-emulator');
+const OUT = path.join(__dirname, 'shots');
+const PHOTO = path.join(__dirname, 'photo.jpg');
+const PORT = 5174;
+const BASE = `http://127.0.0.1:${PORT}`;
+const FIRESTORE = 'http://127.0.0.1:8080/v1/projects/demo-maintenance/databases/(default)/documents/fleets/demo-fleet';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
+fs.mkdirSync(OUT, { recursive: true });
+
+/** Serves the build like Firebase Hosting does (unknown addresses get the home page). `updated` is a newer version. */
+let updated = false;
+const server = http.createServer((req, res) => {
+  const { pathname } = new URL(req.url, BASE);
+  let file = path.join(DIST, pathname);
+  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
+  let body = fs.readFileSync(file);
+  if (updated && file.endsWith('index.html')) body = body.toString().replace('<html', '<html data-updated="1"');
+  if (updated && file.endsWith('sw.js')) body = body.toString().replace(/VERSION = '/, "VERSION = 'new-");
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' });
+  res.end(body);
+});
+const listen = () => new Promise((resolve) => { server.listen(PORT, '127.0.0.1', resolve); });
+const shutDown = () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
+
+let step = 'start';
+const assert = (ok, message) => { if (!ok) throw new Error(message); };
+async function until(what, check, seconds = 30) {
+  for (let i = 0; i < seconds * 2; i++) {
+    if (await check()) return;
+    await new Promise((r) => { setTimeout(r, 500); });
+  }
+  throw new Error(`Timed out: ${what}`);
+}
+async function serverDefect(title) {
+  const res = await fetch(`${FIRESTORE}/vehicles/van-7/defects?pageSize=100`, { headers: { Authorization: 'Bearer owner' } });
+  return ((await res.json()).documents ?? []).find((d) => d.fields.title.stringValue === title);
+}
+const photoStatus = (defect) => Object.values(defect?.fields.photos?.mapValue?.fields ?? {})[0]?.mapValue.fields.status.stringValue;
+const photoShows = (page) => page.waitForFunction(() => {
+  const img = document.querySelector('.photos img');
+  return img && img.complete && img.naturalWidth > 0;
+}, undefined, { timeout: 10_000 });
+
+(async () => {
+  await listen();
+  const browser = await chromium.launch();
+  let page;
+  const dialogs = [];
+
+  async function phone() {
+    const context = await browser.newContext({ ...devices['iPhone 15'] });
+    await openWebsite(context);
+    await page.getByLabel('Email').fill('mia.manager@demo.test');
+    await page.getByRole('textbox', { name: 'Password' }).fill('demo-password');
+    await page.locator('form button[type=submit]').click();
+    await page.getByText('Van 12').first().waitFor();
+    return context;
+  }
+  async function openWebsite(context, where = '/') {
+    page = await context.newPage();
+    page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
+    page.on('pageerror', (e) => { throw e; });
+    await page.goto(BASE + where);
+  }
+  async function reportProblem(title) {
+    await page.getByText('Van 7').first().click();
+    await page.getByText('Report a Problem').click();
+    await page.getByLabel('Problem').fill(title);
+    await page.locator('input[type=file]').setInputFiles(PHOTO);
+    await page.waitForTimeout(800);
+    await page.getByRole('button', { name: 'Report Problem' }).click();
+    await page.getByText(title).first().waitFor();
+  }
+
+  try {
+    step = 'one phone reports a problem with a photo';
+    const first = await phone();
+    await page.goto(BASE + '/settings');
+    const photos = page.getByRole('checkbox', { name: 'Defect Photos' });
+    if (!(await photos.isChecked())) await photos.check();
+    await page.goto(BASE + '/');
+    await reportProblem('Cracked mirror');
+    await until('the photo uploads', async () => photoStatus(await serverDefect('Cracked mirror')) === 'uploaded');
+    await first.close();
+
+    step = 'another phone saves everything ahead of time';
+    const context = await phone();
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await page.waitForFunction(() => localStorage.getItem('offlineCopy.demo-fleet.van-12') && localStorage.getItem('offlineCopy.demo-fleet.van-7'));
+    await until('the photo is saved', () => page.evaluate(async () => {
+      // Opening it before the website does would create it empty.
+      if (!(await indexedDB.databases()).some((d) => d.name === 'jalopies-saved-photos')) return false;
+      return new Promise((resolve) => {
+        const request = indexedDB.open('jalopies-saved-photos');
+        request.onsuccess = () => {
+          const db = request.result;
+          const count = db.transaction('photos').objectStore('photos').count();
+          count.onsuccess = () => { db.close(); resolve(count.result > 0); };
+        };
+      });
+    }));
+
+    step = 'opens with no signal, hours later';
+    // Sign-ins last an hour before they need renewing: make this one old.
+    await page.evaluate(() => new Promise((resolve) => {
+      const request = indexedDB.open('firebaseLocalStorageDb');
+      request.onsuccess = () => {
+        const tx = request.result.transaction('firebaseLocalStorage', 'readwrite');
+        const store = tx.objectStore('firebaseLocalStorage');
+        store.getAll().onsuccess = (e) => e.target.result.forEach((row) => {
+          if (row.value?.stsTokenManager) { row.value.stsTokenManager.expirationTime = 1; store.put(row); }
+        });
+        tx.oncomplete = () => { request.result.close(); resolve(); };
+      };
+    }));
+    await page.close();
+    await context.setOffline(true);
+    await shutDown();
+    await openWebsite(context);
+    await page.getByText('Van 12').first().waitFor({ timeout: 10_000 });
+    await page.getByText("You're offline").first().waitFor();
+    await page.screenshot({ path: `${OUT}/offline-open.png` });
+
+    step = 'shows a truck never opened on this phone';
+    await page.getByText('Van 12').first().click();
+    await page.getByText("What's on the Truck").click();
+    await page.getByText('Fire extinguisher').first().waitFor({ timeout: 10_000 });
+    await page.screenshot({ path: `${OUT}/offline-contents.png` });
+    await page.goBack();
+    await page.getByText('All Checklists').click();
+    await page.locator('a[href*="/inspections/"]').first().click();
+    await page.getByText('Results').waitFor();
+
+    step = 'shows a saved photo';
+    await page.goto(BASE + '/v/van-7');
+    await page.getByText('Cracked mirror').first().click();
+    await photoShows(page);
+    await page.screenshot({ path: `${OUT}/offline-photo.png` });
+
+    step = 'refuses to delete a truck';
+    await page.goto(BASE + '/v/van-7');
+    dialogs.length = 0;
+    await page.getByText('Delete Vehicle').click();
+    await until('the refusal', () => dialogs.some((d) => /Couldn't delete the vehicle. No connection/.test(d)));
+    await page.goto(BASE + '/');
+    await page.getByText('Van 7').first().waitFor();
+
+    step = 'keeps a problem and its photo after the website is closed';
+    await reportProblem('Flat spare');
+    await page.waitForTimeout(500);
+    await page.close();
+    await openWebsite(context, '/v/van-7');
+    await page.getByText('Flat spare').first().click();
+    await photoShows(page);
+    assert(!(await serverDefect('Flat spare')), 'The problem reached the server while offline.');
+    await page.close();
+
+    step = 'sends everything when opened with signal';
+    await listen();
+    await context.setOffline(false);
+    await openWebsite(context);
+    await until('the problem and photo arrive', async () => photoStatus(await serverDefect('Flat spare')) === 'uploaded');
+    await page.getByText(/^Sending /).waitFor({ state: 'detached' });
+
+    step = 'updates itself';
+    updated = true;
+    const isNew = () => page.evaluate(() => document.documentElement.dataset.updated === '1');
+    await until('the new version', async () => { await page.reload(); return isNew(); }, 10);
+    await page.getByText('Van 12').first().waitFor();
+
+    await browser.close();
+    server.close();
+    console.log('OFFLINE OK');
+  } catch (e) {
+    await page?.screenshot({ path: `${OUT}/offline-ERROR.png`, fullPage: true }).catch(() => undefined);
+    console.error(`FAILED at: ${step}\n${e.message.split('\n').slice(0, 6).join('\n')}`);
+    process.exit(1);
+  }
+})();

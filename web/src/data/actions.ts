@@ -1,10 +1,11 @@
 import { deleteObject, ref } from 'firebase/storage';
 import {
-  arrayRemove, arrayUnion, deleteDoc, deleteField, doc, FieldPath, getDocs, increment, query, serverTimestamp, updateDoc,
+  arrayRemove, arrayUnion, deleteDoc, deleteField, doc, FieldPath, getDocs, getDocsFromServer, increment, query, serverTimestamp, updateDoc,
   where, writeBatch, type DocumentReference, type Query,
 } from 'firebase/firestore';
 import { docData, toFirestore } from './convert';
 import { fb } from './firebase';
+import { hasOfflineCopy } from './offline';
 import type { FleetStore } from './fleet';
 import { P, newId } from './paths';
 import { inBackground } from './store';
@@ -263,7 +264,11 @@ export function deleteTruckItem(s: FleetStore, vehicleId: string, item: TruckIte
 }
 
 export async function copyContents(s: FleetStore, fromVehicleId: string, toVehicleId: string, existing: TruckItem[]) {
-  const source = (await getDocs(P.contents(s.fleetId, fromVehicleId))).docs.map((d) => docData<TruckItem>(d));
+  const snapshot = await getDocs(P.contents(s.fleetId, fromVehicleId));
+  if (snapshot.metadata.fromCache && snapshot.empty && !hasOfflineCopy(s.fleetId, fromVehicleId)) {
+    throw new Error("That truck's list isn't saved on this phone yet. Try again when you have signal.");
+  }
+  const source = snapshot.docs.map((d) => docData<TruckItem>(d));
   const toAdd = missingContents(source, existing);
   for (let i = 0; i < toAdd.length; i += 450) {
     const b = batch();
@@ -657,7 +662,7 @@ async function deleteClosedDefects(q: Query) {
   let count = 0;
   let photos = 0;
   let bytes = 0;
-  for (const d of (await getDocs(q)).docs) {
+  for (const d of (await getDocsFromServer(q)).docs) {
     const defect = docData<Defect>(d);
     for (const photo of Object.values(defect.photos ?? {})) {
       if (!photo.path) continue;
@@ -676,12 +681,12 @@ export async function deleteRecordsBefore(s: FleetStore, cutoff: Date): Promise<
   let total = 0;
   let photos = 0;
   let bytes = 0;
-  const vehicleIds = (await getDocs(P.vehicles(s.fleetId))).docs.map((d) => d.id);
+  const vehicleIds = (await getDocsFromServer(P.vehicles(s.fleetId))).docs.map((d) => d.id);
   for (const vehicleId of vehicleIds) {
     total += await deleteAll(query(P.inspections(s.fleetId, vehicleId), where('completedAt', '<', cutoff)));
     const defects = await deleteClosedDefects(query(P.defects(s.fleetId, vehicleId), where('closedAt', '<', cutoff)));
     total += defects.count; photos += defects.photos; bytes += defects.bytes;
-    for (const d of (await getDocs(query(P.services(s.fleetId, vehicleId), where('date', '<', cutoff)))).docs) {
+    for (const d of (await getDocsFromServer(query(P.services(s.fleetId, vehicleId), where('date', '<', cutoff)))).docs) {
       if (docData<ServiceRecord>(d).status === 'pending') continue;
       const b = batch();
       b.delete(d.ref);
@@ -693,10 +698,10 @@ export async function deleteRecordsBefore(s: FleetStore, cutoff: Date): Promise<
   for (const vehicleId of vehicleIds) {
     total += await deleteAll(query(P.chainLogs(s.fleetId, vehicleId), where('loggedAt', '<', cutoff)));
   }
-  for (const e of (await getDocs(P.equipmentCollection(s.fleetId))).docs) {
+  for (const e of (await getDocsFromServer(P.equipmentCollection(s.fleetId))).docs) {
     const defects = await deleteClosedDefects(query(P.equipmentDefects(s.fleetId, e.id), where('closedAt', '<', cutoff)));
     total += defects.count; photos += defects.photos; bytes += defects.bytes;
-    for (const d of (await getDocs(query(P.lengthChanges(s.fleetId, e.id), where('submittedAt', '<', cutoff)))).docs) {
+    for (const d of (await getDocsFromServer(query(P.lengthChanges(s.fleetId, e.id), where('submittedAt', '<', cutoff)))).docs) {
       if (docData<LengthChange>(d).status === 'pending') continue;
       await deleteDoc(d.ref);
       total++;
