@@ -47,7 +47,7 @@ jobs:
 
   build-and-test:
     name: Build, unit tests and screenshots
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 60
     permissions:
       contents: write # to publish screenshots to the ci-screenshots branch
@@ -160,124 +160,6 @@ jobs:
             fi
           done
           exit $status
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: firebase/package-lock.json
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - name: Start Firebase emulators and seed demo data
-        working-directory: firebase
-        run: |
-          npm ci
-          nohup npx firebase emulators:start --only auth,firestore,storage --project demo-maintenance > ../build/emulators.log 2>&1 &
-          for i in $(seq 1 90); do
-            if curl -s http://127.0.0.1:8080 > /dev/null && curl -s http://127.0.0.1:9099 > /dev/null && curl -s http://127.0.0.1:9199 > /dev/null; then
-              echo "Emulators ready"; break
-            fi
-            sleep 2
-          done
-          node scripts/seed-demo.mjs
-
-      - name: Capture simulator screenshots
-        run: |
-          UDID="${{ steps.sim.outputs.udid }}"
-          APP="build/DerivedData/Build/Products/Debug-iphonesimulator/VehicleMaintenance.app"
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 || true
-          xcrun simctl install "$UDID" "$APP"
-          mkdir -p screenshots
-          # Keep the app's log so demo/sign-in problems are visible in CI.
-          xcrun simctl spawn "$UDID" log stream --level info \
-            --predicate 'subsystem == "com.generalkenobi.jabronijalopies" OR (process == "VehicleMaintenance" AND messageType == error)' \
-            > build/app.log 2>&1 &
-          LOG_PID=$!
-
-          shoot() { # name appearance [launch args...]
-            local name="$1" appearance="$2"; shift 2
-            xcrun simctl ui "$UDID" appearance "$appearance"
-            xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
-            xcrun simctl launch "$UDID" "$BUNDLE_ID" -useEmulator YES -demoSeed YES "$@"
-            sleep "${WAIT:-7}"
-            xcrun simctl io "$UDID" screenshot "screenshots/${name}.png"
-          }
-
-          WAIT=30 shoot 01-fleet light -initialTab fleet
-          shoot 02-vehicle-unsafe light -initialTab fleet -demoScreen vehicle
-          shoot 03-specs light -initialTab fleet -demoScreen specs
-          shoot 03b-contents light -initialTab fleet -demoScreen contents
-          shoot 04-checklist light -initialTab fleet -demoScreen checklist
-          shoot 05-defects light -initialTab defects
-          shoot 05b-defects-open light -initialTab defects -expandGroups YES
-          shoot 06-upcoming light -initialTab upcoming
-          shoot 06b-upcoming-open light -initialTab upcoming -expandGroups YES
-          shoot 07-settings light -initialTab settings
-          shoot 08-data-storage light -initialTab settings -demoScreen storage
-          shoot 09-members light -initialTab settings -demoScreen members
-          shoot 10-checklists light -initialTab settings -demoScreen checklists
-          WAIT=12 shoot 11-truck-chains light -initialTab fleet -demoScreen truckchains
-          shoot 12-rope light -initialTab fleet -demoScreen equipment-detail
-          shoot 13-chain-totals light -initialTab settings -demoScreen chains
-          shoot 14-equipment light -initialTab settings -demoScreen equipment
-          shoot 14b-new-vehicle light -initialTab fleet -demoScreen newvehicle
-          shoot 15-fleet-dark dark -initialTab fleet
-          shoot 16-vehicle-dark dark -initialTab fleet -demoScreen vehicle
-
-          kill $LOG_PID 2>/dev/null || true
-          echo "--- App log (demo + errors) ---"
-          grep -E "DEMO|rror" build/app.log | head -60 || true
-
-          # iPad screenshots (the App Store needs 13" iPad images for an iPad-capable app).
-          IPAD=$(xcrun simctl list devices available -j \
-            | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | test("iPad Pro.*13"))] | last | .udid')
-          if [ -z "$IPAD" ] || [ "$IPAD" = "null" ]; then
-            IPAD=$(xcrun simctl list devices available -j \
-              | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPad"))] | last | .udid')
-          fi
-          if [ -n "$IPAD" ] && [ "$IPAD" != "null" ]; then
-            xcrun simctl list devices available | grep "$IPAD"
-            UDID="$IPAD"
-            xcrun simctl boot "$UDID" || true
-            xcrun simctl bootstatus "$UDID" -b
-            xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 || true
-            xcrun simctl install "$UDID" "$APP"
-            WAIT=30 shoot ipad-01-fleet light -initialTab fleet
-            shoot ipad-02-vehicle light -initialTab fleet -demoScreen vehicle
-            shoot ipad-03-checklist light -initialTab fleet -demoScreen checklist
-            shoot ipad-04-defects light -initialTab defects -expandGroups YES
-            xcrun simctl shutdown "$UDID" || true
-          else
-            echo "No iPad simulator available; skipping iPad screenshots."
-          fi
-
-      - name: Publish screenshots to the ci-screenshots branch
-        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          SHOTS=$(mktemp -d)
-          cp screenshots/*.png "$SHOTS"/
-          cd "$SHOTS"
-          {
-            echo "# Simulator screenshots"
-            echo
-            echo "Built from ${GITHUB_SHA} (run ${GITHUB_RUN_ID}), using demo data in the Firebase emulators."
-            echo
-            for f in *.png; do echo "### ${f%.png}"; echo; echo "<img src=\"$f\" width=\"300\">"; echo; done
-          } > README.md
-          git init -q -b ci-screenshots
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Screenshots for ${GITHUB_SHA}"
-          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
 
       - name: Upload results
         if: always()
