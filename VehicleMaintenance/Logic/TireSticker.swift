@@ -43,29 +43,34 @@ struct TireSticker: Equatable {
 
     private enum Position { case front, rear, spare }
 
-    /// Finds the values after each FRONT, REAR and SPARE. Anything unclear is left empty rather than guessed.
+    /// Finds the values after each front, rear and spare label. Anything unclear is left empty rather than guessed.
     init(rows: [String]) {
         let text = rows.joined(separator: "\n")
             .folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX")).uppercased()
+        let labels = Self.labels(in: text)
 
-        // Labels with no number between them go together: "FRONT AVANT", or column headings "FRONT REAR SPARE".
+        // Labels with no number between them go together: "FRONT AVANT", "F/R", or column headings "FRONT REAR SPARE".
         var groups: [(positions: [Position], start: String.Index)] = []
-        for match in text.matches(of: #/\b(?:(FRONT|AVANT|DELANTER[AO]S?)|(REAR|ARRIERE|TRASER[AO]S?)|(SPARE|SECOURS|REFACCION|REPUESTO))\b/#) {
-            let position: Position = match.output.1 != nil ? .front : match.output.2 != nil ? .rear : .spare
-            if let last = groups.last, !text[last.start..<match.range.lowerBound].contains(where: \.isNumber) {
-                if !last.positions.contains(position) { groups[groups.count - 1].positions.append(position) }
-                groups[groups.count - 1].start = match.range.upperBound
+        for label in labels {
+            if let last = groups.last, !text[last.start..<label.range.lowerBound].contains(where: \.isNumber) {
+                if !last.positions.contains(label.position) { groups[groups.count - 1].positions.append(label.position) }
+                groups[groups.count - 1].start = label.range.upperBound
             } else {
-                groups.append((positions: [position], start: match.range.upperBound))
+                groups.append((positions: [label.position], start: label.range.upperBound))
             }
         }
 
-        let labels = text.matches(of: #/\b(?:FRONT|AVANT|DELANTER[AO]S?|REAR|ARRIERE|TRASER[AO]S?|SPARE|SECOURS|REFACCION|REPUESTO)\b/#)
+        // Some stickers say PSI once, in a heading, and then only "F 55  R 80".
+        let hasPSIHeading = text.contains("PSI")
         for group in groups {
             let end = labels.first { $0.range.lowerBound >= group.start }?.range.lowerBound ?? text.endIndex
             let values = String(text[group.start..<end])
             let sizes = Self.spread(Self.sizes(in: values), over: group.positions)
-            let pressures = Self.spread(Self.pressures(in: values), over: group.positions)
+            var found = Self.pressures(in: values)
+            // "REAR 65/80 PSI" gives two pressures for one label, so it's unclear which applies.
+            if group.positions.count == 1, Self.pairedPressures(in: values) != nil { found = [nil] }
+            if found.isEmpty, hasPSIHeading, group.positions.count == 1 { found = Self.bareNumber(in: values) }
+            let pressures = Self.spread(found, over: group.positions)
             for (index, position) in group.positions.enumerated() {
                 var tire = self[position]
                 tire.size = tire.size ?? sizes[index]
@@ -75,6 +80,24 @@ struct TireSticker: Equatable {
         }
         // No labels were readable, but the size was.
         if front.size == nil, rear.size == nil, spare.size == nil { front.size = Self.sizes(in: text).first ?? nil }
+    }
+
+    /// Front, rear and spare, written out or shortened (FRT, RR, F, R, SPR), in English, French or Spanish.
+    private static func labels(in text: String) -> [(position: Position, range: Range<String.Index>)] {
+        let words = text.matches(of: #/\b(?:(FRONT|FRNT|FRT|FR|F|AVANT|AV|DELANTER[AO]S?)|(REAR|RER|RR|R|ARRIERE|ARR|AR|TRASER[AO]S?|TRAS)|(SPARE|SPR|SECOURS|REFACCION|REPUESTO))\b/#)
+        return words.compactMap { match in
+            // In "245/75 R 17" the R belongs to the tire size.
+            if match.output.0 == "R", text[..<match.range.lowerBound].contains(#/[0-9O]{3}\s?/\s?[0-9O]{2}\s?$/#) { return nil }
+            let position: Position = match.output.1 != nil ? .front : match.output.2 != nil ? .rear : .spare
+            return (position, match.range)
+        }
+    }
+
+    /// The number straight after a label, when it has no unit of its own.
+    private static func bareNumber(in text: String) -> [Int?] {
+        guard let match = text.prefixMatch(of: #/[\s:=.\-]*([0-9O]{2,3})\b(?!\s?(?:/|X|LB|KG|KPA|R\b))/#),
+              let value = Int(match.output.1.replacingOccurrences(of: "O", with: "0")), (20...130).contains(value) else { return [] }
+        return [value]
     }
 
     init() {}
@@ -116,8 +139,16 @@ struct TireSticker: Equatable {
             }
     }
 
+    /// "55/80 PSI": two pressures sharing one unit.
+    private static func pairedPressures(in text: String) -> [Int]? {
+        guard let match = text.firstMatch(of: #/\b([0-9O]{2,3})\s?/\s?([0-9O]{2,3})\s?PSI/#) else { return nil }
+        let pair = [match.output.1, match.output.2].compactMap { Int($0.replacingOccurrences(of: "O", with: "0")) }
+        return pair.count == 2 && pair.allSatisfy { (15...130).contains($0) } ? pair : nil
+    }
+
     /// Pressures in PSI; nil for one that's out of range, or that the sticker's own kPa figure contradicts.
     static func pressures(in text: String) -> [Int?] {
+        if let pair = pairedPressures(in: text) { return pair }
         func numbers(_ matches: [Substring]) -> [Int] { matches.compactMap { Int($0.replacingOccurrences(of: "O", with: "0")) } }
         let psi = numbers(text.matches(of: #/\b([0-9O]{2,3})\s?PSI/#).map(\.output.1))
         let kpa = numbers(text.matches(of: #/\b([0-9O]{3})\s?KPA/#).map(\.output.1)).map { Double($0) / 6.895 }

@@ -39,6 +39,31 @@ struct TireStickerTests {
         #expect(columns.spare == .init(size: "T165/80D17", pressure: 60))
     }
 
+    @Test(arguments: [
+        ["TIRE SIZE LT245/75R17", "FRT 55 PSI", "RR 80 PSI"],
+        ["LT245/75 R 17", "FR: 380 KPA / 55 PSI  RR: 550 KPA / 80 PSI"],
+        ["TIRE LT245/75R17", "COLD PRESSURE PSI", "F 55 R 80"],
+        ["TIRE LT245/75R17 COLD PRESSURE (PSI)", "FRT. 55", "RR. 80"],
+        ["LT245/75R17", "F: 55PSI R: 80PSI"],
+        ["LT245/75R17", "F/R 55 PSI 80 PSI"],
+        ["LT245/75R17", "F/R 55/80 PSI"],
+        ["LT245/75R17", "AV/FRT 55 PSI", "AR/RR 80 PSI"],
+    ]) func shortenedLabels(rows: [String]) {
+        let sticker = TireSticker(rows: rows)
+        #expect(sticker.size == "LT245/75R17")
+        #expect(sticker.front.pressure == 55 && sticker.rear.pressure == 80 && sticker.spare.pressure == nil)
+    }
+
+    @Test func shortenedLabelsForWeightsAndSeatsAreNotPressures() {
+        let sticker = TireSticker(rows: ["SEATING F 2 R 3", "GAWR FRT 4500 LB RR 6000 LB", "TIRE PSI", "FRT 245/75R17", "RR 245/75R17"])
+        #expect(sticker.size == "245/75R17")
+        #expect(sticker.front.pressure == nil && sticker.rear.pressure == nil)
+        #expect(TireSticker(rows: ["RR 65/80 PSI"]).rear.pressure == nil)
+        // One value for both.
+        let both = TireSticker(rows: ["F/R 245/75R17 60 PSI"])
+        #expect(both.front.pressure == 60 && both.rear.pressure == 60)
+    }
+
     @Test func leavesUnclearValuesEmpty() {
         // 85 is a misread 35: the sticker's own kPa says so.
         #expect(TireSticker(rows: ["FRONT 245/65R17 240 KPA 85 PSI"]).front == .init(size: "245/65R17", pressure: nil))
