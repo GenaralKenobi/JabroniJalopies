@@ -16,7 +16,7 @@ enum TireStickerReader {
             request.usesLanguageCorrection = false
             try VNImageRequestHandler(cgImage: upright).perform([request])
             let size = CGSize(width: upright.width, height: upright.height)
-            return TireSticker(rows: TireSticker.rows(pieces(from: request.results ?? [], imageSize: size)))
+            return TireSticker(pieces: pieces(from: request.results ?? [], imageSize: size))
         }.value
     }
 
@@ -40,7 +40,8 @@ enum TireStickerReader {
             let top = point(result.topLeft), bottom = point(result.bottomLeft), opposite = point(result.bottomRight)
             let center = CGPoint(x: (top.x + opposite.x) / 2, y: (top.y + opposite.y) / 2)
             return TireSticker.Piece(text: text, center: center.applying(straighten),
-                                     height: hypot(top.x - bottom.x, top.y - bottom.y))
+                                     height: hypot(top.x - bottom.x, top.y - bottom.y),
+                                     width: hypot(opposite.x - bottom.x, opposite.y - bottom.y))
         }
     }
 }

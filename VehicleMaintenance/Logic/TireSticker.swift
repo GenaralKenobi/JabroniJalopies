@@ -26,10 +26,11 @@ struct TireSticker: Equatable {
         var text: String
         var center: CGPoint
         var height: CGFloat
+        var width: CGFloat = 0
     }
 
     /// Puts the pieces back into the sticker's rows, left to right, since each row belongs to one tire.
-    static func rows(_ pieces: [Piece]) -> [String] {
+    static func rows(_ pieces: [Piece]) -> [[Piece]] {
         var rows: [[Piece]] = []
         for piece in pieces.sorted(by: { $0.center.y < $1.center.y }) {
             if let last = rows.last?.last, abs(piece.center.y - last.center.y) < min(piece.height, last.height) * 0.6 {
@@ -38,15 +39,28 @@ struct TireSticker: Equatable {
                 rows.append([piece])
             }
         }
-        return rows.map { row in row.sorted { $0.center.x < $1.center.x }.map(\.text).joined(separator: " ") }
+        return rows.map { row in row.sorted { $0.center.x < $1.center.x } }
     }
 
-    private enum Position { case front, rear, spare }
+    enum Position: CaseIterable { case front, rear, spare }
+
+    /// Reads values written beside their labels, and values in columns under them.
+    init(pieces: [Piece]) {
+        let rows = Self.rows(pieces)
+        self.init(rows: rows.map { $0.map(\.text).joined(separator: " ") })
+        let columns = Self.columns(in: rows)
+        // Columns know which cells are empty, so when they hold any sizes or pressures, take all of those from them.
+        if Position.allCases.contains(where: { columns[$0].size != nil }) {
+            for position in Position.allCases { self[position].size = columns[position].size }
+        }
+        if Position.allCases.contains(where: { columns[$0].pressure != nil }) {
+            for position in Position.allCases { self[position].pressure = columns[position].pressure }
+        }
+    }
 
     /// Finds the values after each front, rear and spare label. Anything unclear is left empty rather than guessed.
     init(rows: [String]) {
-        let text = rows.joined(separator: "\n")
-            .folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX")).uppercased()
+        let text = Self.plain(rows.joined(separator: "\n"))
         let labels = Self.labels(in: text)
 
         // Labels with no number between them go together: "FRONT AVANT", "F/R", or column headings "FRONT REAR SPARE".
@@ -69,7 +83,7 @@ struct TireSticker: Equatable {
             var found = Self.pressures(in: values)
             // "REAR 65/80 PSI" gives two pressures for one label, so it's unclear which applies.
             if group.positions.count == 1, Self.pairedPressures(in: values) != nil { found = [nil] }
-            if found.isEmpty, hasPSIHeading, group.positions.count == 1 { found = Self.bareNumber(in: values) }
+            if found.isEmpty, hasPSIHeading, group.positions.count == 1 { found = Self.bareNumber(in: Self.withoutSizes(values)) }
             let pressures = Self.spread(found, over: group.positions)
             for (index, position) in group.positions.enumerated() {
                 var tire = self[position]
@@ -82,8 +96,13 @@ struct TireSticker: Equatable {
         if front.size == nil, rear.size == nil, spare.size == nil { front.size = Self.sizes(in: text).first ?? nil }
     }
 
+    /// Capitals without accents.
+    static func plain(_ text: String) -> String {
+        text.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX")).uppercased()
+    }
+
     /// Front, rear and spare, written out or shortened (FRT, RR, F, R, SPR), in English, French or Spanish.
-    private static func labels(in text: String) -> [(position: Position, range: Range<String.Index>)] {
+    static func labels(in text: String) -> [(position: Position, range: Range<String.Index>)] {
         let words = text.matches(of: #/\b(?:(FRONT|FRNT|FRT|FR|F|AVANT|AV|DELANTER[AO]S?)|(REAR|RER|RR|R|ARRIERE|ARR|AR|TRASER[AO]S?|TRAS)|(SPARE|SPR|SECOURS|REFACCION|REPUESTO))\b/#)
         return words.compactMap { match in
             // In "245/75 R 17" the R belongs to the tire size.
@@ -95,6 +114,11 @@ struct TireSticker: Equatable {
 
     /// The number straight after a label, when it has no unit of its own.
     private static func bareNumber(in text: String) -> [Int?] {
+        // "380 55" under KPA and PSI headings: the two agree, so it's clear which is which.
+        if let match = text.prefixMatch(of: #/[\s:=.\-]*([0-9O]{2,3})[\s/]+([0-9O]{2,3})\b/#) {
+            let pair = [match.output.1, match.output.2].compactMap { Int($0.replacingOccurrences(of: "O", with: "0")) }.sorted()
+            if pair.count == 2, (20...130).contains(pair[0]), abs(Double(pair[1]) / 6.895 - Double(pair[0])) <= 2 { return [pair[0]] }
+        }
         guard let match = text.prefixMatch(of: #/[\s:=.\-]*([0-9O]{2,3})\b(?!\s?(?:/|X|LB|KG|KPA|R\b))/#),
               let value = Int(match.output.1.replacingOccurrences(of: "O", with: "0")), (20...130).contains(value) else { return [] }
         return [value]
@@ -102,7 +126,7 @@ struct TireSticker: Equatable {
 
     init() {}
 
-    private subscript(position: Position) -> Tire {
+    subscript(position: Position) -> Tire {
         get {
             switch position {
             case .front: front
@@ -128,14 +152,28 @@ struct TireSticker: Equatable {
         return positions.map { _ in nil }
     }
 
-    static func sizes(in text: String) -> [String?] {
+    static func sizes(in text: String) -> [String?] { sizeMatches(in: text).map(\.size) }
+
+    /// The same text with spaces in place of the tire sizes, so their numbers aren't taken for pressures.
+    static func withoutSizes(_ text: String) -> String {
+        var result = "", position = text.startIndex
+        for match in sizeMatches(in: text) {
+            result += text[position..<match.range.lowerBound]
+            result += String(repeating: " ", count: text[match.range].count)
+            position = match.range.upperBound
+        }
+        return result + text[position...]
+    }
+
+    static func sizeMatches(in text: String) -> [(size: String, range: Range<String.Index>)] {
         // P265/70R17, LT245/75R17E, T125/70D16, 225/70R19.5, 11R22.5. The camera often reads 0 as O.
         text.matches(of: #/(?:(LT|ST|P|T)\s?)?([0-9O]{3})\s?/\s?([0-9O]{2})\s?(ZR|R|D|B)\s?([0-9O]{2}(?:\.5)?)(LT|[C-H]\b)?|\b([0-9]{1,2}(?:\.[0-9]{2})?R[0-9]{2}\.5)/#)
             .map { match in
                 let output = match.output
-                if let short = output.7 { return String(short) }
+                if let short = output.7 { return (String(short), match.range) }
                 func digits(_ part: Substring?) -> String { (part ?? "").replacingOccurrences(of: "O", with: "0") }
-                return "\(output.1 ?? "")\(digits(output.2))/\(digits(output.3))\(output.4 ?? "")\(digits(output.5))\(output.6 ?? "")"
+                let size = "\(output.1 ?? "")\(digits(output.2))/\(digits(output.3))\(output.4 ?? "")\(digits(output.5))\(output.6 ?? "")"
+                return (size, match.range)
             }
     }
 

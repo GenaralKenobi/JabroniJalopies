@@ -73,11 +73,99 @@ struct TireStickerTests {
         #expect(TireSticker(rows: ["MADE IN USA", "TYPE: TRUCK"]).isEmpty)
     }
 
+    /// Lays text out on a grid: 12 points a character, 40 a row, starting at each cell's x.
+    private func sticker(_ rows: [[(x: CGFloat, text: String)]]) -> TireSticker {
+        TireSticker(pieces: rows.enumerated().flatMap { row, cells in
+            cells.map { cell -> TireSticker.Piece in
+                let width = CGFloat(cell.text.count) * 12
+                return TireSticker.Piece(text: cell.text, center: .init(x: cell.x + width / 2, y: CGFloat(row) * 40), height: 24, width: width)
+            }
+        })
+    }
+
+    @Test func columnsUnderHeadings() {
+        // The unit is only in the row's name, and the sizes differ.
+        let named = sticker([
+            [(300, "FRONT"), (600, "REAR"), (900, "SPARE")],
+            [(0, "TIRE SIZE"), (280, "LT245/75R17"), (580, "LT235/80R17"), (880, "T145/80D17")],
+            [(0, "COLD PSI"), (320, "55"), (620, "80"), (920, "60")],
+        ])
+        #expect(named.front == .init(size: "LT245/75R17", pressure: 55))
+        #expect(named.rear == .init(size: "LT235/80R17", pressure: 80))
+        #expect(named.spare == .init(size: "T145/80D17", pressure: 60))
+
+        // kPa and PSI on their own rows, no spare pressure, and one size centered across both columns.
+        let spanning = sticker([
+            [(0, "TIRE"), (300, "FRT"), (600, "RR")],
+            [(410, "LT245/75R17E")],
+            [(0, "KPA"), (300, "380"), (600, "550")],
+            [(0, "PSI"), (300, "55"), (600, "80")],
+        ])
+        #expect(spanning.size == "LT245/75R17E")
+        #expect(spanning.front.pressure == 55 && spanning.rear.pressure == 80 && spanning.spare == .init())
+
+        // A missing cell stays empty instead of taking its neighbor's value.
+        let missing = sticker([
+            [(300, "FRONT"), (600, "REAR"), (900, "SPARE")],
+            [(280, "245/65R17"), (580, "245/65R17")],
+            [(290, "35 PSI"), (890, "60 PSI")],
+        ])
+        #expect(missing.front.pressure == 35 && missing.rear.pressure == nil && missing.spare == .init(size: nil, pressure: 60))
+    }
+
+    @Test func columnsThatOnlyFillInOneSideOrDisagree() {
+        let frontOnly = sticker([[(300, "FRONT"), (600, "REAR")], [(300, "35 PSI")]])
+        #expect(frontOnly.front.pressure == 35 && frontOnly.rear.pressure == nil)
+
+        // The front's kPa doesn't match its PSI, so one of them was misread.
+        let misread = sticker([
+            [(300, "FRONT"), (600, "REAR")],
+            [(0, "KPA"), (300, "380"), (600, "550")],
+            [(0, "PSI"), (300, "85"), (600, "80")],
+        ])
+        #expect(misread.front.pressure == nil && misread.rear.pressure == 80)
+    }
+
+    @Test func columnsReadAsOnePiece() {
+        // The camera sometimes joins a whole row together.
+        let joined = sticker([
+            [(300, "FRONT          REAR")],
+            [(300, "LT245/75R17 LT235/80R17")],
+            [(300, "55 PSI         80 PSI")],
+        ])
+        #expect(joined.front == .init(size: "LT245/75R17", pressure: 55))
+        #expect(joined.rear == .init(size: "LT235/80R17", pressure: 80))
+    }
+
+    @Test func columnsWithOtherNumbersAround() {
+        let label = sticker([
+            [(0, "SEATING"), (300, "FRONT 2"), (600, "REAR 3")],
+            [(0, "GVWR 14000 LB (6350 KG)")],
+            [(300, "FRONT/AVANT"), (600, "REAR/ARRIÈRE")],
+            [(0, "GAWR"), (300, "6000 LB"), (600, "9750 LB")],
+            [(0, "TIRES"), (280, "LT275/70R18E 125/122S"), (580, "LT275/70R18E 125/122S")],
+            [(0, "RIMS"), (300, "18X8.0J"), (600, "18X8.0J")],
+            [(0, "PRESSURE"), (280, "450 KPA/65 PSI"), (580, "550 KPA/80 PSI")],
+        ])
+        #expect(label.size == "LT275/70R18E")
+        #expect(label.front.pressure == 65 && label.rear.pressure == 80 && label.spare == .init())
+    }
+
+    @Test func rowsWithSeparateUnitColumns() {
+        let table = sticker([
+            [(300, "SIZE"), (600, "KPA"), (800, "PSI")],
+            [(0, "FRONT"), (300, "LT245/75R17"), (600, "380"), (800, "55")],
+            [(0, "REAR"), (300, "LT245/75R17"), (600, "550"), (800, "80")],
+        ])
+        #expect(table.size == "LT245/75R17")
+        #expect(table.front.pressure == 55 && table.rear.pressure == 80)
+    }
+
     @Test func putsPiecesBackInRows() {
         func piece(_ text: String, _ x: CGFloat, _ y: CGFloat) -> TireSticker.Piece { .init(text: text, center: .init(x: x, y: y), height: 20) }
         #expect(TireSticker.rows([
             piece("80 PSI", 300, 142), piece("FRONT", 10, 100), piece("65 PSI", 300, 97), piece("REAR", 10, 140),
-        ]) == ["FRONT 65 PSI", "REAR 80 PSI"])
+        ]).map { $0.map(\.text) } == [["FRONT", "65 PSI"], ["REAR", "80 PSI"]])
     }
 
     @Test func savesOnlyWhatChangedOnTheForm() {
