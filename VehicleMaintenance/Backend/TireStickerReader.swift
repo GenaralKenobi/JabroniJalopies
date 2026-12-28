@@ -3,6 +3,7 @@ import Vision
 
 /// Reads the tire sticker in a photo, on the phone. The photo isn't kept or sent anywhere.
 enum TireStickerReader {
+    nonisolated(unsafe) static var lastDump = ""
     static func read(_ image: UIImage) async throws -> TireSticker {
         // Drawing it upright first means the text's positions match what's seen.
         guard let upright = image.preparingThumbnail(of: fitted(image.size, within: 3000))?.uprightCGImage else {
@@ -16,7 +17,9 @@ enum TireStickerReader {
             request.usesLanguageCorrection = false
             try VNImageRequestHandler(cgImage: upright).perform([request])
             let size = CGSize(width: upright.width, height: upright.height)
-            return TireSticker(pieces: pieces(from: request.results ?? [], imageSize: size))
+            let found = pieces(from: request.results ?? [], imageSize: size)
+            lastDump = found.map { "\($0.text)|\(Int($0.center.x))|\(Int($0.center.y))|\(Int($0.width))|\(Int($0.height))" }.joined(separator: "~")
+            return TireSticker(pieces: found)
         }.value
     }
 

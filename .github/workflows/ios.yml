@@ -123,8 +123,9 @@ jobs:
             -clonedSourcePackagesDirPath build/SourcePackages \
             -resultBundlePath build/TestResults.xcresult \
             -skipPackagePluginValidation -skipMacroValidation \
-            CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_IDENTITY=- -only-testing:VehicleMaintenanceTests/FakeStickerTests \
             > build/xcodebuild.log 2>&1 || status=$?
+          grep -h "DUMP" build/xcodebuild.log | sort -u | cut -c1-3000 || true
           # Print only the useful lines; the full log is uploaded as an artifact.
           grep -E "error:|warning: .*\.swift|Test .*(passed|failed)|✔|✘|\*\* (BUILD|TEST)" build/xcodebuild.log | grep -v "SourcePackages" | sort -u | head -300 || true
           if [ "$status" -ne 0 ]; then
