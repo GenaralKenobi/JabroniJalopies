@@ -5,6 +5,7 @@ import { session } from '../data/session';
 import type { FleetStore } from '../data/fleet';
 import { hasUnsentChanges, whenSent } from '../data/offline';
 import { photoQueue } from '../data/photos';
+import { signal } from '../data/signal';
 
 /**
  * Like useNavigate, but "back" (-1) goes to the home screen when there's no earlier page
@@ -159,15 +160,7 @@ export function ErrorToast() {
 }
 
 export function useOnline(): boolean {
-  const [online, setOnline] = useState(navigator.onLine);
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
-  }, []);
-  return online;
+  return useObservable(signal).online;
 }
 
 export function OfflineBanner() {
