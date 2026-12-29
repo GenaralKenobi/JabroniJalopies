@@ -7,6 +7,9 @@ struct VehicleListView: View {
     @State private var path: [String] = []
     @State private var showingAddVehicle = false
     @State private var showingFleets = false
+    @State private var showingQuickDefect = false
+    /// Confirms which truck a Quick Defect went to, for a few seconds.
+    @State private var reportedMessage: String?
     @State private var searchText = ""
     @State private var didOpenDemoScreen = false
 
@@ -28,9 +31,16 @@ struct VehicleListView: View {
                 } else if fleet.vehicles.isEmpty {
                     emptyState
                 } else {
-                    List(filteredVehicles) { vehicle in
-                        NavigationLink(value: vehicle.id ?? "") {
-                            VehicleRow(vehicle: vehicle)
+                    List {
+                        if searchText.trimmed.isEmpty {
+                            quickDefectSection
+                        }
+                        Section {
+                            ForEach(filteredVehicles) { vehicle in
+                                NavigationLink(value: vehicle.id ?? "") {
+                                    VehicleRow(vehicle: vehicle)
+                                }
+                            }
                         }
                     }
                     .searchable(text: $searchText, prompt: "Search vehicles")
@@ -65,6 +75,16 @@ struct VehicleListView: View {
             .sheet(isPresented: $showingAddVehicle) {
                 VehicleFormView()
             }
+            .sheet(isPresented: $showingQuickDefect) {
+                ReportDefectView(owner: nil) { owner, title in
+                    reportedMessage = "Reported on \(fleet.context(for: owner)): \(title)"
+                }
+            }
+            .task(id: reportedMessage) {
+                guard reportedMessage != nil else { return }
+                try? await Task.sleep(for: .seconds(9))
+                if !Task.isCancelled { reportedMessage = nil }
+            }
             .sheet(isPresented: $showingFleets) {
                 NavigationStack {
                     FleetPickerView()
@@ -75,6 +95,27 @@ struct VehicleListView: View {
             }
             .onChange(of: fleet.openDefects.count) { _, _ in openDemoScreenIfNeeded() }
             .onAppear { openDemoScreenIfNeeded() }
+        }
+    }
+
+    private var quickDefectSection: some View {
+        Section {
+            Button {
+                showingQuickDefect = true
+            } label: {
+                Label("Quick Defect", systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        } footer: {
+            if let reportedMessage {
+                Label(reportedMessage, systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(Color.green)
+            }
         }
     }
 
@@ -99,6 +140,10 @@ struct VehicleListView: View {
         if !didOpenDemoScreen, DemoConfig.screen == "newvehicle" {
             didOpenDemoScreen = true
             showingAddVehicle = true
+        }
+        if !didOpenDemoScreen, DemoConfig.screen == "quickdefect", !fleet.vehicles.isEmpty {
+            didOpenDemoScreen = true
+            showingQuickDefect = true
         }
         guard !didOpenDemoScreen, let screen = DemoConfig.screen,
               ["vehicle", "specs", "contents", "checklist", "defect", "truckchains", "equipment-detail"].contains(screen),
