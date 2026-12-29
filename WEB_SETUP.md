@@ -35,6 +35,8 @@ Managers can go to **Settings → Data & Storage → Your Own Copy** and tap **M
 
 **Then, in the website:** Settings → Data & Storage → **Connect Dropbox**, allow it, and paste the code Dropbox shows. The first copy starts right away. A lot of photos can take several rounds, which run one after another.
 
+The **Checklists** folder has a printable PDF of each checklist, with Pass and Fail boxes, for days when the app can't be used. Keep the folder available offline in Dropbox to open it without a signal.
+
 The copying is done by the `onDropboxConnection` and `nightlyDropboxCopies` functions. If a copy fails, the reason shows on the same page.
 
 ### Photos
