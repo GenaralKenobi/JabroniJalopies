@@ -7,7 +7,7 @@ import { P } from './paths';
 // then saves the connection for the copy function (firebase/functions/dropboxCopy.js) and can't read it back.
 
 /** The "App key" of the Dropbox app, from dropbox.com/developers/apps. Not a secret. Empty: Dropbox isn't offered. */
-const APP_KEY = '';
+const APP_KEY = 'upi8mtbrrz2e1ur';
 
 const appKey = APP_KEY || (usingEmulator ? 'demo-app-key' : '');
 export const dropboxAvailable = appKey !== '';
