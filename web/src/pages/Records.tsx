@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { Badge, Banner, Empty, Field, Page, Row, Section, ToggleRow, confirmAction, fromDateInput, toDateInput, useFleet, useSafeNavigate, NotSavedBanner, useNotSaved, useOnline } from '../ui/kit';
+import { Badge, Banner, Empty, Field, Page, Row, Section, ToggleRow, confirmAction, fromDateInput, toDateInput, useFleet, useSafeNavigate } from '../ui/kit';
 import { DefectRowContent } from './common';
 import { useInspection, useVehicleRecords } from '../data/records';
 import {
@@ -205,22 +205,19 @@ export function HistoryPage() {
   const fleet = useFleet();
   const vehicle = fleet.vehicle(vehicleId);
   const records = useVehicleRecords(fleet.fleetId, vehicleId, false);
-  const notSaved = useNotSaved(fleet.fleetId, vehicleId);
-  const online = useOnline();
   const [tab, setTab] = useState(params.get('tab') === 'defects' ? 'defects' : 'checklists');
   if (!vehicle) return <Page back title="History"><Empty title="Vehicle not found" /></Page>;
   const closed = records.defects.items.filter((d) => !isOpen(d));
   return (
     <Page back title="History" inlineTitle>
       <h1 className="page-title" style={{ fontSize: 26 }}>{vehicleName(vehicle)}</h1>
-      {notSaved && <NotSavedBanner />}
       <div className="segmented">
         <button className={tab === 'checklists' ? 'on' : ''} onClick={() => setTab('checklists')}>Checklists</button>
         <button className={tab === 'defects' ? 'on' : ''} onClick={() => setTab('defects')}>Closed Defects</button>
       </div>
       {tab === 'checklists' ? (
-        <Section footer={online ? 'The latest 100 checklists.' : 'You\'re offline: these are the ones saved on this phone.'}>
-          {records.inspections.items.length === 0 && !notSaved && <Row><span className="muted">No checklists yet</span></Row>}
+        <Section footer="The latest 100 checklists.">
+          {records.inspections.items.length === 0 && <Row><span className="muted">No checklists yet</span></Row>}
           {records.inspections.items.map((i) => (
             <Row key={i.id} to={`/v/${vehicleId}/inspections/${i.id}`}>
               {i.checklistName}
@@ -230,7 +227,7 @@ export function HistoryPage() {
         </Section>
       ) : (
         <Section>
-          {closed.length === 0 && !notSaved && <Row><span className="muted">No closed defects</span></Row>}
+          {closed.length === 0 && <Row><span className="muted">No closed defects</span></Row>}
           {closed.map((d) => (
             <Link key={d.id} className="row link" to={`/defect/vehicle/${vehicleId}/${d.id}`}><span className="grow"><DefectRowContent defect={d} /></span></Link>
           ))}

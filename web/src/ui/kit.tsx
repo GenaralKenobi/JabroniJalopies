@@ -3,7 +3,7 @@ import { Link, useNavigate, type NavigateOptions, type To } from 'react-router-d
 import { errors, loadingProblems, useObservable } from '../data/store';
 import { session } from '../data/session';
 import type { FleetStore } from '../data/fleet';
-import { hasOfflineCopy, hasUnsentChanges, whenSent } from '../data/offline';
+import { hasUnsentChanges, whenSent } from '../data/offline';
 import { photoQueue } from '../data/photos';
 
 /**
@@ -192,16 +192,6 @@ export function OfflineBanner() {
     return <Banner color="blue">Sending {sending ? 'your saved changes' : `${photos} photo${photos === 1 ? '' : 's'}`}… Keep the website open until this goes away.</Banner>;
   }
   return null;
-}
-
-/** With no signal: whether this truck's (or saw's or rope's) history and lists were never saved on this phone. */
-export function useNotSaved(fleetId: string, id: string): boolean {
-  const online = useOnline();
-  return !online && !hasOfflineCopy(fleetId, id);
-}
-
-export function NotSavedBanner() {
-  return <Banner color="orange">Some of this isn't saved on this phone yet, so lists here may be missing records. They'll load when you have signal.</Banner>;
 }
 
 /** Turns a value to an <input type="date"> string and back (local dates). */
