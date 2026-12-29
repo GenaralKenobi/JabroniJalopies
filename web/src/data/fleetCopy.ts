@@ -5,6 +5,7 @@ import { getDownloadURL, ref } from 'firebase/storage';
 import { docData } from './convert';
 import { fb } from './firebase';
 import { EQUIPMENT_SUBCOLLECTIONS, P, VEHICLE_SUBCOLLECTIONS } from './paths';
+import { signal as connection } from './signal';
 import {
   countRecords, dateStamp, photosToCopy, readme, receiptsToCopy, recordsJson, safeFileName, spreadsheets,
   type CopySummary, type EquipmentRecords, type FleetRecords, type VehicleRecords,
@@ -80,12 +81,13 @@ export async function makeFleetCopy(fleetId: string, photosWanted: boolean, sign
     const worker = async () => {
       for (let file = waiting.shift(); file; file = waiting.shift()) {
         signal.throwIfAborted();
-        if (!navigator.onLine) throw new Error('The connection dropped. Try again when you have signal.');
         let blob: Blob;
         try {
           blob = await downloadFile(file.path, signal);
         } catch {
           signal.throwIfAborted();
+          // Don't count a photo as missing just because the phone lost its signal.
+          if (!(await connection.check())) throw new Error('The connection dropped. Try again when you have signal.');
           summary.missingPhotos++;
           continue;
         }

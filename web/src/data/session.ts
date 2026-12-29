@@ -15,6 +15,7 @@ import { FleetStore } from './fleet';
 import { savedPhotos } from './savedPhotos';
 import { hasUnsentChanges } from './offline';
 import { photoQueue } from './photos';
+import { signal } from './signal';
 import type { Invite, Member, Membership, Role } from '../logic/model';
 import { deleteFleetData } from './deleter';
 import { collection as _collection, doc as _doc } from 'firebase/firestore';
@@ -72,7 +73,10 @@ class Session extends Observable {
     if (!user || this.needsEmailVerification) return;
     // Right after signing in, the database can get its first request before it has the new
     // sign-in and refuse it. Make sure the sign-in token is ready first, and retry if refused.
-    user.getIdToken().catch(() => undefined).then(() => {
+    // Don't wait long: on a bad signal, the records saved on this phone can show without it.
+    const tokenReady = user.getIdToken().catch(() => undefined);
+    const waitedEnough = new Promise((resolve) => { setTimeout(resolve, 500); });
+    Promise.race([tokenReady, waitedEnough]).then(() => {
       if (this.user?.uid !== user.uid || this.restartAttempt !== attempt) return;
       this.listenToMemberships(user.uid, attempt);
     });
@@ -175,7 +179,7 @@ class Session extends Observable {
       photoQueue.pending.length > 0 && `${photoQueue.pending.length} photo(s) waiting to upload`,
     ].filter(Boolean).join(' and ');
     if (unsent && !window.confirm(`This phone has ${unsent}. Signing out now will lose them. Sign out anyway?`)) return;
-    if (!unsent && !navigator.onLine
+    if (!unsent && !await signal.check()
       && !window.confirm("You're offline, and signing back in needs signal. Sign out anyway?")) return;
     await photoQueue.clear();
     this.fleet?.stop();
