@@ -17,6 +17,16 @@ struct VehicleFormView: View {
     @State private var showingLibrary = false
     @State private var readingQuestion: String?
     @State private var errorMessage: String?
+    @State private var showingVINScanner = false
+    /// What the VIN database said about the VIN in the form.
+    @State private var vinDetails: VINDetails?
+    @State private var vinFill = VINFormFill()
+    @State private var vinProblem: String?
+    @State private var vinBeingLookedUp: String?
+    @State private var vinTask: Task<Void, Never>?
+    @State private var yearWasPicked = false
+    @State private var setupSpecs: [SetupSpec: String]
+    private let originalSetupSpecs: [SetupSpec: String]
     @State private var shopName: String
     @State private var shopPhone: String
     @State private var shopWebsite: String
@@ -30,6 +40,8 @@ struct VehicleFormView: View {
     init(vehicle: Vehicle? = nil) {
         original = vehicle
         _draft = State(initialValue: vehicle ?? .new())
+        originalSetupSpecs = SetupSpec.values(in: vehicle?.specSections ?? [])
+        _setupSpecs = State(initialValue: originalSetupSpecs)
         _odometerText = State(initialValue: vehicle.map { String($0.odometer) } ?? "")
         let contact = vehicle?.serviceContact
         _shopName = State(initialValue: contact?.name ?? "")
@@ -72,13 +84,18 @@ struct VehicleFormView: View {
                     }
                 }
 
+                vinSection
+
                 Section("Vehicle") {
                     TextField("Unit number or nickname (e.g. Truck 12)", text: $draft.name)
                     TextField("Make (e.g. Ford)", text: $draft.make)
                         .textInputAutocapitalization(.words)
                     TextField("Model (e.g. Transit 250)", text: $draft.model)
                         .textInputAutocapitalization(.words)
-                    Picker("Year", selection: $draft.year) {
+                    Picker("Year", selection: Binding(
+                        get: { draft.year },
+                        set: { draft.year = $0; yearWasPicked = true }
+                    )) {
                         ForEach(Self.years, id: \.self) { Text(String($0)).tag($0) }
                     }
                 }
@@ -98,10 +115,9 @@ struct VehicleFormView: View {
                     TextField("License plate", text: $draft.licensePlate)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
-                    TextField("VIN", text: $draft.vin)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
                 }
+
+                TireAndOilSection(values: $setupSpecs)
 
                 Section {
                     TextField("Name (e.g. Main Street Ford)", text: $shopName)
@@ -124,7 +140,7 @@ struct VehicleFormView: View {
 
                 if original == nil {
                     Section {
-                        Text("Fluids, tires and pressures can be filled in from the vehicle's Specs page after saving.")
+                        Text("Other fluids, filters and torque can be filled in from the vehicle's Specs page after saving.")
                             .font(.footnote)
                             .foregroundStyle(Color.secondary)
                     }
@@ -155,6 +171,14 @@ struct VehicleFormView: View {
                 }
                 .ignoresSafeArea()
             }
+            .fullScreenCover(isPresented: $showingVINScanner) {
+                VINScannerView { vin in
+                    draft.vin = vin
+                    lookUpVIN()
+                }
+            }
+            .onChange(of: draft.vin) { _, text in vinChanged(to: VIN.normalized(text)) }
+            .onDisappear { vinTask?.cancel() }
             .photosPicker(isPresented: $showingLibrary, selection: $photoItem, matching: .images)
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
@@ -166,6 +190,94 @@ struct VehicleFormView: View {
                 }
             }
         }
+    }
+
+    // MARK: VIN
+
+    private var vinSection: some View {
+        Section {
+            if VINScannerView.isSupported {
+                Button { showingVINScanner = true } label: {
+                    Label("Scan VIN", systemImage: "barcode.viewfinder")
+                }
+            }
+            TextField("VIN", text: $draft.vin)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+            let vin = VIN.normalized(draft.vin)
+            if vinBeingLookedUp != nil {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Looking up the VIN…").foregroundStyle(Color.secondary)
+                }
+            } else if let vinDetails {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(vinDetails.title, systemImage: "checkmark.circle.fill")
+                        .font(.headline)
+                        .foregroundStyle(.green)
+                    ForEach(vinDetails.specs, id: \.label) { spec in
+                        LabeledContent(spec.label, value: spec.value).font(.footnote)
+                    }
+                }
+            } else if VIN.isWellFormed(vin) {
+                Button("Fill In Details from VIN", action: lookUpVIN)
+            }
+            if VIN.isWellFormed(vin), !VIN.hasValidCheckDigit(vin) {
+                Text("This VIN may have a typo: its check digit doesn't match. Compare it with the one on the vehicle.")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
+            if let vinProblem {
+                Text(vinProblem).font(.footnote).foregroundStyle(.red)
+            }
+        } header: {
+            Text("VIN")
+        } footer: {
+            Text(vinDetails == nil
+                 ? "Fills in the year, make, model, engine and more. The VIN is looked up in the US government's free vehicle database (NHTSA)."
+                 : "These are added to the vehicle's Specs page when you save. Anything already filled in stays as it is.")
+        }
+    }
+
+    private func vinChanged(to vin: String) {
+        guard vin != vinDetails?.vin, vin != vinBeingLookedUp else { return }
+        clearVINDetails()
+        if VIN.hasValidCheckDigit(vin) { lookUpVIN() }
+    }
+
+    /// Takes out what the previous VIN filled in, so a corrected VIN starts fresh.
+    private func clearVINDetails() {
+        vinTask?.cancel()
+        vinBeingLookedUp = nil
+        vinProblem = nil
+        vinDetails = nil
+        vinFill.undo(in: &draft, defaultYear: Vehicle.new().year)
+        vinFill = VINFormFill()
+    }
+
+    private func lookUpVIN() {
+        let vin = VIN.normalized(draft.vin)
+        guard VIN.isWellFormed(vin), vin != vinBeingLookedUp, vin != vinDetails?.vin else { return }
+        clearVINDetails()
+        vinBeingLookedUp = vin
+        vinTask = Task {
+            do {
+                let details = try await VINLookup.details(for: vin)
+                guard !Task.isCancelled else { return }
+                vinDetails = details
+                vinFill = VINFormFill.apply(details, to: &draft, yearIsDefault: original == nil && !yearWasPicked)
+            } catch {
+                guard !Task.isCancelled else { return }
+                vinProblem = error.localizedDescription
+            }
+            vinBeingLookedUp = nil
+        }
+    }
+
+    /// The truck's specs with what the form and the VIN add.
+    private func specs(from sections: [SpecSection], details: VINDetails?) -> [SpecSection] {
+        let entered = SetupSpec.applying(setupSpecs, changedFrom: originalSetupSpecs, to: sections)
+        return details?.filling(entered) ?? entered
     }
 
     private func save(readingConfirmed: Bool = false) {
@@ -182,14 +294,27 @@ struct VehicleFormView: View {
         vehicle.make = vehicle.make.trimmed
         vehicle.model = vehicle.model.trimmed
         vehicle.vin = vehicle.vin.trimmed.uppercased()
+        let details = vinDetails?.vin == VIN.normalized(vehicle.vin) ? vinDetails : nil
         vehicle.licensePlate = vehicle.licensePlate.trimmed.uppercased()
         vehicle.odometer = NumberParsing.int(odometerText) ?? original?.odometer ?? 0
         vehicle.serviceContact = ServiceContact.cleaned(name: shopName, phone: shopPhone, website: shopWebsite, address: shopAddress)
         if let original {
             fleet.update(vehicle, from: original)
+            // Start from the latest specs, in case someone changed them while this was open.
+            let current = fleet.vehicle(original.id)?.specSections ?? original.specSections
+            let updated = specs(from: current, details: details)
+            if let id = original.id, updated != current {
+                do {
+                    try fleet.updateSpecs(of: id, to: updated)
+                } catch {
+                    errorMessage = error.localizedDescription
+                    return
+                }
+            }
             dismiss()
             return
         }
+        vehicle.specSections = specs(from: vehicle.specSections, details: details)
         do {
             try fleet.add(vehicle)
             dismiss()

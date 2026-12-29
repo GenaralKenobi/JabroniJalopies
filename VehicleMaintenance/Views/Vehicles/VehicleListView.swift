@@ -148,6 +148,10 @@ struct VehicleListView: View {
     }
 
     private func openDemoScreenIfNeeded() {
+        if !didOpenDemoScreen, DemoConfig.screen == "newvehicle" {
+            didOpenDemoScreen = true
+            showingAddVehicle = true
+        }
         if !didOpenDemoScreen, DemoConfig.screen == "quickdefect", !fleet.vehicles.isEmpty {
             didOpenDemoScreen = true
             showingQuickDefect = true

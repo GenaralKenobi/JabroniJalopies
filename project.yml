@@ -11,7 +11,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.2"
+    MARKETING_VERSION: "1.3"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   VehicleMaintenance:
@@ -47,7 +47,7 @@ targets:
         BGTaskSchedulerPermittedIdentifiers:
           - com.generalkenobi.jabronijalopies.photo-upload
           - com.generalkenobi.jabronijalopies.sync
-        NSCameraUsageDescription: Take photos of vehicle problems so your fleet manager can see them.
+        NSCameraUsageDescription: Take photos of vehicle problems so your fleet manager can see them, and scan VINs and tire stickers when adding vehicles.
         NSPhotoLibraryUsageDescription: Attach existing photos to vehicle problems and vehicle profiles.
         NSCalendarsWriteOnlyAccessUsageDescription: Add the days you plan for scheduled truck checklists to your calendar.
     settings:
