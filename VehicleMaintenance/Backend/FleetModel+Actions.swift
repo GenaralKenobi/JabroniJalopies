@@ -132,7 +132,8 @@ extension FleetModel {
     func eraseExpiredVehicles() {
         guard isManager, !isErasing, ConnectivityMonitor.shared.isOnline, !expiredVehicles.isEmpty else { return }
         isErasing = true
-        let ids = expiredVehicles.compactMap(\.id)
+        // Once each while the app is open, so a refused one isn't tried over and over.
+        let ids = expiredVehicles.compactMap(\.id).filter { eraseTried.insert($0).inserted }
         Task {
             for id in ids {
                 try? await FleetDeleter.eraseDeletedVehicle(fleetId: fleetId, vehicleId: id)

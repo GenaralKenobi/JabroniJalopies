@@ -96,8 +96,9 @@ const specs = (values) => SPEC_TEMPLATE.map(([title, rows]) => ({
   rows: rows.map((label) => ({ id: id('row'), label, value: values[label] ?? '' })),
 }));
 
-const item = (title, { reading, unsafe = false } = {}) => ({
+const item = (title, { reading, unsafe = false, details } = {}) => ({
   id: id('item'), title, requiresReading: Boolean(reading), readingLabel: reading ?? '', unsafeIfFailed: unsafe,
+  ...(details ? { details } : {}),
 });
 
 async function main() {
@@ -135,7 +136,7 @@ async function main() {
 
     const items = [
       item('Tires — inflation and tread', { unsafe: true }),
-      item('Lowest tire pressure', { reading: 'PSI' }),
+      item('Lowest tire pressure', { reading: 'PSI', details: ['Check before driving, while the tires are cold', 'Include the spare'] }),
       item('Brakes and parking brake', { unsafe: true }),
       item('Headlights, brake lights and turn signals', { unsafe: true }),
       item('Windshield, wipers and washer fluid'),

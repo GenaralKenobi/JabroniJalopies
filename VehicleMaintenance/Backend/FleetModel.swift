@@ -22,6 +22,7 @@ final class FleetModel {
     /// Vehicles whose 30 days are up, waiting to be erased.
     private(set) var expiredVehicles: [Vehicle] = []
     @ObservationIgnored var isErasing = false
+    @ObservationIgnored var eraseTried: Set<String> = []
     /// The truck last checked on this phone, shown first in the fleet list.
     private(set) var lastCheckedVehicleId: String?
     private(set) var vehiclesLoaded = false
