@@ -4,7 +4,7 @@ import { session } from '../data/session';
 import { friendlyError } from '../data/store';
 import { photoQueue } from '../data/photos';
 import { onSnapshot } from 'firebase/firestore';
-import { connectDropbox, copyToDropboxNow, disconnectDropbox, dropboxAvailable, dropboxLink, type DropboxStatus } from '../data/dropbox';
+import { connectDropbox, copyToDropboxNow, disconnectDropbox, dropboxLink, type DropboxStatus } from '../data/dropbox';
 import { docData } from '../data/convert';
 import { P } from '../data/paths';
 import { makeFleetCopy, saveFile, type FleetCopy } from '../data/fleetCopy';
@@ -185,7 +185,7 @@ export function DataStoragePage() {
       </Section>
       <Section><div className="row"><span className="subtitle">🕘 Records are deleted automatically 5 years after they're created (defects: 5 years after they're closed).</span></div></Section>
       {fleet.isManager && <DownloadCopySection photoBytes={photoBytes} />}
-      {fleet.isManager && dropboxAvailable && <DropboxSection />}
+      {fleet.isManager && <DropboxSection />}
       <Section header="Free Up Space" footer={online ? 'Deletes completed checklists, closed defects with their photos, reviewed service records, chain logs and reviewed rope changes from before this date. Open defects and anything awaiting approval are kept.' : 'Needs a connection.'}>
         <Field label="Delete before"><input type="date" className="right" max={toDateInput(new Date())} value={toDateInput(cutoff)} onChange={(e) => { const d = fromDateInput(e.target.value); if (d) setCutoff(d); }} /></Field>
         <Row className="destructive" chevron={false} disabled={working || !online} onClick={async () => {
