@@ -215,6 +215,8 @@ export function dropboxReadme(fleetName: string, when: Date): string {
     `Last updated ${cellText(when)}. This folder is updated automatically every night.`,
     '',
     'Spreadsheets/    The latest records. Replaced each time, so make your own copy before editing one.',
+    'Checklists/      Blank checklists to print and fill in by hand if the app is down.',
+    '                 If one is renamed or deleted in the app, its old file stays here.',
     'Photos/          Photos of problems, in a folder per truck. New ones are added; none are removed.',
     'Daily Copies/    One zip per day for the last month, with the spreadsheets and every record with every field.',
     '                 Look here for something that was deleted or changed by mistake.',
