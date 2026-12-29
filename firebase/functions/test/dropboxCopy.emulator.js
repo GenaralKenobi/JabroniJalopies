@@ -97,6 +97,7 @@ test('copying a fleet to Dropbox', async (t) => {
     assert.equal(files.get(receipt).toString(), '%PDF');
     assert.match(files.get('/Acme Delivery/Spreadsheets/Receipts.csv').toString(), /Could not be read.*Receipts\/Truck 3\/2026-12-01 Receipt/);
     assert.ok(files.has('/Acme Delivery/Read Me.txt'));
+    assert.equal(files.get('/Acme Delivery/Checklists/Morning Checklist.pdf').subarray(0, 5).toString(), '%PDF-');
     const zip = [...files.keys()].find((f) => /^\/Acme Delivery\/Monthly Copies\/\d{4}-\d\d\.zip$/.test(f));
     assert.equal(files.get(zip).readUInt32LE(0), 0x04034b50);
     const day = new Intl.DateTimeFormat('en-US', { day: '2-digit', timeZone: 'America/New_York' }).format(new Date());
