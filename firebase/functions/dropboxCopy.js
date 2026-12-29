@@ -1,6 +1,7 @@
 // Copies a fleet's records and photos to a manager's Dropbox. In the app's own Dropbox folder:
 //   {Fleet}/Read Me.txt
 //   {Fleet}/Spreadsheets/*.csv            replaced each time (Dropbox keeps older versions for a while)
+//   {Fleet}/Checklists/*.pdf              blank checklists to print; replaced each time
 //   {Fleet}/Photos/{truck}/*.jpg          only new photos are sent; none are ever deleted
 //   {Fleet}/Daily Copies/Day 28.zip       the spreadsheets plus every field as JSON; replaced a month later
 //   {Fleet}/Monthly Copies/2026-12.zip    the same, as of that month's last copy; kept for good
@@ -11,6 +12,7 @@ const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const logger = require('firebase-functions/logger');
 const copy = require('./generated/fleetCopy');
 const dropbox = require('./dropbox');
+const { checklistPdf } = require('./checklistPdf');
 
 const VEHICLE_PARTS = ['reminders', 'services', 'costs', 'inspections', 'defects', 'chains', 'chainLogs', 'checklistState', 'contents'];
 const EQUIPMENT_PARTS = ['defects', 'lengthChanges'];
@@ -121,6 +123,21 @@ async function sendPhotos({ client, bucket, folder, photos, stopAt }) {
   return { names, sent, missing, waiting: waiting.length };
 }
 
+/** A printable PDF of each checklist. */
+async function sendChecklists({ client, folder, data }) {
+  const trucks = new Map(data.vehicles.map(({ vehicle }) => [vehicle.id, copy.vehicleName(vehicle)]));
+  const used = new Set();
+  for (const checklist of [...data.checklists].sort((a, b) => a.id.localeCompare(b.id))) {
+    const name = copy.safeFileName(checklist.name ?? '', 'Checklist');
+    let file = name;
+    for (let n = 2; used.has(file.toLowerCase()); n++) file = `${name} (${n})`;
+    used.add(file.toLowerCase());
+    const only = (checklist.vehicleIds ?? []).map((id) => trucks.get(id)).filter(Boolean);
+    if (checklist.vehicleIds?.length && !only.length) continue; // only for trucks that are gone
+    await client.upload(`${folder}/Checklists/${file}.pdf`, await checklistPdf(checklist, only));
+  }
+}
+
 /**
  * Copies one fleet. If there are too many new photos for one run, asks for another run to carry on.
  * `budgetMs` is how long it may spend sending photos. `onFailure` is told when copies start failing.
@@ -169,6 +186,7 @@ async function copyFleet({ db, bucket, fleetId, budgetMs = 6 * 60_000, onFailure
     await client.upload(`${folder}/Daily Copies/Day ${two(now.getDate())}.zip`, everything);
     await client.upload(`${folder}/Monthly Copies/${now.getFullYear()}-${two(now.getMonth() + 1)}.zip`, everything);
     await client.upload(`${folder}/Read Me.txt`, readme);
+    await sendChecklists({ client, folder, data }); // last, so a problem here can't cost the records
 
     await finish({
       state: 'ok', error: FieldValue.delete(), lastSuccessAt: Timestamp.now(), records: copy.countRecords(data),
