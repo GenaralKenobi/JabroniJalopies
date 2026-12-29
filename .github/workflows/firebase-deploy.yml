@@ -78,7 +78,7 @@ jobs:
         if: env.SKIP != '1' && env.STORAGE_BUCKET != ''
         run: gcloud storage buckets update "gs://$STORAGE_BUCKET" --lifecycle-file=storage-lifecycle.json
 
-      # Lets the website keep copies of defect photos for when there's no signal.
+      # Lets the website keep defect photos for when there's no signal, and put them in "Your Own Copy".
       - name: Let the website save photos
         working-directory: firebase
         if: env.SKIP != '1' && env.STORAGE_BUCKET != ''
