@@ -38,6 +38,11 @@ I can't see these settings, so if you've done them, tick them off and ignore the
 - [ ] **Restrict the API key**, because the repository is public. In Google Cloud console → APIs & Services → Credentials, open the "iOS key", choose **iOS apps**, and add the bundle ID `com.generalkenobi.jabronijalopies`. The security rules are what actually protect the data; this step stops other apps from using your key.
 - [ ] Optional: delete the service account JSON key file you downloaded for GitHub, if it's still on your computer. GitHub has its own copy.
 
+### Receipt scanning (about 10 minutes)
+
+- [ ] Follow step 8 in [FIREBASE_SETUP.md](FIREBASE_SETUP.md): add the `ANTHROPIC_API_KEY` secret to this repository, and give `github-deploy` the **Secret Manager Admin** role.
+- [ ] Scan a few real receipts from TestFlight, one of them in airplane mode, before telling the crew about it.
+
 ### Before rolling out to the crew
 
 - [ ] Test on two real iPhones, one manager and one driver: invite, join, a checklist in **airplane mode**, and a photo on weak signal.

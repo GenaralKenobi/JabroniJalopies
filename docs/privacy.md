@@ -5,7 +5,7 @@ permalink: /privacy
 
 # Jabroni Jalopies Privacy Policy
 
-**Effective date:** November 18, 2026
+**Effective date:** December 29, 2026
 
 This policy explains how **Tailgate Labs** ("we") handles information in the **Jabroni Jalopies** app ("the app"), which fleets use to track vehicle checklists, defects, equipment and maintenance.
 
@@ -30,6 +30,7 @@ If you use the app as a member of a fleet, your fleet's managers can see the inf
 | **Truck contents** | What each truck carries and where it's kept, with who last changed each item and when | So crews know what's on the truck and where to find it. |
 | **Equipment and chain records** | Chainsaws and ropes on each truck, problems reported on them, rope length changes, and chain counts logged at the end of the day — with who logged them and when | To keep equipment safe and track chain use. |
 | **Service records** | Service type, date, odometer, shop, notes, and costs (costs are visible to managers only) | Maintenance history and sign-off. |
+| **Scanned receipts** | A PDF of each service receipt someone chooses to scan or add, and what was read from it: shop, date, reading, work, prices, and any names or addresses printed on it. Only managers can open the PDF; the person who scanned it can see its details until a manager deals with it. | Service history, and spotting possible double charges. |
 | **Notification token** | For managers who turn on instant defect alerts: a code that identifies their phone to Apple's notification service. It's deleted when they sign out, turn the alerts off or delete their account. | To send instant alerts when a driver reports a problem. |
 | **Technical data** | Information our providers need to deliver the service, such as IP addresses in server logs, and records of each instant alert sent (the fleet and account IDs involved and whether delivery worked), which our hosting provider keeps for about 30 days | Security, reliability and fixing delivery problems. |
 
@@ -39,7 +40,7 @@ If you use the app as a member of a fleet, your fleet's managers can see the inf
 
 - **No location tracking.** The app doesn't use GPS. When you attach a photo, the app re-processes it, which removes embedded location data.
 - **No advertising, analytics or tracking.** We don't use advertising identifiers, analytics tools or third-party tracking. We don't sell or share personal information for advertising.
-- **No contacts and no other photos.** The app only accesses photos you choose to attach, and the camera only when you choose to take a photo.
+- **No contacts and no other photos.** The app only accesses photos you choose to attach, and the camera only when you choose to take a photo or scan a receipt.
 - **No access to your calendar.** When you add a reminder or a planned day to your calendar, the phone's own New Event screen opens and you choose whether to save it. The app can't read your calendar, and the event is then kept by your calendar service (for example iCloud or Google), not by us.
 
 ## Who can see your information
@@ -48,7 +49,8 @@ If you use the app as a member of a fleet, your fleet's managers can see the inf
   - Managers can see all of the fleet's data, and can download a copy of it to keep. They can also connect their own Dropbox account to receive a copy every night. We don't control copies they've saved.
   - Drivers can see the vehicles they have access to, those vehicles' defects and checklists, and fellow members' names and roles. Drivers can't see other members' email addresses or phone numbers, or service costs; only managers can.
 - **Our service providers:** Google Firebase (Google Cloud) hosts the database, authentication, photo storage and notification delivery on our behalf, under Google's data processing terms. Apple delivers notifications to iPhones. Under Google's terms, Google doesn't use this data to target ads.
-- **Us (Tailgate Labs):** as the people who run the app, we can technically access the database and photo storage, including every fleet's records and photos. We only do so to operate, support and secure the app, for example to fix a problem you report, at a fleet's request, or to investigate misuse. We don't browse fleets' data for any other reason, and we don't sell it or use it for advertising.
+- **Anthropic**, only if a manager turns on receipt scanning: each scanned receipt is sent to Claude, Anthropic's AI service, which reads it. The app asks each person to agree before their first scan. Only the receipt itself is sent, not the fleet's other records. Anthropic says it deletes what its business customers send within 30 days, except where the law or enforcing its usage rules requires keeping it longer. A person, not the AI, decides what's added to a truck's records.
+- **Us (Tailgate Labs):** as the people who run the app, we can technically access the database and file storage, including every fleet's records, photos and receipts. We only do so to operate, support and secure the app, for example to fix a problem you report, at a fleet's request, or to investigate misuse. We don't browse fleets' data for any other reason, and we don't sell it or use it for advertising.
 - **Legal requirements:** we, or our providers, may disclose information if required by law.
 
 Members of one fleet can't see another fleet's data through the app. This is enforced by server-side security rules, not just hidden in the app.
@@ -56,12 +58,12 @@ Members of one fleet can't see another fleet's data through the app. This is enf
 ## Where information is stored
 
 - **Our servers:** data is stored in Google Cloud data centers in the **United States** (us-central1). Some authentication data may be processed in other locations by Google.
-- **Your phone:** a copy of your fleet's data is kept on your device so the app works without a connection. It's protected by iOS data protection, and it's erased when you sign out. Photos waiting to upload are kept on the device until they upload. A checklist you start but haven't submitted is saved on the device until you submit or discard it; it isn't sent to anyone until then.
+- **Your phone:** a copy of your fleet's data is kept on your device so the app works without a connection. It's protected by iOS data protection, and it's erased when you sign out. Photos and receipts waiting to upload are kept on the device until they upload. A checklist you start but haven't submitted is saved on the device until you submit or discard it; it isn't sent to anyone until then.
 - **The website:** if you use the Jabroni Jalopies website, your browser keeps the same kind of copy (your sign-in, a copy of your fleet's data, unsubmitted checklists and photos waiting to upload) in its own storage on your device, and it's erased when you sign out. The website uses no cookies for tracking, and no advertising or analytics. Copies of defect photos you've viewed or uploaded (and, for managers, photos of open problems) are also kept on the device, up to 100 MB, so they can be seen without signal; they're erased when you sign out, and you can clear them under Settings → This Phone.
 
 ## How long we keep it
 
-- Inspection records, closed defect reports and their photos, service records, chain logs and rope length changes are **deleted automatically five years** after they're created. Defects are deleted five years after they're closed.
+- Inspection records, closed defect reports and their photos, service records, scanned receipts, chain logs and rope length changes are **deleted automatically five years** after they're created. Defects are deleted five years after they're closed.
 - Other records, such as vehicles, truck contents, checklists, maintenance reminders and member profiles, are kept until the fleet deletes them or the fleet is deleted.
 - Managers can delete records earlier.
 - **When you leave a fleet or delete your account:**
