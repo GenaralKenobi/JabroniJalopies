@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { useEffect } from 'react';
 import { Badge, Banner, Empty, Field, OfflineBanner, Page, Row, Section, confirmAction, useFleet, useSafeNavigate } from '../ui/kit';
@@ -10,6 +10,7 @@ import {
 import { docData } from '../data/convert';
 import { P } from '../data/paths';
 import { processPhoto } from '../data/photos';
+import { justReported } from '../data/justReported';
 import { dayAndTime, defectCounts, formatCurrency, formatDistance, formatFeet, shortDate } from '../logic/logic';
 import {
   DEFECT_PRIORITIES, defectEventLabel, defectTag, equipmentName, isOpen, priorityLabel, serviceTitle, vehicleName,
@@ -246,12 +247,16 @@ export function DefectDetailPage() {
 
 // ---------- Reporting a problem (truck or equipment) ----------
 
-export function ReportDefectPage() {
+/** `quick` is the home screen's Quick Defect button: describe the problem first, then pick the truck. */
+export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
   const { vehicleId, equipmentId } = useParams();
   const fleet = useFleet();
   const navigate = useSafeNavigate();
-  const location = useLocation();
-  const owner: DefectOwner = equipmentId ? { kind: 'equipment', id: equipmentId } : { kind: 'vehicle', id: vehicleId ?? '' };
+  const vehicles = fleet.sortedVehicles;
+  const [pickedId, setPickedId] = useState('');
+  // Never guess between trucks: only a fleet with a single truck has it filled in.
+  const quickId = vehicles.length === 1 ? vehicles[0].id : vehicles.find((v) => v.id === pickedId)?.id ?? '';
+  const owner: DefectOwner = equipmentId ? { kind: 'equipment', id: equipmentId } : { kind: 'vehicle', id: quick ? quickId : vehicleId ?? '' };
   const equipment = equipmentId ? fleet.equipmentItem(equipmentId) : undefined;
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
@@ -260,7 +265,6 @@ export function ReportDefectPage() {
   const [error, setError] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
   const unsafeAllowed = owner.kind === 'vehicle' || fleet.isManager || equipment?.type !== 'rope';
-  void location;
 
   async function addPhotos(files: FileList | null) {
     if (!files?.length) return;
@@ -272,13 +276,21 @@ export function ReportDefectPage() {
   }
 
   return (
-    <Page title="Report a Problem" inlineTitle back>
-      <h1 className="page-title" style={{ fontSize: 26 }}>Report a Problem</h1>
-      <div className="page-subtitle">{fleet.context(owner)}</div>
+    <Page title={quick ? 'Quick Defect' : 'Report a Problem'} inlineTitle back>
+      <h1 className="page-title" style={{ fontSize: 26 }}>{quick ? 'Quick Defect' : 'Report a Problem'}</h1>
+      {!quick && <div className="page-subtitle">{fleet.context(owner)}</div>}
       <OfflineBanner />
       <Section>
         <Field><input placeholder="What's wrong? (e.g. Cracked windshield)" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Problem" /></Field>
         <Field><textarea rows={3} placeholder="Details (optional)" value={details} onChange={(e) => setDetails(e.target.value)} aria-label="Details" /></Field>
+        {quick && (
+          <Field label="Truck">
+            <select value={quickId} onChange={(e) => setPickedId(e.target.value)} aria-label="Truck" style={{ color: 'var(--accent)' }}>
+              {!quickId && <option value="">Choose a truck…</option>}
+              {vehicles.map((v) => <option key={v.id} value={v.id}>{vehicleName(v)}</option>)}
+            </select>
+          </Field>
+        )}
       </Section>
       <Section header="How urgent is it?" footer={priority === 'unsafe'
         ? (owner.kind === 'vehicle' ? 'Marks the vehicle UNSAFE TO DRIVE until a manager clears it.' : 'Marks it DO NOT USE until a manager clears it.')
@@ -302,10 +314,12 @@ export function ReportDefectPage() {
       )}
       {error && <Banner color="red">{error}</Banner>}
       <Section plain>
-        <button className="btn" disabled={!title.trim()} onClick={() => {
+        <button className="btn" disabled={!title.trim() || !owner.id} onClick={() => {
           reportDefect(fleet, owner, title, details, priority, photos);
+          if (quick) justReported.show(owner.id, title.trim());
           navigate(-1);
         }}>Report Problem</button>
+        {quick && title.trim() && !owner.id && <div className="section-footer" style={{ textAlign: 'center' }}>Choose a truck to report this.</div>}
       </Section>
     </Page>
   );

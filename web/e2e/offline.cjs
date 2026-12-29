@@ -164,11 +164,23 @@ const photoShows = (page) => page.waitForFunction(() => {
     assert(!(await serverDefect('Flat spare')), 'The problem reached the server while offline.');
     await page.close();
 
+    step = 'reports a Quick Defect with no signal';
+    await openWebsite(context);
+    await page.getByRole('link', { name: 'Quick Defect' }).click();
+    await page.getByLabel('Problem').fill('Horn dead');
+    await page.getByLabel('Truck').selectOption({ label: 'Van 7' });
+    await page.getByRole('button', { name: 'Report Problem' }).click();
+    await page.getByText('Reported on Van 7: Horn dead').waitFor();
+    await page.waitForTimeout(500);
+    assert(!(await serverDefect('Horn dead')), 'The quick defect reached the server while offline.');
+    await page.close();
+
     step = 'sends everything when opened with signal';
     await listen();
     await context.setOffline(false);
     await openWebsite(context);
     await until('the problem and photo arrive', async () => photoStatus(await serverDefect('Flat spare')) === 'uploaded');
+    await until('the quick defect arrives', async () => !!(await serverDefect('Horn dead')));
     await page.getByText(/^Sending /).waitFor({ state: 'detached' });
 
     step = 'updates itself';

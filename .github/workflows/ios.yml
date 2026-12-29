@@ -210,6 +210,7 @@ jobs:
           }
 
           WAIT=30 shoot 01-fleet light -initialTab fleet
+          shoot 01b-quick-defect light -initialTab fleet -demoScreen quickdefect
           shoot 02-vehicle-unsafe light -initialTab fleet -demoScreen vehicle
           shoot 03-specs light -initialTab fleet -demoScreen specs
           shoot 03b-contents light -initialTab fleet -demoScreen contents
