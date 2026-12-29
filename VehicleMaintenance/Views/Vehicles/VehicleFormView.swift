@@ -52,7 +52,7 @@ struct VehicleFormView: View {
 
     private var isValid: Bool { !draft.make.trimmed.isEmpty || !draft.name.trimmed.isEmpty }
 
-    private var values: [AnyHashable] { [draft, odometerText, shopName, shopPhone, shopWebsite, shopAddress] }
+    private var values: [AnyHashable] { [draft, odometerText, setupSpecs, shopName, shopPhone, shopWebsite, shopAddress] }
 
     var body: some View {
         NavigationStack {

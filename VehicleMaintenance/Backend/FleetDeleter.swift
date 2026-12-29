@@ -42,6 +42,16 @@ enum FleetDeleter {
             }
             return nil
         }
+        // The rules refuse the step above before the 30 days are up, but they reach the live fleet
+        // later than a beta does. So check here too, with the server's two times rather than this
+        // phone's clock, which can be wrong.
+        let marked = try await reference.getDocument(source: .server)
+        guard let deletedAt = (marked.get("deletedAt") as? Timestamp)?.dateValue(),
+              let startedAt = (marked.get("eraseStartedAt") as? Timestamp)?.dateValue(),
+              RecentlyDeleted.daysLeft(deletedAt: deletedAt, now: startedAt) == 0 else {
+            if marked.exists { try await reference.updateData(["eraseStartedAt": FieldValue.delete()]) }
+            return
+        }
         try await deleteVehicle(fleetId: fleetId, vehicleId: vehicleId)
     }
 
