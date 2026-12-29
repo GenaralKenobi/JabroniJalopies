@@ -8,6 +8,7 @@ If something isn't right, reply with its number.
 
 ## 🆕 New decisions
 
+115. 🆕 **Removing someone wipes the website's saved copy from their phone** the next time they open it with signal, unless other work is still waiting to be sent. Until then, a phone that stays offline can still show what it had saved. Changes they make after being removed are refused by the server.
 108. 🆕 **The website works without signal** (your request). After it's been opened once with signal, it opens and works offline. Each phone saves every truck's lists and newest history once a day, so trucks nobody has opened on that phone show up too. That uses more of Firebase's free allowance: up to about 40 records plus the "What's on the Truck" list, per truck, per person, per day. Photos of problems are kept on the phone (up to 100 MB). Changes made offline survive closing the website, but they're only sent while it's open: iPhones don't let websites send in the background. This replaces the offline part of number 82.
 109. 🆕 **Deleting needs signal on the website.** Deleting a truck, chainsaw or rope with no signal is now refused, instead of possibly stopping half done.
 110. 🆕 **Website updates appear one opening later.** The website opens from the phone's saved copy and downloads a new version in the background, so it opens quickly on a weak signal.

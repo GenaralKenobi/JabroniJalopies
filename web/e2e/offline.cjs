@@ -94,7 +94,7 @@ const photoShows = (page) => page.waitForFunction(() => {
 
     step = 'another phone saves everything ahead of time';
     const context = await phone();
-    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
     await page.waitForFunction(() => localStorage.getItem('offlineCopy.demo-fleet.van-12') && localStorage.getItem('offlineCopy.demo-fleet.van-7'));
     await until('the photo is saved', () => page.evaluate(async () => {
       // Opening it before the website does would create it empty.
@@ -186,8 +186,39 @@ const photoShows = (page) => page.waitForFunction(() => {
     step = 'updates itself';
     updated = true;
     const isNew = () => page.evaluate(() => document.documentElement.dataset.updated === '1');
-    await until('the new version', async () => { await page.reload(); return isNew(); }, 10);
+    const newVersionWaiting = () => page.evaluate(() => navigator.serviceWorker.getRegistration()
+      .then(async (r) => { await r.update(); return !!r.waiting; }));
+    await until('the new version downloads', newVersionWaiting);
+    await page.reload();
+    assert(!(await isNew()), 'The new version replaced the old one while the website was in use.');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await until('the new version is ready', async () => !(await newVersionWaiting()));
+    await page.close();
+    await openWebsite(context);
+    assert(await isNew(), 'The new version is not used after reopening.');
     await page.getByText('Van 12').first().waitFor();
+
+    step = 'wipes the saved copy of someone removed from the fleet';
+    const admin = { headers: { Authorization: 'Bearer owner' } };
+    const members = (await (await fetch(`${FIRESTORE}/members`, admin)).json()).documents;
+    const mia = members.find((m) => m.fields.displayName.stringValue.startsWith('Mia'));
+    await fetch(`http://127.0.0.1:8080/v1/${mia.name}`, { ...admin, method: 'DELETE' });
+    await page.getByText('You no longer have access to that fleet.').waitFor();
+    await until('the saved copy is gone', () => page.evaluate(async () => {
+      if (localStorage.getItem('offlineCopy.demo-fleet.van-12')) return false;
+      return new Promise((resolve) => {
+        const request = indexedDB.open('jalopies-saved-photos');
+        request.onsuccess = () => {
+          const db = request.result;
+          const count = db.transaction('photos').objectStore('photos').count();
+          count.onsuccess = () => { db.close(); resolve(count.result === 0); };
+        };
+      });
+    }).catch(() => false));
+    await page.screenshot({ path: `${OUT}/offline-removed.png` });
 
     await browser.close();
     server.close();

@@ -35,6 +35,10 @@ class Session extends Observable {
   private static selectedKey = 'selectedFleetId';
 
   start() {
+    try {
+      if (sessionStorage.getItem('lostAccess')) errors.show(LOST_ACCESS);
+      sessionStorage.removeItem('lostAccess');
+    } catch { /* storage unavailable */ }
     onAuthStateChanged(fb().auth, (user) => {
       const changedUser = user?.uid !== this.user?.uid;
       this.user = user;
@@ -118,11 +122,13 @@ class Session extends Observable {
   }
 
   private lostAccess(fleetId: string) {
-    inBackground(deleteDoc(docRefMembership(this.uid, fleetId)), 'Tidying up');
+    const tidied = deleteDoc(docRefMembership(this.uid, fleetId));
+    inBackground(tidied, 'Tidying up');
+    tidied.then(() => wipeAfterLosingAccess()).catch(() => undefined);
     if (this.fleet?.fleetId === fleetId) {
       this.fleet.stop();
       this.fleet = undefined;
-      errors.show('You no longer have access to that fleet.');
+      errors.show(LOST_ACCESS);
       const next = this.memberships.find((m) => m.id !== fleetId)?.id;
       if (next) this.select(next);
     }
@@ -281,6 +287,19 @@ const updateRefs = {
 };
 
 const docRefMembership = (uid: string, fleetId: string) => _doc(P.memberships(uid), fleetId);
+
+const LOST_ACCESS = 'You no longer have access to that fleet.';
+
+/**
+ * Someone removed from a fleet shouldn't keep its records and photos on their phone. The saved copy
+ * can't be cleared for one fleet only, so any other fleets download again. Skipped if other work is
+ * still waiting to be sent.
+ */
+async function wipeAfterLosingAccess() {
+  if (photoQueue.pending.length || await hasUnsentChanges()) return;
+  try { sessionStorage.setItem('lostAccess', '1'); } catch { /* storage unavailable */ }
+  await clearBrowserCopy();
+}
 
 async function clearBrowserCopy() {
   try {
