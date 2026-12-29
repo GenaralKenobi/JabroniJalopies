@@ -24,6 +24,7 @@ struct SettingsView: View {
     @Environment(ConnectivityMonitor.self) private var connectivity
     @Environment(PhotoUploadQueue.self) private var photoQueue
     @State private var photoCache = PhotoCache.shared
+    @State private var receiptQueue = ReceiptUploadQueue.shared
     @State private var confirmingClearPhotos = false
 
     var body: some View {
@@ -255,6 +256,10 @@ struct SettingsView: View {
                 problems.append(photoQueue.pendingCount == 1 ? "1 photo still waiting to upload"
                                 : "\(photoQueue.pendingCount) photos still waiting to upload")
             }
+            if receiptQueue.pendingCount > 0 {
+                problems.append(receiptQueue.pendingCount == 1 ? "1 receipt still waiting to upload"
+                                : "\(receiptQueue.pendingCount) receipts still waiting to upload")
+            }
             if problems.isEmpty {
                 await signOut()
             } else {
@@ -267,6 +272,7 @@ struct SettingsView: View {
 
     private func signOut() async {
         photoQueue.removeAll()
+        receiptQueue.removeAll()
         PhotoCache.shared.clear()
         ChecklistDraftStore.shared.deleteAll()
         session.stop()
@@ -303,6 +309,10 @@ struct SettingsView: View {
                 get: { fleet.photosEnabled },
                 set: { fleet.setPhotosEnabled($0) }
             ))
+            Toggle("Receipt Scanning", isOn: Binding(
+                get: { fleet.receiptScanningEnabled },
+                set: { fleet.setReceiptScanning($0) }
+            ))
             NavigationLink(value: "deleted") {
                 if fleet.deletedVehicles.isEmpty {
                     Text("Recently Deleted")
@@ -327,7 +337,7 @@ struct SettingsView: View {
         } header: {
             Text("Manager")
         } footer: {
-            Text("With Defect Photos on, people can attach photos when they report a problem. A deleted vehicle stays in Recently Deleted for \(RecentlyDeleted.days) days.")
+            Text("With Defect Photos on, people can attach photos when they report a problem. A deleted vehicle stays in Recently Deleted for \(RecentlyDeleted.days) days.\n\nScanned receipts are sent to Claude, an AI service from Anthropic, to be read. You approve each one before it counts.")
         }
     }
 
@@ -634,6 +644,7 @@ struct DeleteAccountView: View {
                 try await auth.reauthenticate(password: password)
                 try await session.deleteAllUserData()
                 PhotoUploadQueue.shared.removeAll()
+                ReceiptUploadQueue.shared.removeAll()
                 PhotoCache.shared.clear()
                 ChecklistDraftStore.shared.deleteAll()
                 try await auth.deleteAuthUser()

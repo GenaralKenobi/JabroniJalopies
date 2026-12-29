@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { getDocs, query, where } from 'firebase/firestore';
 import { Banner, Empty, Field, Page, Row, Section, fromDateInput, toDateInput, useFleet } from '../ui/kit';
 import { hasOfflineCopy } from '../data/offline';
+import { signal } from '../data/signal';
 import { useChainInventory, useChainLogs } from '../data/records';
 import { addChains, correctChainCounts, emptyUsedChainBox, setChainSizes } from '../data/actions';
 import { docData } from '../data/convert';
@@ -95,7 +96,7 @@ export function ChainsPage() {
           <Row className="accent" chevron={false} onClick={() => {
             const parsed = parseChainSizes(sizesText);
             if (!parsed.length) { setMessage({ color: 'red', text: 'Enter at least one size.' }); return; }
-            if (!navigator.onLine && !hasOfflineCopy(fleet.fleetId, vehicleId)) {
+            if (!signal.online && !hasOfflineCopy(fleet.fleetId, vehicleId)) {
               // The sizes it already has aren't on this phone, so saving could drop some.
               errors.show("This truck's sizes aren't saved on this phone yet. Try again when you have signal.");
               return;

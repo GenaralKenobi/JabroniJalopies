@@ -1,14 +1,24 @@
 {
   "name": "jabroni-jalopies-functions",
   "private": true,
-  "description": "Sends managers an instant push notification when a defect is reported",
+  "description": "Instant defect alerts for managers, and nightly copies of a fleet's data to Dropbox",
   "main": "index.js",
-  "engines": { "node": "22" },
+  "engines": {
+    "node": "22"
+  },
   "scripts": {
-    "test": "node --test \"test/*.test.js\""
+    "bundle": "esbuild ../../web/src/logic/copyBundle.ts --bundle --platform=node --target=node22 --format=cjs --outfile=generated/fleetCopy.js --log-level=warning",
+    "pretest": "npm run bundle",
+    "test": "node --test \"test/*.test.js\"",
+    "pretest:copy": "npm run bundle",
+    "test:copy": "node --test test/dropboxCopy.emulator.js"
   },
   "dependencies": {
     "firebase-admin": "^13.0.0",
-    "firebase-functions": "^6.3.0"
+    "firebase-functions": "^6.3.0",
+    "pdf-lib": "1.17.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
   }
 }

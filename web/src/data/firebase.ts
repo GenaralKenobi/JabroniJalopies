@@ -18,6 +18,31 @@ export interface FirebaseHandles { app: FirebaseApp; auth: Auth; db: Firestore; 
 
 let handles: FirebaseHandles | undefined;
 
+/** How long opening the website waits for Firebase to confirm a saved sign-in. */
+const SIGN_IN_CHECK_MS = 1500;
+
+/**
+ * Firebase checks a saved sign-in with its server before saying who's signed in, and waits 30 seconds
+ * for an answer. With bars but no working internet, the website would sit on its loading screen that
+ * whole time. This makes the check give up sooner, as if there were no signal: Firebase then uses
+ * the saved sign-in, and renews it with the next request. Returns a function that ends the limit.
+ */
+function limitSignInCheck(): () => void {
+  const original = window.fetch;
+  const deadline = Date.now() + SIGN_IN_CHECK_MS;
+  const limited: typeof fetch = (input, init) => {
+    const request = original.call(window, input, init);
+    const url = input instanceof Request ? input.url : String(input);
+    if (!/(identitytoolkit|securetoken)\.googleapis\.com/.test(url)) return request;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new TypeError('No answer yet')), Math.max(0, deadline - Date.now()));
+      request.then(resolve, reject).finally(() => clearTimeout(timer));
+    });
+  };
+  window.fetch = limited;
+  return () => { if (window.fetch === limited) window.fetch = original; };
+}
+
 export const usingEmulator = import.meta.env.VITE_EMULATOR === '1'
   || new URLSearchParams(window.location.search).has('emulator');
 
@@ -32,7 +57,9 @@ export async function connectFirebase(): Promise<FirebaseHandles> {
     });
   const app = initializeApp(config);
   // Email and password only: leaving out the pop-up sign-in helper avoids loading extra Google scripts.
+  const endLimit = limitSignInCheck();
   const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+  auth.authStateReady().finally(endLimit);
   // Keeps a copy of the fleet's data in the browser so pages load quickly and brief signal
   // drops don't lose work. Changes sync when the connection returns.
   let db: Firestore;

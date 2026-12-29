@@ -4,6 +4,7 @@ import { connectFirebase } from './data/firebase';
 import { session } from './data/session';
 import { photoQueue } from './data/photos';
 import { App } from './App';
+import { signal } from './data/signal';
 import { setUpOfflineCopy } from './data/offline';
 import { Icon } from './ui/icons';
 import './ui/app.css';
@@ -11,13 +12,15 @@ import './ui/app.css';
 const root = createRoot(document.getElementById('root')!);
 
 setUpOfflineCopy();
+signal.start();
 
 connectFirebase().then(() => {
   session.start();
   photoQueue.load();
   root.render(<StrictMode><App /></StrictMode>);
-}).catch(() => {
-  if (!navigator.onLine) {
+}).catch((error) => {
+  // The settings couldn't be fetched at all, rather than being missing.
+  if (!navigator.onLine || error instanceof TypeError) {
     root.render(
       <div className="empty">
         <div className="big"><Icon name="offline" size={52} /></div>

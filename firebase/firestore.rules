@@ -11,17 +11,21 @@ rules_version = '2';
 //   fleets/{fleetId}/members/{uid}               per-fleet profile (name) + role
 //   fleets/{fleetId}/contacts/{uid}              email + phone (the person and managers only)
 //   fleets/{fleetId}/checklists/{checklistId}    checklist templates
+//   fleets/{fleetId}/integrations/dropbox        the Dropbox connection (nobody can read it)
+//   fleets/{fleetId}/backups/dropbox             how the last Dropbox copy went (managers)
 //   fleets/{fleetId}/vehicles/{vehicleId}        vehicle, specs, assignments, truck lead,
 //                                                summary (badge counts), checklist schedule state
 //     .../reminders/{id}                         maintenance schedule
 //     .../services/{id}                          service log (driver entries need sign-off)
 //     .../costs/{serviceId}                      service costs (managers only)
+//     .../receipts/{id}                          scanned receipts (managers + whoever scanned it)
 //     .../inspections/{id}                       completed checklists (immutable)
 //     .../defects/{id}                           problems found on inspections
 //     .../checklistState/periodic                when repeating checklist items were last done
 //     .../chains/inventory                       chain sizes + counts on this truck
 //     .../chainLogs/{id}                         used-chain-box and chains-added logs
 //     .../contents/{id}                          what's kept on the truck (managers + truck lead edit)
+//   receiptUsage/{fleetId}                       receipts read today (server only, no rules)
 //   fleets/{fleetId}/equipment/{equipmentId}     chainsaws and ropes (movable between trucks)
 //     .../defects/{id}                           equipment problems
 //     .../lengthChanges/{id}                     rope length reductions awaiting approval
@@ -237,6 +241,30 @@ service cloud.firestore {
         allow delete: if isManager(fleetId) || (signedIn() && request.auth.uid == uid);
       }
 
+      // ----- nightly copy to a manager's Dropbox -----
+      // Holds the key to the manager's Dropbox app folder, so nobody can read it back; only
+      // the copy function does, with admin access. Any manager can start a copy
+      // (requestedAt) or disconnect (delete).
+      match /integrations/dropbox {
+        allow read: if false;
+        allow create, update: if isManager(fleetId) && (
+          (request.resource.data.keys().hasOnly(['refreshToken', 'appKey', 'connectedBy', 'timeZone', 'requestedAt'])
+            && request.resource.data.connectedBy == request.auth.uid
+            && request.resource.data.refreshToken is string
+            && request.resource.data.appKey is string
+            && request.resource.data.timeZone is string
+            && request.resource.data.requestedAt == request.time)
+          || (resource != null && onlyChanges(['requestedAt'])
+            && request.resource.data.requestedAt == request.time));
+        allow delete: if isManager(fleetId);
+      }
+
+      // How the last copy went. Written only by the copy function.
+      match /backups/dropbox {
+        allow read: if isManager(fleetId);
+        allow write: if false;
+      }
+
       // ----- checklist templates -----
       match /checklists/{checklistId} {
         allow read: if isMember(fleetId);
@@ -329,6 +357,50 @@ service cloud.firestore {
 
         match /costs/{serviceId} {
           allow read, write: if isManager(fleetId);
+        }
+
+        // Scanned service receipts. They hold prices, so only managers and whoever scanned
+        // one can read it. The server (firebase/receipts) reads the PDF and fills in
+        // `result` and `flags`; nobody can write those from an app, and what was read is
+        // never editable afterwards.
+        match /receipts/{receiptId} {
+          allow read: if isManager(fleetId)
+            || (canSeeVehicle(fleetId, vehicleId) && resource.data.createdBy == request.auth.uid);
+
+          allow create: if canSeeVehicle(fleetId, vehicleId)
+            && get(fleetPath(fleetId)).data.get('receiptScanning', false) == true
+            && request.resource.data.keys().hasOnly(
+              ['createdBy', 'createdByName', 'createdAt', 'requestedAt', 'status', 'fileId', 'pageCount', 'expireAt'])
+            && request.resource.data.createdBy == request.auth.uid
+            && request.resource.data.status == 'waiting'
+            && request.resource.data.requestedAt == request.time
+            && request.resource.data.fileId is string
+            && request.resource.data.fileId.matches('[A-Za-z0-9-]{1,64}')
+            && request.resource.data.pageCount is int
+            && request.resource.data.pageCount >= 1
+            && request.resource.data.pageCount <= 20;
+
+          allow update: if
+            // A manager's decision, once. A receipt set aside by mistake can still be approved,
+            // and one that couldn't be read (or is still waiting to be) can be typed in by hand.
+            (isManager(fleetId)
+              && onlyChanges(['status', 'reviewedBy', 'reviewedByName', 'reviewedAt', 'serviceIds'])
+              && request.resource.data.reviewedBy == request.auth.uid
+              && request.resource.data.status in ['approved', 'setAside']
+              && resource.data.status != 'approved')
+            // Try again, after a failure or if reading never finished.
+            || ((isManager(fleetId)
+                || (canSeeVehicle(fleetId, vehicleId) && resource.data.createdBy == request.auth.uid))
+              && get(fleetPath(fleetId)).data.get('receiptScanning', false) == true
+              && onlyChanges(['status', 'requestedAt'])
+              && request.resource.data.status == 'waiting'
+              && request.resource.data.requestedAt == request.time
+              && (resource.data.status == 'failed'
+                || (resource.data.status in ['waiting', 'reading']
+                  && resource.data.requestedAt < request.time - duration.value(10, 'm'))));
+
+          // Only for deleting a whole truck; the app has no button to delete a receipt.
+          allow delete: if isManager(fleetId);
         }
 
         match /inspections/{inspectionId} {

@@ -94,11 +94,25 @@ When a driver reports a problem, a small Cloud Function sends a push notificatio
 1. **Turn on Push Notifications for the app's ID.** In [Apple Developer](https://developer.apple.com/account/resources/identifiers/list) → Identifiers, open `com.generalkenobi.jabronijalopies`, tick **Push Notifications**, and **Save**.
 2. **Create an Apple push key.** In Apple Developer → Keys, click **+**, name it `Push`, tick **Apple Push Notifications service (APNs)**, then click **Configure** on that row and choose **Sandbox & Production** and **Team Scoped (All Topics)** (without this, Apple says "This service must have environment and type configured"). Click **Save**, then **Continue** and **Register**. **Download** the `.p8` file (Apple only lets you do this once) and write down the **Key ID**. Your **Team ID** is the same one you used for TestFlight.
 3. **Give the key to Firebase.** In Firebase → ⚙️ **Project settings** → **Cloud Messaging** → **Apple app configuration**, under **APNs Authentication Key** there are two rows: **development** and **production**. Click **Upload** on **both** and use the same `.p8` file, Key ID and Team ID each time. TestFlight and App Store builds use the **production** one; without it, alerts fail with "Invalid APNs credential" (`messaging/third-party-auth-error` in the logs).
-4. **Let GitHub deploy functions.** In Google Cloud console → **IAM**, find the `github-deploy` service account and add these roles: **Cloud Functions Admin**, **Service Account User**, **Service Usage Admin** and **Artifact Registry Administrator**.
+4. **Let GitHub deploy functions.** In Google Cloud console → **IAM**, find the `github-deploy` service account and add these roles: **Cloud Functions Admin**, **Service Account User**, **Service Usage Admin**, **Artifact Registry Administrator** and **Cloud Scheduler Admin** (for the nightly Dropbox copies).
 5. **Deploy.** Go to GitHub → Actions → **Deploy Firebase Rules** → **Run workflow**. The **functions** job deploys the alert function. The first time it can take 5–10 minutes. If it fails with a message about "Eventarc" or a service agent, wait 5 minutes and run it again; Google is still setting up the new service.
 6. **Get a new TestFlight build** (Actions → TestFlight). Managers are asked for notification permission the first time they open it, and can turn the alerts on or off under **Settings → Notifications → Instant Defect Alerts**.
 
 Only managers' phones register for alerts, and the person who reported the problem isn't notified about their own report.
+
+## 8. Receipt scanning
+
+Someone scans a receipt into a PDF, and a Cloud Function has Claude (Anthropic's AI service) read it. A manager checks and approves it in the app. In our test on real receipts it cost about 3 to 5 cents per receipt, billed by Anthropic. The function reads at most 40 receipts per fleet per day.
+
+**One-time setup, in a browser:**
+
+1. **Get an Anthropic API key.** In the [Claude Console](https://platform.claude.com/settings/keys), create a key and add some credit. Set a monthly spend limit there too.
+2. **Give it to GitHub.** In this repository: **Settings** → **Secrets and variables** → **Actions** → **New repository secret**, named `ANTHROPIC_API_KEY`. Never put the key in a file, an issue or a chat.
+3. **Put it in Google too, and let GitHub manage only that one secret.** Open [Secret Manager](https://console.cloud.google.com/security/secret-manager) for this project and create a secret named `ANTHROPIC_API_KEY` with the same key. Open it, and under **Permissions** → **Grant access**, give the `github-deploy` service account the **Secret Manager Admin** role. Don't add that role on the **IAM** page: there it would cover every secret in the project.
+4. **Deploy.** GitHub → Actions → **Deploy Firebase Rules** → **Run workflow**. The **receipts** job deploys the function and lets it use the key.
+5. In the app, a manager turns on **Settings** → **Receipt Scanning**.
+
+Until step 2 is done, the receipts job is skipped and everything else deploys as usual. To change the key, update the GitHub secret and run the workflow again; it updates Google's copy.
 
 ## What happens when free limits are reached
 

@@ -38,9 +38,10 @@ enum BackgroundSync {
         }
         Task { @MainActor in
             PhotoUploadQueue.shared.process()
+            ReceiptUploadQueue.shared.process()
             // iOS gives about 30 seconds; leave a margin.
             let unsynced = await FirebaseSetup.hasUnsyncedChanges(timeout: 20)
-            if unsynced || PhotoUploadQueue.shared.pendingCount > 0 { scheduleWakeUps() }
+            if unsynced || hasFilesWaiting { scheduleWakeUps() }
             if await hasUnsentDefects() {
                 await remindLater()
             } else {
@@ -63,8 +64,13 @@ enum BackgroundSync {
         guard FirebaseSetup.isConfigured, Auth.auth().currentUser != nil else { return }
         let unsynced = await FirebaseSetup.hasUnsyncedChanges(timeout: 20)
         await PhotoUploadQueue.shared.processInBackground()
-        if unsynced || PhotoUploadQueue.shared.pendingCount > 0 { scheduleWakeUps() }
+        await ReceiptUploadQueue.shared.processInBackground()
+        if unsynced || hasFilesWaiting { scheduleWakeUps() }
         if await !hasUnsentDefects() { cancelReminder() }
+    }
+
+    private static var hasFilesWaiting: Bool {
+        PhotoUploadQueue.shared.pendingCount > 0 || ReceiptUploadQueue.shared.pendingCount > 0
     }
 
     /// Whether a problem this person reported (or changed), or a photo for one, is still only on this phone.
