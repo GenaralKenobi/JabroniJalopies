@@ -360,6 +360,8 @@ async function emulatorUser(email, password) {
     expectIn('All Records.json', 'new.driver@demo.test');
     const jpg = unzip('-p', zip, 'Photos/Van 7/*Dent in rear door.jpg');
     if (jpg[0] !== 0xff || jpg[1] !== 0xd8) failures.push('[fleet-copy] the photo in the copy is not a JPEG.');
+    const receipt = unzip('-p', zip, 'Receipts/Van 12/*Main Street Truck*Van 12.pdf');
+    if (!receipt.toString('latin1').startsWith('%PDF')) failures.push('[fleet-copy] the scanned receipt is missing from the copy.');
     require('fs').unlinkSync(zip);
 
     // Connect Dropbox (its sign-in is faked): the connection is saved where nobody can read it back, and the status shows.

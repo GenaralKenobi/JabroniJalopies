@@ -107,7 +107,7 @@ struct VehicleDetailView: View {
         .sheet(item: $addingEquipment) { EquipmentFormView(item: $0) }
         .sheet(isPresented: $showingReportProblem) { ReportDefectView(owner: .vehicle(vehicleId)) }
         .sheet(isPresented: $showingScanReceipt) { ReceiptScanView(vehicle: vehicle) }
-        .navigationDestination(isPresented: $demoReceipt) { ReceiptDetailView(vehicleId: vehicleId, receiptId: "receipt-demo") }
+        .navigationDestination(isPresented: $demoReceipt) { ReceiptDetailView(vehicleId: vehicleId, receiptId: "demo-receipt") }
         .sheet(isPresented: $showingLogService) { ServiceRecordFormView(vehicle: vehicle) }
         .sheet(item: $editingService) { ServiceRecordFormView(vehicle: vehicle, record: $0, cost: records?.cost(of: $0)) }
         .sheet(item: $reviewingService) { ServiceReviewView(vehicle: vehicle, record: $0) }
