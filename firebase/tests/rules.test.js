@@ -490,7 +490,10 @@ describe('scanned receipts', () => {
     await assertFails(decide('mia', 'approved', { serviceIds: ['s2'] }));
     await assertFails(decide('mia', 'setAside'));
     await assertFails(deleteDoc(doc(db('dan'), `${receipts}/r1`)));
-    // Typed in by hand after it couldn't be read.
+    // Typed in by hand after it couldn't be read, or without waiting for it to be.
+    await seed('r2', { status: 'reading' });
+    await assertSucceeds(updateDoc(doc(db('mia'), `${receipts}/r2`),
+      { status: 'approved', reviewedBy: 'mia', reviewedByName: 'mia', reviewedAt: serverTimestamp(), serviceIds: ['s1'] }));
     await seed('r1', { status: 'failed' });
     await assertSucceeds(decide('mia', 'approved', { serviceIds: ['s1'] }));
   });

@@ -123,7 +123,7 @@ final class ReceiptUploadQueue {
 
     private func upload(_ id: String) async throws {
         guard let job = jobs.first(where: { $0.id == id }) else { return }
-        guard let pdf = pdf(of: job) else {
+        guard let pdf = self.pdf(of: job) else {
             throw AppError("This receipt's file is missing from this phone. Delete it here, then scan it again.")
         }
         let record = FS.receipts(job.fleetId, job.vehicleId).document(id)
