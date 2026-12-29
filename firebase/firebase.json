@@ -17,6 +17,16 @@
         ".git",
         "*.local"
       ]
+    },
+    {
+      "source": "receipts",
+      "codebase": "receipts",
+      "ignore": [
+        "node_modules",
+        "test",
+        ".git",
+        "*.local"
+      ]
     }
   ],
   "emulators": {

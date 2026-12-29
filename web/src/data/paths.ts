@@ -34,7 +34,7 @@ export const P = {
 };
 
 export const VEHICLE_SUBCOLLECTIONS =
-  ['reminders', 'services', 'costs', 'inspections', 'defects', 'chains', 'chainLogs', 'checklistState', 'contents'];
+  ['reminders', 'services', 'costs', 'inspections', 'defects', 'chains', 'chainLogs', 'checklistState', 'contents', 'receipts'];
 export const EQUIPMENT_SUBCOLLECTIONS = ['defects', 'lengthChanges'];
 
 /** A new random document id, the same kind Firestore makes. */

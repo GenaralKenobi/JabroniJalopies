@@ -100,6 +100,20 @@ When a driver reports a problem, a small Cloud Function sends a push notificatio
 
 Only managers' phones register for alerts, and the person who reported the problem isn't notified about their own report.
 
+## 8. Receipt scanning
+
+Someone scans a receipt into a PDF, and a Cloud Function has Claude (Anthropic's AI service) read it. A manager checks and approves it in the app. In our test on real receipts it cost about 3 to 5 cents per receipt, billed by Anthropic. The function reads at most 40 receipts per fleet per day.
+
+**One-time setup, in a browser:**
+
+1. **Get an Anthropic API key.** In the [Claude Console](https://platform.claude.com/settings/keys), create a key and add some credit. Set a monthly spend limit there too.
+2. **Give it to GitHub.** In this repository: **Settings** → **Secrets and variables** → **Actions** → **New repository secret**, named `ANTHROPIC_API_KEY`. Never put the key in a file, an issue or a chat.
+3. **Put it in Google too, and let GitHub manage only that one secret.** Open [Secret Manager](https://console.cloud.google.com/security/secret-manager) for this project and create a secret named `ANTHROPIC_API_KEY` with the same key. Open it, and under **Permissions** → **Grant access**, give the `github-deploy` service account the **Secret Manager Admin** role. Don't add that role on the **IAM** page: there it would cover every secret in the project.
+4. **Deploy.** GitHub → Actions → **Deploy Firebase Rules** → **Run workflow**. The **receipts** job deploys the function and lets it use the key.
+5. In the app, a manager turns on **Settings** → **Receipt Scanning**.
+
+Until step 2 is done, the receipts job is skipped and everything else deploys as usual. To change the key, update the GitHub secret and run the workflow again; it updates Google's copy.
+
 ## What happens when free limits are reached
 
 **On the free (Spark) plan:**

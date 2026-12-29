@@ -1,0 +1,20 @@
+{
+  "name": "jabroni-jalopies-receipts",
+  "private": true,
+  "description": "Reads scanned service receipts with Claude. Deployed separately from the alert functions",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "test:emulator": "node --test test/job.emulator.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@hyzyla/pdfium": "^3.0.1",
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.3.0",
+    "sharp": "^0.35.6"
+  }
+}

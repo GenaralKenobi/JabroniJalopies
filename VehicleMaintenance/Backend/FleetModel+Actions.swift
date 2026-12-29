@@ -314,7 +314,7 @@ extension FleetModel {
     }
 
     /// An approved service resets matching reminders and advances the odometer.
-    private func applyApprovedService(_ record: ServiceRecord, vehicle: Vehicle, in batch: WriteBatch) {
+    func applyApprovedService(_ record: ServiceRecord, vehicle: Vehicle, in batch: WriteBatch) {
         guard let vehicleId = vehicle.id else { return }
         let calendar = Calendar.current
         for reminder in reminders[vehicleId] ?? []

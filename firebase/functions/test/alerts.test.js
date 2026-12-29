@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildAlert, isDeadTokenError, chunk } = require('../alerts');
+const { buildAlert, buildReceiptAlert, isDeadTokenError, chunk } = require('../alerts');
 
 test('an unsafe vehicle defect says UNSAFE TO DRIVE', () => {
   const alert = buildAlert({
@@ -59,4 +59,15 @@ test('a "fix immediately" problem says so in the title', () => {
     defect: { title: 'Coolant leak', details: '', unsafe: false, priority: 'immediately' },
   });
   assert.equal(alert.title, 'Fix immediately: Van 12');
+});
+
+test('a receipt alert names the truck and shop, counts what to ask about, and shows no prices', () => {
+  const alert = buildReceiptAlert({ vehicleName: 'Truck 3', receipt: {
+    status: 'needsReview', result: { shopName: 'Main Street Truck & Auto', total: 1234.5 },
+    flags: [{ verdict: 'worthAsking', amounts: [199.99] }, { verdict: 'probablyFine' }],
+  } });
+  assert.equal(alert.title, 'Receipt ready to review: Truck 3');
+  assert.equal(alert.body, 'Main Street Truck & Auto · 1 charge worth asking about');
+  const failed = buildReceiptAlert({ vehicleName: 'Truck 3', receipt: { status: 'failed' } });
+  assert.equal(failed.title, "Receipt couldn't be read: Truck 3");
 });

@@ -31,9 +31,18 @@ export async function deletePhotos(defects: Query) {
   }
 }
 
+/** The PDFs of the truck's scanned receipts (receipts are scanned in the iPhone app). */
+async function deleteReceiptFiles(fleetId: string, vehicleId: string) {
+  const snapshot = await getDocsFromServer(collection(fb().db, 'fleets', fleetId, 'vehicles', vehicleId, 'receipts'));
+  for (const d of snapshot.docs) {
+    await deleteObject(ref(fb().storage, `${d.ref.path}/${d.data().fileId}.pdf`)).catch(() => undefined);
+  }
+}
+
 export async function deleteVehicle(fleetId: string, vehicleId: string) {
   await getDocFromServer(P.vehicle(fleetId, vehicleId));
   await deletePhotos(P.defects(fleetId, vehicleId));
+  await deleteReceiptFiles(fleetId, vehicleId);
   for (const name of VEHICLE_SUBCOLLECTIONS) {
     await deleteAll(collection(fb().db, 'fleets', fleetId, 'vehicles', vehicleId, name));
   }

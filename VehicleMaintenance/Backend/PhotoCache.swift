@@ -1,7 +1,7 @@
 import FirebaseStorage
 import Foundation
 
-/// Copies of uploaded defect photos kept on the phone, so they can be seen without signal.
+/// Copies of uploaded defect photos and receipt PDFs kept on the phone, so they can be seen without signal.
 ///
 /// - Photos this phone uploads are kept (no download needed).
 /// - Photos viewed here are kept after the first download.
@@ -13,8 +13,8 @@ import Foundation
 final class PhotoCache {
     static let shared = PhotoCache()
     static let limitBytes = 100 * 1024 * 1024
-    /// Largest photo we'll download (the app uploads ~200–400 KB; this only guards against oddities).
-    private static let maxDownloadBytes: Int64 = 15 * 1024 * 1024
+    /// Largest photo we'll download (photos are ~200–400 KB; receipts can be up to 20 MB).
+    private static let maxDownloadBytes: Int64 = 20 * 1024 * 1024
 
     /// Space used by saved photos, for Settings.
     private(set) var totalBytes = 0

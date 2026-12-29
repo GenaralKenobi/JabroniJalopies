@@ -33,6 +33,37 @@ service firebase.storage {
       allow delete: if isMember() && member().role == 'manager';
     }
 
+    // Scanned service receipts, one PDF each. They show prices, so only managers can open them.
+    // A receipt can't be replaced once it's there.
+    match /fleets/{fleetId}/vehicles/{vehicleId}/receipts/{receiptId}/{fileName} {
+
+      function member() {
+        return firestore.get(/databases/(default)/documents/fleets/$(fleetId)/members/$(request.auth.uid)).data;
+      }
+
+      function isMember() {
+        return request.auth != null
+          && firestore.exists(/databases/(default)/documents/fleets/$(fleetId)/members/$(request.auth.uid));
+      }
+
+      function canSeeVehicle() {
+        return isMember() && (
+          member().role == 'manager'
+          || member().seesAllVehicles == true
+          || request.auth.uid in firestore.get(/databases/(default)/documents/fleets/$(fleetId)/vehicles/$(vehicleId)).data.assignedUids
+        );
+      }
+
+      allow read: if isMember() && member().role == 'manager';
+
+      allow create: if canSeeVehicle()
+        && resource == null
+        && request.resource.size < 20 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+
+      allow delete: if isMember() && member().role == 'manager';
+    }
+
     match /fleets/{fleetId}/equipment/{equipmentId}/defects/{defectId}/{photoId} {
 
       function member() {

@@ -35,6 +35,18 @@ function buildAlert({ fleetName, vehicleName, equipmentName, defect, reportedByN
   return { title: clip(title, 80), body: clip(parts.join(' · '), MAX_BODY) };
 }
 
+/** Tells managers a scanned receipt is ready (or couldn't be read). No prices: it shows on the lock screen. */
+function buildReceiptAlert({ vehicleName, receipt }) {
+  const truck = vehicleName || 'a vehicle';
+  if (receipt?.status === 'failed') {
+    return { title: clip(`Receipt couldn't be read: ${truck}`, 80), body: 'Open the truck in the app to try again.' };
+  }
+  const worthAsking = (receipt?.flags ?? []).filter((flag) => flag.verdict === 'worthAsking').length;
+  const parts = [clip(receipt?.result?.shopName || 'Service receipt', 60)];
+  if (worthAsking) parts.push(worthAsking === 1 ? '1 charge worth asking about' : `${worthAsking} charges worth asking about`);
+  return { title: clip(`Receipt ready to review: ${truck}`, 80), body: clip(parts.join(' · '), MAX_BODY) };
+}
+
 /** FCM errors that mean a token will never work again, so it can be forgotten. */
 const DEAD_TOKEN_CODES = new Set([
   'messaging/registration-token-not-registered',
@@ -52,4 +64,4 @@ function chunk(list, size = 500) {
   return groups;
 }
 
-module.exports = { buildAlert, isDeadTokenError, chunk };
+module.exports = { buildAlert, buildReceiptAlert, isDeadTokenError, chunk };

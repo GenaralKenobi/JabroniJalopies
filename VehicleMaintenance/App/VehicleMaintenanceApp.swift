@@ -24,12 +24,14 @@ struct VehicleMaintenanceApp: App {
                     await DemoSeeder.runIfRequested()
                     #endif
                     PhotoUploadQueue.shared.process()
+                    ReceiptUploadQueue.shared.process()
                 }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
                 PhotoUploadQueue.shared.process()
+                ReceiptUploadQueue.shared.process()
                 BackgroundSync.appDidBecomeActive()
             case .background:
                 PhotoUploadQueue.shared.scheduleBackgroundRefresh()

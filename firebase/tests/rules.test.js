@@ -442,6 +442,96 @@ describe('services and costs', () => {
   });
 });
 
+describe('scanned receipts', () => {
+  const receipts = `fleets/${FLEET}/vehicles/${VEHICLE}/receipts`;
+  const scan = (uid, extra = {}) => ({ createdBy: uid, createdByName: uid, createdAt: serverTimestamp(),
+    requestedAt: serverTimestamp(), status: 'waiting', fileId: 'file-1', pageCount: 2, expireAt: new Date(), ...extra });
+  const admin = (fn) => env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
+  const turnOn = () => assertSucceeds(updateDoc(doc(db('mia'), `fleets/${FLEET}`), { receiptScanning: true }));
+  const seed = (id, data) => admin((d) => setDoc(doc(d, `${receipts}/${id}`),
+    { createdBy: 'dan', status: 'needsReview', fileId: 'file-1', pageCount: 2, requestedAt: new Date(), result: { total: 500 }, ...data }));
+
+  it('needs a manager to turn it on', async () => {
+    await assertFails(setDoc(doc(db('dan'), `${receipts}/r1`), scan('dan')));
+    await assertFails(updateDoc(doc(db('dan'), `fleets/${FLEET}`), { receiptScanning: true }));
+    await turnOn();
+    await assertSucceeds(setDoc(doc(db('dan'), `${receipts}/r1`), scan('dan')));
+  });
+
+  it('refuses forged results, other people\'s names, too many pages and unseen trucks', async () => {
+    await turnOn();
+    const d = db('dan');
+    await assertFails(setDoc(doc(d, `${receipts}/r1`), scan('dan', { result: { total: 1 } })));
+    await assertFails(setDoc(doc(d, `${receipts}/r1`), scan('dan', { status: 'approved' })));
+    await assertFails(setDoc(doc(d, `${receipts}/r1`), scan('mia')));
+    await assertFails(setDoc(doc(d, `${receipts}/r1`), scan('dan', { pageCount: 21 })));
+    await assertFails(setDoc(doc(d, `${receipts}/r1`), scan('dan', { fileId: '../other' })));
+    await assertFails(setDoc(doc(db('rita'), `fleets/${FLEET}/vehicles/${RESTRICTED_VEHICLE}/receipts/r1`), scan('rita')));
+  });
+
+  it('shows prices only to managers and whoever scanned it', async () => {
+    await seed('r1', {});
+    await assertSucceeds(getDoc(doc(db('mia'), `${receipts}/r1`)));
+    await assertSucceeds(getDoc(doc(db('dan'), `${receipts}/r1`)));
+    await assertFails(getDoc(doc(db('rita'), `${receipts}/r1`)));
+    await assertSucceeds(getDocs(query(collection(db('rita'), receipts), where('createdBy', '==', 'rita'))));
+    await assertFails(getDocs(collection(db('rita'), receipts)));
+  });
+
+  it('lets only managers decide, once, without changing what was read', async () => {
+    await seed('r1', {});
+    const decide = (uid, status, extra = {}) => updateDoc(doc(db(uid), `${receipts}/r1`),
+      { status, reviewedBy: uid, reviewedByName: uid, reviewedAt: serverTimestamp(), ...extra });
+    await assertFails(decide('dan', 'approved'));
+    await assertFails(decide('mia', 'approved', { result: { total: 1 } }));
+    await assertFails(decide('mia', 'approved', { reviewedBy: 'dan' }));
+    await assertSucceeds(decide('mia', 'setAside'));
+    await assertSucceeds(decide('mia', 'approved', { serviceIds: ['s1'] }));
+    await assertFails(decide('mia', 'approved', { serviceIds: ['s2'] }));
+    await assertFails(decide('mia', 'setAside'));
+    await assertFails(deleteDoc(doc(db('dan'), `${receipts}/r1`)));
+    // Typed in by hand after it couldn't be read, or without waiting for it to be.
+    await seed('r2', { status: 'reading' });
+    await assertSucceeds(updateDoc(doc(db('mia'), `${receipts}/r2`),
+      { status: 'approved', reviewedBy: 'mia', reviewedByName: 'mia', reviewedAt: serverTimestamp(), serviceIds: ['s1'] }));
+    await seed('r1', { status: 'failed' });
+    await assertSucceeds(decide('mia', 'approved', { serviceIds: ['s1'] }));
+  });
+
+  it('allows trying again after a failure, or once a reading is stuck', async () => {
+    await turnOn();
+    const retry = (uid, id) => updateDoc(doc(db(uid), `${receipts}/${id}`), { status: 'waiting', requestedAt: serverTimestamp() });
+    const old = new Date(Date.now() - 11 * 60_000);
+    await seed('failed', { status: 'failed' });
+    await seed('busy', { status: 'reading' });
+    await seed('stuck', { status: 'reading', requestedAt: old });
+    await seed('done', { status: 'approved', requestedAt: old });
+    await assertFails(retry('rita', 'failed'));
+    await assertSucceeds(retry('dan', 'failed'));
+    await assertFails(retry('dan', 'busy'));
+    await assertSucceeds(retry('mia', 'stuck'));
+    await assertFails(retry('mia', 'done'));
+  });
+
+  it("keeps the daily count out of everyone's reach", async () => {
+    await assertFails(getDoc(doc(db('mia'), `receiptUsage/${FLEET}`)));
+    await assertFails(setDoc(doc(db('mia'), `receiptUsage/${FLEET}`), { count: 0 }));
+  });
+
+  it('lets people add a PDF, but only managers open it, and nobody replace it', async () => {
+    const file = `${receipts}/r${Date.now()}/f1.pdf`;
+    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+    const meta = { contentType: 'application/pdf' };
+    await assertSucceeds(uploadBytes(ref(storage('dan'), file), pdf, meta));
+    await assertFails(uploadBytes(ref(storage('dan'), file), pdf, meta));
+    await assertSucceeds(getBytes(ref(storage('mia'), file)));
+    await assertFails(getBytes(ref(storage('dan'), file)));
+    await assertFails(deleteObject(ref(storage('dan'), file)));
+    await assertFails(uploadBytes(ref(storage('olly'), `${receipts}/r9/f1.pdf`), pdf, meta));
+    await assertFails(uploadBytes(ref(storage('dan'), `${receipts}/r9/f2.pdf`), pdf, { contentType: 'image/jpeg' }));
+  });
+});
+
 describe('defect photos (Storage)', () => {
   const path = `fleets/${FLEET}/vehicles/${VEHICLE}/defects/d1/p1.jpg`;
   const image = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);

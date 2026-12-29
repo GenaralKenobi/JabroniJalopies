@@ -23,6 +23,8 @@ struct Fleet: Codable, Identifiable, Hashable {
     @ServerTimestamp var createdAt: Date?
     /// Defect photos need Cloud Storage, which requires Firebase's pay-as-you-go plan.
     var photosEnabled: Bool?
+    /// Managers turn this on. Receipts are read by Claude, an AI service from Anthropic.
+    var receiptScanning: Bool?
     var usage: FleetUsage?
     /// "mi" or "km". Fleet-wide so everyone enters odometer readings in the same unit.
     var distanceUnit: String?

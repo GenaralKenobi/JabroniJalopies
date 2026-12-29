@@ -16,6 +16,7 @@ on:
       - firebase/storage-cors.json
       - firebase/firebase.json
       - firebase/functions/**
+      - firebase/receipts/**
       - web/**
 
 jobs:
@@ -137,11 +138,78 @@ jobs:
         if: env.SKIP != '1'
         run: |
           status=0
-          npx firebase deploy --only functions --project "$PROJECT_ID" --non-interactive --force || status=$?
+          npx firebase deploy --only functions:default --project "$PROJECT_ID" --non-interactive --force || status=$?
           if [ "$status" -ne 0 ]; then
             echo "::error::Deploying the alert function failed. The usual cause is a missing permission on the github-deploy service account, or Google still setting up a new service (wait 5 minutes and re-run). See the instant alerts section of FIREBASE_SETUP.md."
           fi
           exit $status
+
+      - name: Remove credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/service-account.json"
+
+  # Reads scanned receipts with Claude. A separate job and codebase, so the alerts above never
+  # depend on the Anthropic key. Skipped until the ANTHROPIC_API_KEY secret is added.
+  receipts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - name: Check configuration
+        run: |
+          if [ -z "$PROJECT_ID" ] || [ -z "$SERVICE_ACCOUNT" ] || [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice::Skipping the receipt reader: add the ANTHROPIC_API_KEY secret to turn it on (see the receipt scanning section of FIREBASE_SETUP.md)."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@v6
+        if: env.SKIP != '1'
+
+      - uses: actions/setup-node@v6
+        if: env.SKIP != '1'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            firebase/package-lock.json
+            firebase/receipts/package-lock.json
+
+      - name: Install dependencies
+        if: env.SKIP != '1'
+        run: |
+          npm ci --prefix firebase
+          npm ci --prefix firebase/receipts
+
+      - name: Test
+        if: env.SKIP != '1'
+        run: npm test --prefix firebase/receipts
+
+      - name: Authenticate
+        if: env.SKIP != '1'
+        run: |
+          printf '%s' "$SERVICE_ACCOUNT" > "$RUNNER_TEMP/service-account.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/service-account.json" >> "$GITHUB_ENV"
+
+      # Google Secret Manager holds the key for the function. Only saved when it has changed.
+      - name: Save the key
+        working-directory: firebase
+        if: env.SKIP != '1'
+        run: |
+          current=$(npx firebase functions:secrets:access ANTHROPIC_API_KEY --project "$PROJECT_ID" 2>/dev/null || true)
+          if [ "$current" != "$ANTHROPIC_API_KEY" ]; then
+            if ! printf '%s' "$ANTHROPIC_API_KEY" | npx firebase functions:secrets:set ANTHROPIC_API_KEY --data-file=- --force --project "$PROJECT_ID"; then
+              echo "::error::Saving the Anthropic key failed. The usual cause is the github-deploy service account missing the Secret Manager Admin role on the ANTHROPIC_API_KEY secret. See the receipt scanning section of FIREBASE_SETUP.md."
+              exit 1
+            fi
+          fi
+
+      - name: Deploy the receipt reader
+        working-directory: firebase
+        if: env.SKIP != '1'
+        run: npx firebase deploy --only functions:receipts --project "$PROJECT_ID" --non-interactive --force
 
       - name: Remove credentials
         if: always()

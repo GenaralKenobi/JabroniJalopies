@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// Shows when the phone is offline or photos are still waiting to upload.
+/// Shows when the phone is offline, or photos or receipts are still waiting to upload.
 struct SyncStatusBanner: View {
     @Environment(ConnectivityMonitor.self) private var connectivity
     @Environment(PhotoUploadQueue.self) private var photoQueue
+    @State private var receiptQueue = ReceiptUploadQueue.shared
+
+    private var error: String? { photoQueue.lastError ?? receiptQueue.firstProblem }
 
     var body: some View {
-        if !connectivity.isOnline || photoQueue.pendingCount > 0 {
+        if !connectivity.isOnline || waiting != nil {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Image(systemName: connectivity.isOnline ? "arrow.up.circle" : "wifi.slash")
@@ -14,14 +17,17 @@ struct SyncStatusBanner: View {
                         .lineLimit(2)
                     Spacer(minLength: 0)
                 }
-                if connectivity.isOnline, let error = photoQueue.lastError {
+                if connectivity.isOnline, let error {
                     Text(error)
                         .font(.caption)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Try Again") { photoQueue.process() }
-                        .font(.caption.weight(.bold))
-                        .buttonStyle(.bordered)
-                        .tint(.white)
+                    Button("Try Again") {
+                        photoQueue.process()
+                        receiptQueue.process()
+                    }
+                    .font(.caption.weight(.bold))
+                    .buttonStyle(.bordered)
+                    .tint(.white)
                 }
             }
             .font(.footnote.weight(.medium))
@@ -37,16 +43,22 @@ struct SyncStatusBanner: View {
 
     private var bannerColor: Color {
         if !connectivity.isOnline { return .gray }
-        return photoQueue.lastError == nil ? .blue : .orange
+        return error == nil ? .blue : .orange
+    }
+
+    /// "2 photos and 1 receipt", or nil if nothing is waiting.
+    private var waiting: String? {
+        let photos = photoQueue.pendingCount, receipts = receiptQueue.pendingCount
+        let parts = [photos == 0 ? nil : photos == 1 ? "1 photo" : "\(photos) photos",
+                     receipts == 0 ? nil : receipts == 1 ? "1 receipt" : "\(receipts) receipts"].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " and ")
     }
 
     private var message: String {
-        let photos = photoQueue.pendingCount
-        let photoText = photos == 1 ? "1 photo waiting to upload" : "\(photos) photos waiting to upload"
         if !connectivity.isOnline {
-            return photos > 0 ? "Offline — changes and \(photoText.replacingOccurrences(of: " waiting to upload", with: "")) will sync later" : "Offline — changes will sync when you're back online"
+            return waiting.map { "Offline — changes and \($0) will sync later" } ?? "Offline — changes will sync when you're back online"
         }
-        return photoText
+        return "\(waiting ?? "Changes") waiting to upload"
     }
 }
 
