@@ -10,7 +10,7 @@ import {
 import { docData } from '../data/convert';
 import { P } from '../data/paths';
 import { processPhoto } from '../data/photos';
-import { dayAndTime, formatCurrency, formatDistance, formatFeet, shortDate } from '../logic/logic';
+import { dayAndTime, defectCounts, formatCurrency, formatDistance, formatFeet, shortDate } from '../logic/logic';
 import {
   DEFECT_PRIORITIES, defectEventLabel, defectTag, equipmentName, isOpen, priorityLabel, serviceTitle, vehicleName,
   type Defect, type DefectOwner, type DefectPriority,
@@ -18,6 +18,8 @@ import {
 import { reviewLengthChange } from '../data/actions';
 
 interface Group { id: string; name: string; entries: { owner: DefectOwner; defect: Defect; equipmentName?: string }[] }
+
+const counts = (group: Group) => defectCounts(group.entries.map((e) => e.defect));
 
 export function DefectsPage() {
   const fleet = useFleet();
@@ -41,7 +43,8 @@ export function DefectsPage() {
   const sorted = [...groups.values()].sort((a, b) => {
     const ua = a.entries.some((e) => e.defect.unsafe), ub = b.entries.some((e) => e.defect.unsafe);
     if (ua !== ub) return ua ? -1 : 1;
-    if (a.entries.length !== b.entries.length) return b.entries.length - a.entries.length;
+    const fa = counts(a).flagged, fb = counts(b).flagged;
+    if (fa !== fb) return fb - fa;
     return a.name.localeCompare(b.name, undefined, { numeric: true });
   });
   const allOpen = sorted.length > 0 && sorted.every((g) => open.has(g.id));
@@ -53,16 +56,16 @@ export function DefectsPage() {
       <OfflineBanner />
       {sorted.length === 0 && <Section header="Open Defects"><Row icon="✓"><span className="muted">No open defects</span></Row></Section>}
       {sorted.map((group, index) => {
-        const unsafe = group.entries.filter((e) => e.defect.unsafe).length;
+        const { flagged, unsafe, summary } = counts(group);
         const isOpenGroup = open.has(group.id);
         return (
           <Section key={group.id} header={index === 0 ? 'Open Defects' : undefined}
             footer={index === sorted.length - 1 ? `Tap a truck to see its problems. ${fleet.isManager ? 'Only managers can close defects.' : "A manager closes defects once they're repaired."}` : undefined}>
             <button className="row link" onClick={() => { const next = new Set(open); if (isOpenGroup) next.delete(group.id); else next.add(group.id); setOpen(next); }}>
-              <span className="icon" aria-hidden>{unsafe ? '⛔' : '⚠️'}</span>
+              <span className="icon" aria-hidden>{unsafe ? '⛔' : flagged ? '⚠️' : '🕓'}</span>
               <span className="grow stack">
                 <span className="strong">{group.name}</span>
-                <span className={`caption ${unsafe ? 'red' : 'orange'}`}>{group.entries.length === 1 ? '1 problem' : `${group.entries.length} problems`}{unsafe ? ` · ${unsafe} unsafe` : ''}</span>
+                <span className={`caption ${unsafe ? 'red' : flagged ? 'orange' : ''}`}>{summary}</span>
               </span>
               <span className={`chev ${isOpenGroup ? 'open' : ''}`}>›</span>
             </button>

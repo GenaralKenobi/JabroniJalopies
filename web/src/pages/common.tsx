@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Badge } from '../ui/kit';
+import { Badge, useFleet } from '../ui/kit';
 import { photoQueue, photoUrl } from '../data/photos';
 import { useObservable } from '../data/store';
 import {
-  conditionFromSummary, conditionOf, dueLabel, relativeTime, scheduleStatusText, type Condition, type DueStatus,
+  conditionFromSummary, conditionOf, defectCounts, dueLabel, relativeTime, scheduleStatusText, type Condition, type DueStatus,
   type ScheduledDue, checklistScheduleLabel,
 } from '../logic/logic';
-import { defectStatusLabel, defectTag, priorityLabel, type Defect, type DefectPhoto, type Vehicle } from '../logic/model';
+import { defectStatusLabel, defectTag, isMinorDefect, priorityLabel, type Defect, type DefectPhoto, type Equipment, type Vehicle } from '../logic/model';
 
 export function ConditionBadge({ condition }: { condition: Condition }) {
   if (condition === 'unsafe') return <Badge color="red">⛔ Unsafe to drive</Badge>;
@@ -39,8 +39,17 @@ export function DefectStatusBadge({ defect }: { defect: Defect }) {
   if (defect.status === 'closed') return <Badge color="gray">{defect.resolution === 'notDefect' ? 'Not a defect' : 'Repaired'}</Badge>;
   if (defect.status === 'reportedFixed') return <Badge color="blue">Reported fixed</Badge>;
   const tag = defectTag(defect);
-  if (!tag) return <Badge color="orange">{defectStatusLabel(defect.status)}</Badge>;
-  return <Badge color={tag === 'whenever' ? 'gray' : tag === 'soon' ? 'orange' : 'red'}>{tag === 'unsafe' ? 'Unsafe' : priorityLabel(tag)}</Badge>;
+  const minor = isMinorDefect(defect);
+  if (!tag) return <Badge color={minor ? 'gray' : 'orange'}>{defectStatusLabel(defect.status)}</Badge>;
+  return <Badge color={minor ? 'gray' : tag === 'soon' ? 'orange' : 'red'}>{tag === 'unsafe' ? 'Unsafe' : priorityLabel(tag)}</Badge>;
+}
+
+/** "Do not use" or "2 problems" for a saw or rope; nothing when only minor problems are open. */
+export function EquipmentProblemBadge({ item }: { item: Equipment }) {
+  const fleet = useFleet();
+  const { flagged, unsafe } = defectCounts(fleet.equipmentDefects[item.id] ?? []);
+  if (unsafe || (item.summary?.unsafeDefects ?? 0) > 0) return <Badge color="red">Do not use</Badge>;
+  return flagged ? <Badge color="orange">{flagged} problem{flagged === 1 ? '' : 's'}</Badge> : null;
 }
 
 export function InProgressLine({ defect }: { defect: Defect }) {
@@ -52,7 +61,7 @@ export function DefectRowContent({ defect, context }: { defect: Defect; context?
   const photoCount = Object.keys(defect.photos ?? {}).length;
   return (
     <span style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-      <span aria-hidden style={{ fontSize: 20, width: 28, textAlign: 'center' }}>{defect.status === 'closed' ? '✔︎' : defect.unsafe ? '⛔' : '⚠️'}</span>
+      <span aria-hidden style={{ fontSize: 20, width: 28, textAlign: 'center' }}>{defect.status === 'closed' ? '✔︎' : defect.unsafe ? '⛔' : isMinorDefect(defect) ? '🕓' : '⚠️'}</span>
       <span className="grow stack">
         {context && <span className="caption strong">{context}</span>}
         <span>{defect.title}</span>

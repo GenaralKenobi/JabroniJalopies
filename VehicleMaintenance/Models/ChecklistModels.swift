@@ -296,21 +296,28 @@ struct DefectProgress: Codable, Hashable {
 extension Defect {
     var isOpen: Bool { status != .closed }
 
+    /// "Fix whenever", or "fix soon" (or untagged) and already being worked on: doesn't flag the
+    /// truck, isn't counted as a defect, and shows gray instead of orange.
+    var isMinor: Bool {
+        switch tag {
+        case .whenever: true
+        case .soon, nil: inProgress != nil
+        case .unsafe, .immediately: false
+        }
+    }
+
     /// The tag to show. The unsafe flag always wins (it drives the "do not drive" warnings);
     /// older defects without a tag show none.
-    /// "Fix whenever" (and not unsafe): doesn't flag the truck as needing attention.
-    var isMinor: Bool { tag == .whenever }
-
     var tag: DefectPriority? {
         if unsafe { return .unsafe }
         guard let priority, let tag = DefectPriority(rawValue: priority), tag != .unsafe else { return nil }
         return tag
     }
 
-    /// For sorting: unsafe, fix immediately, fix soon, untagged, fix whenever.
+    /// For sorting: unsafe, fix immediately, fix soon and untagged, those being worked on, fix whenever.
     var urgencyRank: Int {
-        guard let tag else { return 2 }
-        return tag == .whenever ? 4 : tag.rank
+        if tag == .whenever { return 4 }
+        return isMinor ? 3 : (tag ?? .soon).rank
     }
 
     var sortedPhotos: [(id: String, photo: DefectPhoto)] {

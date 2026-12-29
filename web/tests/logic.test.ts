@@ -249,6 +249,24 @@ describe('fix whenever problems', () => {
   });
 });
 
+describe('fix soon problems being worked on', () => {
+  test("don't count or flag the truck, unless they're more urgent", async () => {
+    const { conditionOf, defectCounts } = await import('../src/logic/logic');
+    const make = (priority: string | undefined, working = false, unsafe = false) => ({
+      id: 'd', title: 'Scratch', details: '', status: 'open', history: [], reportedAt: new Date(), unsafe, priority,
+      inProgress: working ? { since: new Date(), by: 'm', byName: 'M' } : undefined }) as never;
+    expect(conditionOf([make('soon')])).toBe('attention');
+    expect(conditionOf([make('soon', true)])).toBe('ok');
+    expect(conditionOf([make(undefined, true)])).toBe('ok');
+    expect(conditionOf([make('immediately', true)])).toBe('attention');
+    expect(conditionOf([make('soon', true, true)])).toBe('unsafe');
+    expect(defectCounts([make('soon'), make('unsafe', true, true), make('soon', true), make('whenever'), make('whenever')]).summary)
+      .toBe('2 problems · 1 unsafe · 1 being worked on · 2 fix whenever');
+    expect(defectCounts([make('whenever')])).toEqual({ flagged: 0, unsafe: 0, summary: '1 fix whenever' });
+    expect([urgencyRank(make('soon')), urgencyRank(make('soon', true))]).toEqual([2, 3]);
+  });
+});
+
 describe('printing', () => {
   test('checklists print each item with its details as bullets', async () => {
     const { printChecklist, printContents } = await import('../src/logic/logic');

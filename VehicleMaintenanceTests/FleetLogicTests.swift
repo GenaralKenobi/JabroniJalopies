@@ -590,6 +590,35 @@ struct VehicleSummaryTests {
         #expect(VehicleSummaries.defectChanges([whenever], openDefects: 1, unsafeDefects: 0).isEmpty)
     }
 
+    @Test func fixSoonProblemsBeingWorkedOnAreMinor() {
+        var soon = openDefect(item: horn)
+        soon.priority = DefectPriority.soon.rawValue
+        #expect(!soon.isMinor)
+        var working = soon
+        working.inProgress = DefectProgress(since: .now, by: "m", byName: "Manager", note: nil)
+        #expect(working.isMinor)
+        #expect(VehicleCondition(openDefects: [working]) == .ok)
+        #expect(VehicleCondition(openDefects: [working, soon]) == .needsAttention)
+        #expect(soon.urgencyRank < working.urgencyRank)
+        // Problems from before tags existed count as "fix soon".
+        var untagged = working
+        untagged.priority = nil
+        #expect(untagged.isMinor)
+        // More urgent problems still count while they're being worked on.
+        var immediately = working
+        immediately.priority = DefectPriority.immediately.rawValue
+        #expect(!immediately.isMinor)
+        var unsafe = working
+        unsafe.unsafe = true
+        #expect(!unsafe.isMinor)
+        var whenever = soon
+        whenever.priority = DefectPriority.whenever.rawValue
+        #expect(DefectCounts([soon, unsafe, working, whenever, whenever]).summary
+            == "2 problems · 1 unsafe · 1 being worked on · 2 fix whenever")
+        #expect(DefectCounts([whenever]).summary == "1 fix whenever")
+        #expect(DefectCounts([whenever]).flagged == 0)
+    }
+
     @Test func onlyDriftedValuesAreRewritten() {
         let defects = [openDefect(item: horn), openDefect(item: lights, unsafe: true)]
         #expect(VehicleSummaries.defectChanges(defects, openDefects: 2, unsafeDefects: 1).isEmpty)

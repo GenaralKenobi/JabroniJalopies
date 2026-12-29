@@ -13,7 +13,7 @@ enum VehicleCondition: Int, Comparable {
         if open.contains(where: \.unsafe) {
             self = .outOfService
         } else if open.contains(where: { !$0.isMinor }) {
-            // Only "fix whenever" problems don't flag the truck.
+            // Minor problems (fix whenever, or fix soon and being worked on) don't flag the truck.
             self = .needsAttention
         } else {
             self = .ok
@@ -34,5 +34,38 @@ enum VehicleCondition: Int, Comparable {
         case .needsAttention: "wrench.adjustable.fill"
         case .outOfService: "exclamationmark.octagon.fill"
         }
+    }
+}
+
+/// Counts for a group of open defects. Minor ones are listed separately, not counted as problems.
+struct DefectCounts: Equatable {
+    /// Problems that need attention.
+    var flagged = 0
+    var unsafe = 0
+    var whenever = 0
+    /// "Fix soon" problems being worked on.
+    var beingWorkedOn = 0
+
+    init(_ defects: [Defect]) {
+        for defect in defects where defect.isOpen {
+            if defect.unsafe { unsafe += 1 }
+            if !defect.isMinor {
+                flagged += 1
+            } else if defect.tag == .whenever {
+                whenever += 1
+            } else {
+                beingWorkedOn += 1
+            }
+        }
+    }
+
+    /// e.g. "2 problems · 1 unsafe · 1 being worked on · 3 fix whenever".
+    var summary: String {
+        var parts: [String] = []
+        if flagged > 0 { parts.append(flagged == 1 ? "1 problem" : "\(flagged) problems") }
+        if unsafe > 0 { parts.append("\(unsafe) unsafe") }
+        if beingWorkedOn > 0 { parts.append("\(beingWorkedOn) being worked on") }
+        if whenever > 0 { parts.append("\(whenever) fix whenever") }
+        return parts.joined(separator: " · ")
     }
 }

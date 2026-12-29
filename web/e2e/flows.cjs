@@ -96,6 +96,19 @@ async function emulatorUser(email, password) {
     await page.getByRole('button', { name: 'Submit Note' }).click();
     await page.getByText(/Being worked on: Parts ordered\s+Back Thursday/).waitFor();
     await check('in-progress-edit');
+    // "Fix immediately" counts as a defect even while it's being worked on; "Fix soon" stops counting.
+    const defectUrl = page.url();
+    const tabCount = async () => Number(await page.locator('.tab-badge').first().innerText());
+    const countBefore = await tabCount();
+    await page.locator('select', { hasText: 'Fix whenever' }).selectOption({ label: 'Fix soon' });
+    await page.waitForTimeout(500);
+    if ((await tabCount()) !== countBefore - 1) failures.push(`[minor] Defects tab shows ${await tabCount()}, expected ${countBefore - 1}.`);
+    await page.goto(BASE + '/defects');
+    const carGroup = page.locator('button.row', { hasText: 'Car 2' });
+    await carGroup.getByText(/1 being worked on/).waitFor();
+    await carGroup.click();
+    await check('defects-minor');
+    await page.goto(defectUrl);
     await page.getByText('Mark Repaired').click();
     await check('close-defect');
 

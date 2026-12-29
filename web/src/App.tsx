@@ -5,6 +5,7 @@ import { saveOfflineCopy } from './data/offline';
 import { useObservable } from './data/store';
 import type { FleetStore } from './data/fleet';
 import { ErrorToast, LoadingScreen } from './ui/kit';
+import { isMinorDefect } from './logic/model';
 import { SignInPage, VerifyEmailPage } from './pages/Auth';
 import { FleetPickerPage } from './pages/Fleets';
 import { FleetListPage } from './pages/FleetList';
@@ -70,7 +71,7 @@ function useOfflineCopy(fleet: FleetStore) {
 
 function Main() {
   const fleet = useObservable(session.fleet!);
-  const defectsBadge = fleet.allOpenDefects.length + (fleet.isManager ? fleet.allPendingServices.length + fleet.allPendingLengthChanges.length : 0);
+  const defectsBadge = fleet.allOpenDefects.filter((e) => !isMinorDefect(e.defect)).length + (fleet.isManager ? fleet.allPendingServices.length + fleet.allPendingLengthChanges.length : 0);
   useOfflineCopy(fleet);
   if (!fleet.ready) return <LoadingScreen waitingFor={fleet.waitingFor} />;
   return (
