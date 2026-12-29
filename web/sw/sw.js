@@ -2,7 +2,7 @@
 // vite.config.ts, which fills in the two lists below; a new build makes a new copy.
 //
 // The website always opens from the saved copy (fast on a weak signal too). When there's an
-// update, the browser saves it in the background and it's used the next time the site opens.
+// update, the browser saves it in the background and it's used the next time the site is opened.
 // Fleet data and photos aren't handled here: see src/data/firebase.ts and src/data/savedPhotos.ts.
 
 const VERSION = '__VERSION__';
@@ -27,8 +27,14 @@ self.addEventListener('install', (event) => {
     // The project's settings, which the website needs to start. Missing outside Firebase Hosting.
     const config = await fetch(CONFIG, { cache: 'reload' });
     if (config.ok && isJson(config)) await cache.put(CONFIG, config);
-    await self.skipWaiting();
   })());
+});
+
+// A new version normally waits until the website is fully closed. The page also asks for it when
+// it goes off screen (src/data/offline.ts), never while it's in use: switching versions during a
+// page load can leave the page blank.
+self.addEventListener('message', (event) => {
+  if (event.data === 'use-new-version') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -36,7 +42,6 @@ self.addEventListener('activate', (event) => {
     for (const name of await caches.keys()) {
       if (name.startsWith('jalopies-site-') && name !== CACHE) await caches.delete(name);
     }
-    await self.clients.claim();
   })());
 });
 
