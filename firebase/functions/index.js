@@ -118,6 +118,13 @@ exports.onEquipmentDefect = onDocumentCreated(
 // A manager connects Dropbox on the website, which saves fleets/{id}/integrations/dropbox. Connecting,
 // "Copy Now" and the nightly run all set its `requestedAt`, and that starts a copy (see dropboxCopy.js).
 
+/** Tells every manager about a change to the copies, so nobody can stop the backups without the others knowing. */
+async function tellManagers(db, fleetId, title, body) {
+  const fleet = await db.doc(`fleets/${fleetId}`).get();
+  if (!fleet.exists) return;
+  await send(await managerDevices(db, fleetId), { title: `${title}: ${fleet.get('name') ?? 'your fleet'}`, body, data: { fleetId, kind: 'backup' } });
+}
+
 exports.onDropboxConnection = onDocumentWritten(
   { document: 'fleets/{fleetId}/integrations/dropbox', region: REGION, timeoutSeconds: 540, memory: '1GiB', concurrency: 1, maxInstances: 5 },
   async (event) => {
@@ -126,11 +133,20 @@ exports.onDropboxConnection = onDocumentWritten(
     const after = event.data?.after.data();
     const db = getFirestore();
     if (!after) {
-      if (before) await disconnected({ db, fleetId, connection: before });
+      if (!before) return;
+      await disconnected({ db, fleetId, connection: before });
+      await tellManagers(db, fleetId, 'Dropbox copies turned off', 'Someone disconnected Dropbox. Files already there are safe. Reconnect under Data & Storage on the website.');
       return;
     }
+    if (before?.refreshToken !== after.refreshToken) {
+      const person = await db.doc(`fleets/${fleetId}/members/${after.connectedBy}`).get();
+      await tellManagers(db, fleetId, 'Dropbox copies turned on', `${person.get('displayName') ?? 'A manager'} connected their Dropbox. It gets all of the fleet's records every night.`);
+    }
     if (before?.requestedAt && after.requestedAt?.isEqual(before.requestedAt)) return;
-    await copyFleet({ db, bucket: getStorage().bucket(), fleetId });
+    await copyFleet({
+      db, bucket: getStorage().bucket(), fleetId,
+      onFailure: (message) => tellManagers(db, fleetId, 'Dropbox copy failed', message),
+    });
   },
 );
 

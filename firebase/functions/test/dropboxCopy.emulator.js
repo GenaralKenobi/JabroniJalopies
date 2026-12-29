@@ -81,6 +81,8 @@ test('copying a fleet to Dropbox', async (t) => {
     assert.ok(files.has('/Acme Delivery/Read Me.txt'));
     const zip = [...files.keys()].find((f) => /^\/Acme Delivery\/Monthly Copies\/\d{4}-\d\d\.zip$/.test(f));
     assert.equal(files.get(zip).readUInt32LE(0), 0x04034b50);
+    const day = new Intl.DateTimeFormat('en-US', { day: '2-digit', timeZone: 'America/New_York' }).format(new Date());
+    assert.ok(files.get(`/Acme Delivery/Daily Copies/Day ${day}.zip`)?.equals(files.get(zip)));
   });
 
   await t.test('the next night sends no photo twice, even if the truck was renamed', async () => {
@@ -101,9 +103,13 @@ test('copying a fleet to Dropbox', async (t) => {
 
   await t.test('stops if the person who connected is not a manager any more', async () => {
     await connectionRef(db, fleetId).update({ connectedBy: 'driver-ana' });
-    const result = await run();
+    const told = [];
+    const onFailure = async (message) => { told.push(message); };
+    const result = await run({ onFailure });
     assert.equal(uploads.length, 0);
     assert.match(result.error, /isn't a manager/);
+    await run({ onFailure });
+    assert.equal(told.length, 1, 'managers are told once, not every night');
     await connectionRef(db, fleetId).update({ connectedBy: manager });
   });
 

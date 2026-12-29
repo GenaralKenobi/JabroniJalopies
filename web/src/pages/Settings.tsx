@@ -283,7 +283,7 @@ function DropboxSection() {
   const time = (d: Date) => d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   return (
     <Section header="Automatic Dropbox Copy" footer={status
-      ? `Copies every night to Dropbox${status.folder ? `, in Apps → your app's folder → ${status.folder.slice(1)}` : ''}. Disconnecting keeps the files already there.`
+      ? `Copies every night to Dropbox${status.folder ? `, in Apps → your app's folder → ${status.folder.slice(1)}` : ''}. Daily copies go back a month, in case something is deleted by mistake.`
       : 'Copies all of this fleet\'s records and new photos of problems to your Dropbox every night. It can only see its own folder there. The copy includes contact details and costs.'}>
       {status ? (
         <>
@@ -295,7 +295,7 @@ function DropboxSection() {
           {!running && status.state === 'error' && status.error && <div className="row"><span className="subtitle">⚠︎ {status.error}</span></div>}
           <Row className="accent" chevron={false} disabled={working || running || !online} onClick={() => run(() => copyToDropboxNow(fleet.fleetId), 'Starting a copy…')}>Copy Now</Row>
           <Row className="destructive" chevron={false} disabled={working || !online} onClick={() => {
-            if (confirmAction('Stop copying to Dropbox? Files already there stay.')) run(() => disconnectDropbox(fleet.fleetId));
+            if (confirmAction('Stop copying to Dropbox? Files already there stay, and the other managers are told.')) run(() => disconnectDropbox(fleet.fleetId));
           }}>Disconnect Dropbox</Row>
         </>
       ) : link ? (

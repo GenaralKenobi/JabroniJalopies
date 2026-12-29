@@ -2,7 +2,10 @@
 //   {Fleet}/Read Me.txt
 //   {Fleet}/Spreadsheets/*.csv            replaced each time (Dropbox keeps older versions for a while)
 //   {Fleet}/Photos/{truck}/*.jpg          only new photos are sent; none are ever deleted
-//   {Fleet}/Monthly Copies/2026-12.zip    that month's last spreadsheets, plus every field as JSON
+//   {Fleet}/Daily Copies/Day 28.zip       the spreadsheets plus every field as JSON; replaced a month later
+//   {Fleet}/Monthly Copies/2026-12.zip    the same, as of that month's last copy; kept for good
+// The daily ones are there so that records someone deletes or spoils can still be found for a month,
+// even though the next night's copy no longer has them.
 
 const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const logger = require('firebase-functions/logger');
@@ -120,9 +123,9 @@ async function sendPhotos({ client, bucket, folder, photos, stopAt }) {
 
 /**
  * Copies one fleet. If there are too many new photos for one run, asks for another run to carry on.
- * `budgetMs` is how long it may spend sending photos.
+ * `budgetMs` is how long it may spend sending photos. `onFailure` is told when copies start failing.
  */
-async function copyFleet({ db, bucket, fleetId, budgetMs = 6 * 60_000 }) {
+async function copyFleet({ db, bucket, fleetId, budgetMs = 6 * 60_000, onFailure = async () => {} }) {
   const started = Date.now();
   const now = new Date(started);
   const [fleetDoc, connectionDoc] = await db.getAll(db.doc(`fleets/${fleetId}`), connectionRef(db, fleetId));
@@ -161,8 +164,10 @@ async function copyFleet({ db, bucket, fleetId, budgetMs = 6 * 60_000 }) {
       await zip.add(`Spreadsheets/${name}`, text);
     }
     await zip.add('All Records.json', copy.recordsJson(data));
-    const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    await client.upload(`${folder}/Monthly Copies/${month}.zip`, zip.finish());
+    const everything = zip.finish();
+    const two = (n) => String(n).padStart(2, '0');
+    await client.upload(`${folder}/Daily Copies/Day ${two(now.getDate())}.zip`, everything);
+    await client.upload(`${folder}/Monthly Copies/${now.getFullYear()}-${two(now.getMonth() + 1)}.zip`, everything);
     await client.upload(`${folder}/Read Me.txt`, readme);
 
     await finish({
@@ -176,7 +181,9 @@ async function copyFleet({ db, bucket, fleetId, budgetMs = 6 * 60_000 }) {
     }
   } catch (error) {
     logger.error('Dropbox copy failed', { fleetId, reason: error.message, cause: error.cause?.message });
-    await finish({ state: 'error', error: error instanceof dropbox.DropboxError ? error.message : 'Something went wrong making the copy. It will try again tonight.' });
+    const message = error instanceof dropbox.DropboxError ? error.message : 'Something went wrong making the copy. It will try again tonight.';
+    await finish({ state: 'error', error: message });
+    if (last.state !== 'error') await onFailure(message); // once, not every night
   }
 }
 
