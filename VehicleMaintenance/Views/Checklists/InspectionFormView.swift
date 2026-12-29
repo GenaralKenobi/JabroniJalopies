@@ -37,8 +37,22 @@ struct InspectionFormView: View {
     /// When the saved progress this checklist continues from was saved (nil for a fresh one).
     @State private var resumedFrom: Date?
     @State private var didLoadDraft = false
-    /// A reading lower than the last one that the driver confirmed by tapping Submit again.
-    @State private var confirmedLowReading: Int?
+    /// A reading that dropped or jumped too far, waiting for the driver to say it's right.
+    @State private var askingReading: String?
+    /// What Submit found missing (an item's id, or `readingRow`): outlined until it's fixed.
+    @State private var attention: String?
+    @State private var scrollRequest: ScrollRequest?
+    /// When an item last moved to "Checked Items". The next item slides up under the finger,
+    /// so a tap right after is the second half of a double tap, not an answer.
+    @State private var lastMoveAt = Date.distantPast
+
+    private static let doubleTapWindow: TimeInterval = 0.4
+    private static let readingRow = "reading"
+
+    private struct ScrollRequest: Equatable {
+        let id = UUID()
+        let target: String
+    }
 
     /// This week's reading hasn't been recorded for this truck yet (or the checklist is due by reading).
     private var readingRequired: Bool {
@@ -66,10 +80,24 @@ struct InspectionFormView: View {
 
     /// Answered with everything it needs (a number, or a note for a fixed problem).
     private func isComplete(_ item: ChecklistItem) -> Bool {
-        guard let answer = answers[item.id], let verdict = answer.verdict else { return false }
-        if item.requiresReading && NumberParsing.decimal(answer.reading) == nil { return false }
-        if openDefectsByItem[item.id] != nil && verdict == .pass && answer.note.trimmed.isEmpty { return false }
-        return true
+        InspectionPlanner.problem(with: item, answer: answers[item.id], existing: openDefectsByItem[item.id]) == nil
+    }
+
+    private func needsAttention(_ item: ChecklistItem) -> Bool { attention == item.id && !isComplete(item) }
+
+    private var readingCheck: InspectionPlanner.ReadingCheck {
+        InspectionPlanner.checkReading(odometerText, current: vehicle.odometer, unit: unit, lastReadingAt: vehicle.odometerUpdatedAt)
+    }
+
+    /// "Is this right?", while the driver still has the reading Submit asked about.
+    private var readingQuestion: String? {
+        guard askingReading == odometerText else { return nil }
+        return InspectionPlanner.readingQuestion(odometerText, check: readingCheck, unit: unit)
+    }
+
+    private var totalCount: Int { requiredItems.count + (readingRequired ? 1 : 0) }
+    private var doneCount: Int {
+        requiredItems.filter(isComplete).count + (readingRequired && NumberParsing.int(odometerText) != nil ? 1 : 0)
     }
 
     private var itemsToCheck: [ChecklistItem] { activeItems.filter { !checkedIds.contains($0.id) } }
@@ -87,6 +115,7 @@ struct InspectionFormView: View {
             if !changed.contains(item.id) || simplePass { moved.insert(item.id) }
         }
         if moved != checkedIds {
+            lastMoveAt = .now
             withAnimation(.snappy) { checkedIds = moved }
         }
     }
@@ -152,7 +181,6 @@ struct InspectionFormView: View {
     }
 
     private var requiredItems: [ChecklistItem] { activeItems.filter { !InspectionPlanner.isOptional($0) } }
-    private var answeredRequiredCount: Int { requiredItems.filter { answers[$0.id]?.verdict != nil }.count }
     /// Due repeating items left unanswered (not ones opened early, which aren't due anyway).
     private var skippedItems: [ChecklistItem] {
         InspectionPlanner.skippedItems(activeItems, answers: answers)
@@ -168,6 +196,7 @@ struct InspectionFormView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
                 headerSection
                     // Saved progress: load once, then save after every change.
@@ -190,8 +219,10 @@ struct InspectionFormView: View {
                 }
 
                 Section {
-                    Button(action: submit) {
-                        Text("Submit Checklist (\(answeredRequiredCount + (readingRequired && NumberParsing.int(odometerText) != nil ? 1 : 0))/\(requiredItems.count + (readingRequired ? 1 : 0)))")
+                    Button {
+                        submit()
+                    } label: {
+                        Text("Submit Checklist (\(doneCount)/\(totalCount))")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
@@ -209,6 +240,16 @@ struct InspectionFormView: View {
             .scrollDismissesKeyboard(.immediately)
             .sensoryFeedback(.success, trigger: bulkPassCount)
             .dismissesKeyboardOnScroll()
+            .safeAreaInset(edge: .top, spacing: 0) { progressBar }
+            .onChange(of: scrollRequest) { _, request in
+                guard let request else { return }
+                Task {
+                    // Lets "Checked Items" open first, when that's where the item is.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    withAnimation { proxy.scrollTo(request.target, anchor: .center) }
+                }
+            }
+            }
             .navigationTitle(checklist.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -284,8 +325,30 @@ struct InspectionFormView: View {
     }
 
 
+    /// Always in view, so it's clear how much is left.
+    private var progressBar: some View {
+        let done = doneCount, total = totalCount
+        return VStack(spacing: 6) {
+            HStack {
+                Text(done == total ? "Ready to submit" : "\(done) of \(total) done")
+                Spacer()
+                if done < total { Text("\(total - done) to go") }
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.secondary)
+            ProgressView(value: Double(done), total: Double(max(total, 1)))
+                .tint(done == total ? Color.green : Color.brand)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Checklist progress: \(done) of \(total) done")
+    }
+
     private var headerSection: some View {
-        Section {
+        let missing = attention == Self.readingRow && readingCheck == .missing && readingRequired
+        return Section {
             LabeledContent("Vehicle", value: vehicle.displayName)
             HStack {
                 Text(unit.readingName)
@@ -293,6 +356,23 @@ struct InspectionFormView: View {
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)
                 Text(unit.abbreviation).foregroundStyle(Color.secondary)
+            }
+            .id(Self.readingRow)
+            .listRowBackground(missing || readingQuestion != nil ? Color.red.opacity(0.12) : nil)
+            if missing {
+                Label("Enter today's reading.", systemImage: "exclamationmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.red)
+            }
+            if let readingQuestion {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(readingQuestion, systemImage: "exclamationmark.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.red)
+                    Button("Yes, It's Right: Submit") { submit(readingConfirmed: true) }
+                        .buttonStyle(.bordered)
+                }
+                .padding(.vertical, 4)
             }
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
@@ -358,6 +438,8 @@ struct InspectionFormView: View {
         ForEach(itemsToCheck) { item in
             Section {
                 itemCard(item)
+                    .id(item.id)
+                    .listRowBackground(needsAttention(item) ? Color.red.opacity(0.12) : nil)
                 if isComplete(item) {
                     Button {
                         withAnimation(.snappy) { _ = checkedIds.insert(item.id) }
@@ -400,6 +482,8 @@ struct InspectionFormView: View {
                 ForEach(checkedItems) { item in
                     Section {
                         itemCard(item)
+                            .id(item.id)
+                            .listRowBackground(needsAttention(item) ? Color.red.opacity(0.12) : nil)
                         Button("Move Back to To Check") {
                             withAnimation(.snappy) { _ = checkedIds.remove(item.id) }
                         }
@@ -450,6 +534,9 @@ struct InspectionFormView: View {
                  answer: binding(for: item.id),
                  photos: $photos,
                  photosEnabled: fleet.photosEnabled,
+                 problem: needsAttention(item)
+                     ? InspectionPlanner.problem(with: item, answer: answers[item.id], existing: openDefectsByItem[item.id]) : nil,
+                 acceptsTap: { Date.now.timeIntervalSince(lastMoveAt) > Self.doubleTapWindow },
                  onFail: { promptForPhoto(item) })
     }
 
@@ -475,32 +562,42 @@ struct InspectionFormView: View {
         answers[itemId] = answer
     }
 
-    private func submit() {
+    /// Scrolls to what's missing and marks it red.
+    private func show(_ target: String) {
+        attention = target
+        if checkedIds.contains(target) { showingChecked = true }
+        scrollRequest = ScrollRequest(target: target)
+    }
+
+    private func submit(readingConfirmed: Bool = false) {
         guard !submitted else { return }
         let existing = openDefectsByItem
         let checklist = checklistToSubmit
         let skipped = skippedItems
         // The odometer (or hour meter): required once a week per truck, optional otherwise.
         var correctsReading = false
-        switch InspectionPlanner.checkReading(odometerText, current: vehicle.odometer) {
+        let reading = readingCheck
+        switch reading {
         case .missing where !readingRequired:
             break
         case .missing:
             validationMessage = "Enter today's \(unit.readingName.lowercased()) reading at the top (last: \(Formatting.distance(vehicle.odometer, unit: unit)))."
+            show(Self.readingRow)
             return
-        case .lower(let current):
-            let value = NumberParsing.int(odometerText)
-            if confirmedLowReading != value {
-                confirmedLowReading = value
-                validationMessage = "\(Formatting.distance(value ?? 0, unit: unit)) is lower than the last reading (\(Formatting.distance(current, unit: unit))). Check it, or tap Submit again to save it anyway."
+        case .lower, .high:
+            guard readingConfirmed else {
+                askingReading = odometerText
+                validationMessage = nil
+                show(Self.readingRow)
                 return
             }
-            correctsReading = true
+            if case .lower = reading { correctsReading = true }
         case .ok:
             break
         }
         if let error = InspectionPlanner.validate(template: checklist, answers: answers, openDefectsByItem: existing) {
             validationMessage = error.localizedDescription
+            if let missing = checklist.items.first(where: { !isComplete($0) }) { show(missing.id) }
             return
         }
         validationMessage = nil
@@ -553,8 +650,11 @@ private struct ItemCard: View {
     @Binding var answer: ItemAnswer
     @Binding var photos: [String: Data]
     let photosEnabled: Bool
+    /// What's still missing, after Submit pointed at this item.
+    let problem: String?
+    /// False right after another item moved away (see `lastMoveAt`).
+    let acceptsTap: () -> Bool
     let onFail: () -> Void
-    @State private var showingDetails = false
 
     private func scheduleText(_ frequency: ItemFrequency) -> String {
         guard let lastDone else { return "Not done on this truck yet" }
@@ -567,6 +667,11 @@ private struct ItemCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.red)
+            }
             HStack(alignment: .firstTextBaseline) {
                 Text(item.title).font(.headline)
                 Spacer()
@@ -611,28 +716,11 @@ private struct ItemCard: View {
                 .font(.caption)
             }
 
+            // Always in view, with no way to hide them: a hidden line gets forgotten.
             if !item.detailLines.isEmpty {
-                Button {
-                    withAnimation { showingDetails.toggle() }
-                } label: {
-                    Label(showingDetails ? "Hide What to Check" : "What to Check (\(item.detailLines.count))",
-                          systemImage: showingDetails ? "chevron.up" : "chevron.down")
-                        .font(.subheadline)
-                }
-                .buttonStyle(.borderless)
-                if showingDetails {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(item.detailLines.enumerated()), id: \.offset) { _, line in
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text("•")
-                                Text(line)
-                            }
-                        }
-                    }
+                ChecklistDetailLines(lines: item.detailLines)
                     .font(.subheadline)
                     .foregroundStyle(Color.secondary)
-                    .padding(.leading, 12)
-                }
             }
 
             if let existingDefect {
@@ -690,7 +778,8 @@ private struct ItemCard: View {
                         .foregroundStyle(.red)
                 }
             }
-            TextField("Describe the problem", text: $answer.details, axis: .vertical)
+            TextField(item.unsafeIfFailed || answer.priority == .unsafe ? "Describe the problem (required)" : "Describe the problem",
+                      text: $answer.details, axis: .vertical)
                 .lineLimit(2...5)
             if photosEnabled {
                 PhotoAttachmentControls(photoIds: $answer.photoIds, photos: $photos)
@@ -740,6 +829,7 @@ private struct ItemCard: View {
     private func verdictButton(_ title: String, symbol: String, verdict: ItemVerdict, color: Color) -> some View {
         let selected = answer.verdict == verdict
         return Button {
+            guard answer.verdict != nil || acceptsTap() else { return }
             answer.verdict = verdict
             if verdict == .fail, existingDefect == nil {
                 onFail()
@@ -754,5 +844,23 @@ private struct ItemCard: View {
         }
         .buttonStyle(.borderless)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The smaller lines under a checklist item, like "Not cracked" under Mirrors.
+struct ChecklistDetailLines: View {
+    let lines: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("•")
+                        .accessibilityHidden(true)
+                    Text(line)
+                }
+            }
+        }
+        .padding(.leading, 12)
     }
 }

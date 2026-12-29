@@ -1,6 +1,6 @@
 import { deleteObject, ref } from 'firebase/storage';
 import {
-  arrayRemove, arrayUnion, deleteDoc, deleteField, doc, FieldPath, getDocs, getDocsFromServer, increment, query, serverTimestamp, updateDoc,
+  arrayRemove, arrayUnion, deleteDoc, deleteField, doc, FieldPath, getDocs, getDocsFromServer, increment, query, runTransaction, serverTimestamp, updateDoc,
   where, writeBatch, type DocumentReference, type Query,
 } from 'firebase/firestore';
 import { docData, toFirestore } from './convert';
@@ -8,7 +8,7 @@ import { fb } from './firebase';
 import { hasOfflineCopy } from './offline';
 import type { FleetStore } from './fleet';
 import { P, newId } from './paths';
-import { inBackground } from './store';
+import { inBackground, notices } from './store';
 import { enqueuePhotos } from './photos';
 import { deleteEquipment, deleteVehicle, deleteAll } from './deleter';
 import {
@@ -92,8 +92,37 @@ export function updateVehicle(s: FleetStore, edited: Omit<Vehicle, 'id'>, origin
   inBackground(updateDoc(P.vehicle(s.fleetId, original.id), fields), 'Saving vehicle');
 }
 
-export async function removeVehicle(s: FleetStore, vehicle: Vehicle) {
-  await deleteVehicle(s.fleetId, vehicle.id);
+/** Moves a truck to Recently Deleted. Nothing is erased, so a manager can restore it for 30 days. */
+export function removeVehicle(s: FleetStore, vehicle: Vehicle) {
+  inBackground(updateDoc(P.vehicle(s.fleetId, vehicle.id), {
+    deletedBy: s.uid, deletedByName: s.myName, deletedAt: serverTimestamp(),
+  }), `Deleting ${vehicleName(vehicle)}`);
+}
+
+export function restoreVehicle(s: FleetStore, vehicle: Vehicle) {
+  inBackground(updateDoc(P.vehicle(s.fleetId, vehicle.id), {
+    deletedBy: deleteField(), deletedByName: deleteField(), deletedAt: deleteField(),
+  }), `Restoring ${vehicleName(vehicle)}`);
+}
+
+/**
+ * Erases trucks deleted more than 30 days ago, with their records and photos. The server
+ * decides whether the 30 days are up (the first write is refused otherwise), so a phone with
+ * the wrong date can't erase anything early. Quiet: whatever isn't finished is tried again next time.
+ */
+export async function eraseExpiredVehicles(s: FleetStore) {
+  if (!s.isManager || !navigator.onLine) return;
+  for (const vehicle of s.expiredVehicles) {
+    try {
+      // A transaction needs the server, so this can't wait on the phone and go through later.
+      await runTransaction(fb().db, async (t) => {
+        const current = await t.get(P.vehicle(s.fleetId, vehicle.id));
+        if (!current.get('deletedBy')) throw new Error('Restored meanwhile.');
+        t.update(current.ref, { eraseStartedAt: serverTimestamp() });
+      });
+      await deleteVehicle(s.fleetId, vehicle.id);
+    } catch { /* not due yet, restored, or no signal */ }
+  }
 }
 
 export function updateOdometer(s: FleetStore, vehicle: Vehicle, value: number) {
@@ -443,6 +472,7 @@ export function submitChecklist(s: FleetStore, plan: InspectionPlan, vehicle: Ve
     updateOdometer(s, vehicle, odometer);
   }
   bumpRecordCount(s, 1 + plan.newDefects.length);
+  s.rememberTruck(vehicle.id);
 
   const defectForPhoto: Record<string, string> = {};
   for (const d of plan.newDefects) for (const photoId of Object.keys(d.defect.photos)) defectForPhoto[photoId] = d.id;
@@ -482,11 +512,22 @@ export function closeDefect(s: FleetStore, owner: DefectOwner, defect: Defect, r
   const now = new Date();
   const event: DefectEvent = { type: resolution === 'repaired' ? 'repaired' : 'notDefect', by: s.uid, byName: s.myName, at: now };
   if (note.trim()) event.note = note.trim();
-  inBackground(updateDoc(doc(ownerDefects(s, owner), defect.id), {
+  const ref = doc(ownerDefects(s, owner), defect.id);
+  inBackground(updateDoc(ref, {
     status: 'closed', resolution, closedAt: now, closedBy: s.uid, closedByName: s.myName, expireAt: retentionExpiry(now),
     updatedAt: now, inProgress: deleteField(), history: arrayUnion(toFirestore(event)),
   }), 'Closing defect');
-  if (isOpen(defect)) adjustSummary(s, owner, { openDefects: -1, unsafeDefects: defect.unsafe ? -1 : 0, minorDefects: isMinorDefect(defect) ? -1 : 0 });
+  if (!isOpen(defect)) return;
+  adjustSummary(s, owner, { openDefects: -1, unsafeDefects: defect.unsafe ? -1 : 0, minorDefects: isMinorDefect(defect) ? -1 : 0 });
+  // Undo puts it back exactly as it was, as if it had never been closed.
+  notices.show(resolution === 'repaired' ? 'Marked repaired' : 'Marked not a defect', () => {
+    inBackground(updateDoc(ref, {
+      status: defect.status, resolution: deleteField(), closedAt: deleteField(), closedBy: deleteField(), closedByName: deleteField(),
+      expireAt: defect.expireAt ?? deleteField(), updatedAt: new Date(),
+      inProgress: defect.inProgress ? toFirestore(defect.inProgress) : deleteField(), history: arrayRemove(toFirestore(event)),
+    }), 'Undoing');
+    adjustSummary(s, owner, { openDefects: 1, unsafeDefects: defect.unsafe ? 1 : 0, minorDefects: isMinorDefect(defect) ? 1 : 0 });
+  });
 }
 
 export function reopenDefect(s: FleetStore, owner: DefectOwner, defect: Defect, note: string) {

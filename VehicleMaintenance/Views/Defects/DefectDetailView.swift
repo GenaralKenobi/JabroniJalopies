@@ -341,6 +341,8 @@ struct ReportDefectView: View {
         return ids.contains(pickedVehicleId) ? pickedVehicleId : ""
     }
 
+    private var hasChanges: Bool { !title.trimmed.isEmpty || !details.trimmed.isEmpty || !photoIds.isEmpty }
+
     private var reportOwner: DefectOwner? {
         owner ?? (quickVehicleId.isEmpty ? nil : .vehicle(quickVehicleId))
     }
@@ -418,9 +420,9 @@ struct ReportDefectView: View {
             .navigationTitle(owner == nil ? "Quick Defect" : "Report a Problem")
             .navigationBarTitleDisplayMode(.inline)
             // A swipe down mustn't throw away what's been typed.
-            .interactiveDismissDisabled(!title.trimmed.isEmpty || !details.trimmed.isEmpty || !photoIds.isEmpty)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CancelEditButton(hasChanges: hasChanges) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Report") {
                         guard let reportOwner else { return }
@@ -429,6 +431,10 @@ struct ReportDefectView: View {
                                                    priority: allowUnsafe || priority != .unsafe ? priority : .immediately,
                                                    photos: photos.filter { photoIds.contains($0.key) })
                             onReported(reportOwner, title.trimmed)
+                            // Quick Defect confirms on the home screen, with the truck's name.
+                            if owner != nil {
+                                NoticeCenter.shared.show("\(fleet.isManager ? "Reported" : "Reported to your manager"): \(title.trimmed)")
+                            }
                             dismiss()
                         } catch {
                             errorMessage = error.localizedDescription

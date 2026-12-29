@@ -345,6 +345,7 @@ struct EquipmentFormView: View {
     @Environment(FleetModel.self) private var fleet
     @Environment(\.dismiss) private var dismiss
     let original: Equipment?
+    @State private var snapshot = EditSnapshot()
     @State private var draft: Equipment
     @State private var barText: String
     @State private var lengthText: String
@@ -358,6 +359,8 @@ struct EquipmentFormView: View {
         _lengthText = State(initialValue: item.lengthFeet.map { $0.formatted() } ?? "")
         _minLengthText = State(initialValue: item.minLengthFeet.map { $0.formatted() } ?? "")
     }
+
+    private var values: [AnyHashable] { [draft, barText, lengthText, minLengthText] }
 
     var body: some View {
         NavigationStack {
@@ -399,8 +402,11 @@ struct EquipmentFormView: View {
             .dismissesKeyboardOnScroll()
             .navigationTitle(original == nil ? "Add \(draft.type.displayName)" : "Edit \(draft.type.displayName)")
             .navigationBarTitleDisplayMode(.inline)
+            .protectsEdits(values, since: $snapshot)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    CancelEditButton(hasChanges: snapshot.differs(from: values)) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save).disabled(draft.name.trimmed.isEmpty)
                 }

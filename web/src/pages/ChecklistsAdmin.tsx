@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { Empty, Field, Page, Row, Section, ToggleRow, confirmAction, fromDateInput, toDateInput, useFleet, useSafeNavigate } from '../ui/kit';
+import { Disclosure, Empty, Field, Page, Row, Section, ToggleRow, confirmAction, fromDateInput, toDateInput, useChanged, useFleet, useSafeNavigate, useUnsavedChanges } from '../ui/kit';
+import { Icon } from '../ui/icons';
 import { deleteChecklist, saveChecklist } from '../data/actions';
 import { PrintView } from './Print';
 import { commonItems, morningChecklist, newChecklistItem } from '../logic/defaults';
@@ -10,9 +11,9 @@ import { detailLines, vehicleName, type ChecklistItem, type ChecklistTemplate, t
 export function ChecklistsAdminPage() {
   const fleet = useFleet();
   return (
-    <Page back title="Checklists" inlineTitle actions={<Link className="btn plain" to="/settings/checklists/new">＋ New</Link>}>
+    <Page back title="Checklists" inlineTitle actions={<Link className="btn plain" to="/settings/checklists/new"><Icon name="add" /> New</Link>}>
       <h1 className="page-title" style={{ fontSize: 26 }}>Checklists</h1>
-      {fleet.checklists.length === 0 && <Empty icon="☑︎" title="No Checklists">Create one for drivers to complete.</Empty>}
+      {fleet.checklists.length === 0 && <Empty icon="checklist" title="No Checklists">Create one for drivers to complete.</Empty>}
       <Section>
         {fleet.checklists.map((c) => (
           <Row key={c.id} to={`/settings/checklists/${c.id}`}>
@@ -25,8 +26,8 @@ export function ChecklistsAdminPage() {
         ))}
       </Section>
       <Section footer="The template has the general daily checks (tires, brakes, lights, fluids…). Pick the vehicles it's for, then reorder or remove items to suit them.">
-        <Row to="/settings/checklists/new">＋ New Checklist</Row>
-        <Row to="/settings/checklists/new?template=morning">📋 New from Morning Template</Row>
+        <Row icon="add" to="/settings/checklists/new">New Checklist</Row>
+        <Row icon="checklist" to="/settings/checklists/new?template=morning">New from Morning Template</Row>
       </Section>
     </Page>
   );
@@ -48,6 +49,9 @@ export function ChecklistEditorPage() {
     : searchParams.get('template') === 'morning' ? morningChecklist()
     : { name: '', items: [newChecklistItem()], vehicleIds: [] });
   const [printing, setPrinting] = useState(false);
+  /** Items stay one line each until tapped, so a long checklist can be read and reordered. */
+  const [openItem, setOpenItem] = useState<string | undefined>(() => (draft.items.length === 1 && !draft.items[0].title ? draft.items[0].id : undefined));
+  const saving = useUnsavedChanges(useChanged(draft));
   if (checklistId !== 'new' && !original) return <Page back title="Checklist"><Empty title="Checklist not found" /></Page>;
   if (!fleet.isManager) return <Page back title="Checklist"><Empty title="Managers only" /></Page>;
 
@@ -81,6 +85,7 @@ export function ChecklistEditorPage() {
       items: draft.items.map((i) => ({ ...i, title: i.title.trim(), readingLabel: i.requiresReading ? i.readingLabel.trim() : '',
         frequency: scheduled ? undefined : i.frequency, details: detailLines(i).length ? detailLines(i) : undefined })),
     };
+    saving();
     saveChecklist(fleet, cleaned);
     navigate(-1);
   }
@@ -129,13 +134,26 @@ export function ChecklistEditorPage() {
         : `Every item is pass/fail. Turn on "Record a number" to also ask for a reading. Safety items mark the vehicle unsafe to drive when they fail. Weekly items appear once each week (Monday to Sunday) until they're done; drivers can skip one, and after ${SKIP_LIMIT} skips in a row it's marked Overdue and managers are alerted.`}>
         {draft.items.map((item, index) => {
           const repeat: RepeatChoice = !item.frequency ? 'every' : item.frequency.kind === 'monthly' ? 'monthly' : item.frequency.kind;
+          const isOpen = openItem === item.id;
+          const notes = [item.unsafeIfFailed && 'Safety item', item.requiresReading && (item.readingLabel ? `Records ${item.readingLabel}` : 'Records a number'),
+            !scheduled && repeat !== 'every' && (repeat === 'days' ? `Every ${item.frequency?.days ?? 14} days` : repeat === 'weekly' ? 'Weekly' : 'Monthly')].filter(Boolean).join(' · ');
           return (
-            <div key={item.id} style={{ borderTop: index ? '0.5px solid var(--separator)' : undefined, paddingBottom: 4 }}>
+            <div key={item.id} className={`edit-item ${isOpen ? 'open' : ''}`}>
+              <div className="row item-line">
+                <button type="button" className="grow item-title" aria-expanded={isOpen} aria-label={`Edit item ${index + 1}: ${item.title || 'no name yet'}`} onClick={() => setOpenItem(isOpen ? undefined : item.id)}>
+                  <Disclosure open={isOpen} />
+                  <span className="grow stack">
+                    <span className={item.title ? '' : 'muted'}>{item.title || 'New item'}</span>
+                    {notes && <span className={`caption ${item.unsafeIfFailed ? 'red' : ''}`}>{notes}</span>}
+                    {!isOpen && detailLines(item).map((line, d) => <span className="caption" key={d}>• {line}</span>)}
+                  </span>
+                </button>
+                <button className="btn plain icon-btn" aria-label={`Move ${item.title || `item ${index + 1}`} up`} disabled={index === 0} onClick={() => move(index, -1)}><Icon name="up" size={20} /></button>
+                <button className="btn plain icon-btn" aria-label={`Move ${item.title || `item ${index + 1}`} down`} disabled={index === draft.items.length - 1} onClick={() => move(index, 1)}><Icon name="down" size={20} /></button>
+              </div>
+              {isOpen && <div className="item-body">
               <Field>
-                <input placeholder={`Item ${index + 1}`} value={item.title} onChange={(e) => setItem(index, { title: e.target.value })} aria-label={`Item ${index + 1}`} />
-                <button className="btn plain" aria-label="Move up" disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
-                <button className="btn plain" aria-label="Move down" disabled={index === draft.items.length - 1} onClick={() => move(index, 1)}>↓</button>
-                <button className="btn plain" style={{ color: 'var(--red)' }} aria-label="Delete item" onClick={() => set({ items: draft.items.filter((_, i) => i !== index) })}>✕</button>
+                <input autoFocus={!item.title} placeholder={`Item ${index + 1}`} value={item.title} onChange={(e) => setItem(index, { title: e.target.value })} aria-label={`Item ${index + 1}`} />
               </Field>
               {(item.details ?? []).map((detail, d) => (
                 <Field key={d}>
@@ -143,11 +161,11 @@ export function ChecklistEditorPage() {
                   <input placeholder="What to check (e.g. Not cracked)" value={detail} aria-label={`Item ${index + 1} detail ${d + 1}`}
                     onChange={(e) => setItem(index, { details: (item.details ?? []).map((x, j) => (j === d ? e.target.value : x)) })} />
                   <button className="btn plain" style={{ color: 'var(--red)' }} aria-label="Remove detail"
-                    onClick={() => setItem(index, { details: (item.details ?? []).filter((_, j) => j !== d) })}>✕</button>
+                    onClick={() => setItem(index, { details: (item.details ?? []).filter((_, j) => j !== d) })}><Icon name="remove" /></button>
                 </Field>
               ))}
               <button className="row link accent" style={{ paddingLeft: 28 }} onClick={() => setItem(index, { details: [...(item.details ?? []), ''] })}
-                aria-label={`Add detail to item ${index + 1}`}>＋ Add Detail</button>
+                aria-label={`Add detail to item ${index + 1}`}><Icon name="add" /> Add Detail</button>
               <ToggleRow label="Safety item" checked={item.unsafeIfFailed} onChange={(v) => setItem(index, { unsafeIfFailed: v })} />
               <ToggleRow label="Record a number" checked={item.requiresReading} onChange={(v) => setItem(index, { requiresReading: v })} />
               {item.requiresReading && <Field label="Unit"><input className="right" placeholder="e.g. PSI" value={item.readingLabel} onChange={(e) => setItem(index, { readingLabel: e.target.value })} /></Field>}
@@ -165,20 +183,23 @@ export function ChecklistEditorPage() {
                 <Field label="Every (days)"><input type="number" min={1} max={365} className="right" value={item.frequency.days ?? 14}
                   onChange={(e) => setItem(index, { frequency: { kind: 'days', days: Math.max(1, parseIntLenient(e.target.value) ?? 1) } })} /></Field>
               )}
+              <button className="row link destructive" onClick={() => set({ items: draft.items.filter((_, i) => i !== index) })}><Icon name="trash" /> Remove Item</button>
+              </div>}
             </div>
           );
         })}
-        <button className="row link accent" onClick={() => set({ items: [...draft.items, newChecklistItem()] })}>＋ Add Item</button>
+        <button className="row link accent" onClick={() => { const item = newChecklistItem(); set({ items: [...draft.items, item] }); setOpenItem(item.id); }}><Icon name="add" /> Add Item</button>
         {commonItems(draft.items).length > 0 && (
-          <div className="row">
-            <select className="accent" aria-label="Add common item" value="" style={{ width: '100%' }} onChange={(e) => {
+          <label className="row accent">
+            <Icon name="add" />
+            <select className="menu" aria-label="Add common item" value="" onChange={(e) => {
               const item = commonItems(draft.items).find((i) => i.title === e.target.value);
               if (item) set({ items: [...draft.items, item] });
             }}>
-              <option value="">＋ Add Common Item…</option>
+              <option value="">Add Common Item…</option>
               {commonItems(draft.items).map((i) => <option key={i.title} value={i.title}>{i.title}</option>)}
             </select>
-          </div>
+          </label>
         )}
       </Section>
 
@@ -200,7 +221,7 @@ export function ChecklistEditorPage() {
       </Section>
 
       <Section footer="Each item prints in bold with its details as bullet points underneath. Items are never split across pages.">
-        <Row icon="🖨" chevron={false} disabled={!draft.items.some((i) => i.title.trim())}
+        <Row icon="print" chevron={false} disabled={!draft.items.some((i) => i.title.trim())}
           onClick={() => setPrinting(true)}>
           Print Checklist
         </Row>
@@ -208,7 +229,7 @@ export function ChecklistEditorPage() {
 
       {original && (
         <Section footer="Completed checklists stay in each truck's history.">
-          <Row className="destructive" chevron={false} onClick={() => { if (confirmAction(`Delete ${original.name}?`)) { deleteChecklist(fleet, original); navigate(-1); } }}>Delete Checklist</Row>
+          <Row className="destructive" chevron={false} onClick={() => { if (confirmAction(`Delete ${original.name}?`)) { saving(); deleteChecklist(fleet, original); navigate(-1); } }}>Delete Checklist</Row>
         </Section>
       )}
     </Page>

@@ -273,7 +273,29 @@ service cloud.firestore {
         // Anyone who can see the truck may record the odometer, update its summary
         // (badge counts and last checklist, kept so lists don't load every record) and
         // its checklist schedule state. Everything else is for managers.
-        allow update: if isManager(fleetId)
+        // A manager's delete only moves the truck to Recently Deleted (deletedBy is set).
+        // It must carry the manager's own name and the server's time, so nobody can blame
+        // someone else or backdate it, and erasing can't start for 30 days.
+        function deletionIsHonest() {
+          let before = resource.data;
+          let after = request.resource.data;
+          let marks = ['deletedBy', 'deletedByName', 'deletedAt'];
+          let changed = after.diff(before).affectedKeys();
+          return (
+            !changed.hasAny(marks)
+            || !after.keys().hasAny(marks)
+            || (after.deletedBy == request.auth.uid && after.deletedAt == request.time)
+          ) && (
+            !changed.hasAny(['eraseStartedAt'])
+            || !('eraseStartedAt' in after)
+            || (after.eraseStartedAt == request.time
+              && !changed.hasAny(marks)
+              && before.deletedAt is timestamp
+              && request.time > before.deletedAt + duration.value(30, 'd'))
+          );
+        }
+
+        allow update: if (isManager(fleetId) && deletionIsHonest())
           || (canSeeVehicle(fleetId, vehicleId)
             && onlyChanges(['odometer', 'odometerUpdatedAt', 'odometerUpdatedBy', 'summary', 'checklistState'])
             && request.resource.data.odometer is int);

@@ -51,10 +51,12 @@ struct ServiceRecordFormView: View {
     @Environment(\.dismiss) private var dismiss
     private var unit: DistanceUnit { vehicle.unit }
 
+    @State private var snapshot = EditSnapshot()
     @State private var draft: ServiceRecord
     @State private var odometerText: String
     @State private var costText: String
     @State private var confirmingDelete = false
+    @State private var readingQuestion: String?
     @State private var errorMessage: String?
 
     init(vehicle: Vehicle, record: ServiceRecord? = nil, cost: Double? = nil) {
@@ -73,6 +75,8 @@ struct ServiceRecordFormView: View {
         guard let original else { return false }
         return fleet.isManager || (original.createdBy == fleet.uid && original.status == .pending)
     }
+
+    private var values: [AnyHashable] { [draft, odometerText, costText] }
 
     var body: some View {
         NavigationStack {
@@ -129,12 +133,16 @@ struct ServiceRecordFormView: View {
             .dismissesKeyboardOnScroll()
             .navigationTitle(original == nil ? "Log Service" : "Edit Service")
             .navigationBarTitleDisplayMode(.inline)
+            .protectsEdits(values, since: $snapshot)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    CancelEditButton(hasChanges: snapshot.differs(from: values)) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(fleet.isManager || original != nil ? "Save" : "Submit", action: save).disabled(!isValid)
+                    Button(fleet.isManager || original != nil ? "Save" : "Submit") { save() }.disabled(!isValid)
                 }
             }
+            .checksReading($readingQuestion) { save(readingConfirmed: true) }
             .confirmationDialog("Delete this service record?", isPresented: $confirmingDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) {
                     if let original, let vehicleId = vehicle.id { fleet.delete(original, vehicleId: vehicleId) }
@@ -144,7 +152,18 @@ struct ServiceRecordFormView: View {
         }
     }
 
-    private func save() {
+    private func save(readingConfirmed: Bool = false) {
+        if !readingConfirmed, odometerText != String(original?.odometer ?? vehicle.odometer) {
+            let check = InspectionPlanner.checkReading(odometerText, current: vehicle.odometer, unit: unit,
+                                                       lastReadingAt: vehicle.odometerUpdatedAt)
+            // An older service has an older reading, so a lower one is only odd today.
+            var isOdd = check.isUnlikely
+            if case .lower = check, !Calendar.current.isDateInToday(draft.date) { isOdd = false }
+            if isOdd, let question = InspectionPlanner.readingQuestion(odometerText, check: check, unit: unit) {
+                readingQuestion = question
+                return
+            }
+        }
         var record = draft
         record.title = record.title.trimmed
         record.shop = record.shop.trimmed

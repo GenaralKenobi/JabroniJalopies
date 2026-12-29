@@ -232,6 +232,7 @@ struct TruckItemFormView: View {
 
     @Environment(FleetModel.self) private var fleet
     @Environment(\.dismiss) private var dismiss
+    @State private var snapshot = EditSnapshot()
     @State private var item: TruckItem
     @State private var quantityText: String
     @State private var addedCount = 0
@@ -253,6 +254,8 @@ struct TruckItemFormView: View {
     private var partsBinding: Binding<[KitPart]> {
         Binding(get: { item.parts ?? [] }, set: { item.parts = $0 })
     }
+
+    private var values: [AnyHashable] { [item, quantityText] }
 
     var body: some View {
         NavigationStack {
@@ -378,10 +381,12 @@ struct TruckItemFormView: View {
             }
             .navigationTitle(isNew ? "Add Item" : "Edit Item")
             .navigationBarTitleDisplayMode(.inline)
+            .protectsEdits(values, since: $snapshot)
             .dismissesKeyboardOnScroll()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isNew && addedCount > 0 ? "Done" : "Cancel") { dismiss() }
+                    CancelEditButton(hasChanges: snapshot.differs(from: values),
+                                     title: isNew && addedCount > 0 ? "Done" : "Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
@@ -421,6 +426,7 @@ struct TruckItemFormView: View {
         item = .new(location: item.location)
         quantityText = ""
         kitSaved = false
+        snapshot.reset(to: values)
         nameFocused = true
     }
 }

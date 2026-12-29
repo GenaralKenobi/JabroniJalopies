@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Empty, Field, OfflineBanner, Page, Row, Section, ToggleRow, fromDateInput, toDateInput, useFleet, useSafeNavigate } from '../ui/kit';
+import { Disclosure, Empty, Field, OfflineBanner, Page, Row, Section, ToggleRow, fromDateInput, toDateInput, useFleet, useSafeNavigate } from '../ui/kit';
+import { Icon } from '../ui/icons';
 import { DueBadge, ScheduledRowContent } from './common';
 import { planChecklist } from '../data/actions';
 import {
@@ -60,7 +61,7 @@ export function UpcomingPage() {
     <Page title="Upcoming" actions={groups.length ? <button className="btn plain" onClick={() => setOpen(allOpen ? new Set() : new Set(groups.map((g) => g.vehicle.id)))}>{allOpen ? 'Collapse All' : 'Expand All'}</button> : undefined}>
       <OfflineBanner />
       {groups.length === 0 && (
-        <Empty icon="📅" title="Nothing Scheduled">
+        <Empty icon="calendar" title="Nothing Scheduled">
           {fleet.isManager ? 'Add maintenance reminders from a vehicle\'s page, or give a checklist a schedule in Settings → Checklists.' : "Your manager hasn't scheduled any maintenance yet."}
         </Empty>
       )}
@@ -76,12 +77,12 @@ export function UpcomingPage() {
             ? (fleet.isManager ? `Tap a truck to see what's coming up. Scheduled checklists show when due within ${ALERT_LEAD_DAYS} days or overdue: plan a day for each.` : "Tap a truck to see what's coming up.")
             : undefined}>
             <button className="row link" onClick={() => { const next = new Set(open); if (isOpenGroup) next.delete(g.vehicle.id); else next.add(g.vehicle.id); setOpen(next); }}>
-              <span className="icon" aria-hidden>{g.worst === 2 ? '⚠️' : g.worst === 1 ? '⏱' : '✓'}</span>
+              <span className={`icon ${g.worst === 2 ? 'red' : g.worst === 1 ? 'orange' : 'green'}`}><Icon name={g.worst === 2 ? 'warning' : g.worst === 1 ? 'clock' : 'checked'} size={22} /></span>
               <span className="grow stack">
                 <span className="strong">{vehicleName(g.vehicle)}</span>
                 <span className={`caption ${g.worst === 2 ? 'red' : g.worst === 1 ? 'orange' : ''}`}>{summary}</span>
               </span>
-              <span className={`chev ${isOpenGroup ? 'open' : ''}`}>›</span>
+              <Disclosure open={isOpenGroup} />
             </button>
             {isOpenGroup && g.checklists.map((entry) => (
               <div className="row" key={entry.checklist.id}>
@@ -102,7 +103,7 @@ export function UpcomingPage() {
                   </Link>
                   {status > 0 && <DueBadge status={status} />}
                   <button className="btn small secondary" title="Add to calendar" aria-label="Add to calendar"
-                    onClick={() => reminderCalendar(r, g.vehicle, unit)}>📅</button>
+                    onClick={() => reminderCalendar(r, g.vehicle, unit)}><Icon name="calendarAdd" /></button>
                 </div>
               );
             })}

@@ -35,12 +35,15 @@ struct VehicleListView: View {
                         if searchText.trimmed.isEmpty {
                             quickDefectSection
                         }
+                        let yours = searchText.trimmed.isEmpty ? fleet.yourVehicles : []
+                        if !yours.isEmpty {
+                            Section(yours.count == 1 ? "Your Truck" : "Your Trucks") { rows(yours) }
+                        }
+                        let yourIds = Set(yours.compactMap(\.id))
                         Section {
-                            ForEach(filteredVehicles) { vehicle in
-                                NavigationLink(value: vehicle.id ?? "") {
-                                    VehicleRow(vehicle: vehicle)
-                                }
-                            }
+                            rows(filteredVehicles.filter { !yourIds.contains($0.id ?? "") })
+                        } header: {
+                            if !yours.isEmpty { Text("All Other Vehicles") }
                         }
                     }
                     .searchable(text: $searchText, prompt: "Search vehicles")
@@ -95,6 +98,14 @@ struct VehicleListView: View {
             }
             .onChange(of: fleet.openDefects.count) { _, _ in openDemoScreenIfNeeded() }
             .onAppear { openDemoScreenIfNeeded() }
+        }
+    }
+
+    private func rows(_ vehicles: [Vehicle]) -> some View {
+        ForEach(vehicles) { vehicle in
+            NavigationLink(value: vehicle.id ?? "") {
+                VehicleRow(vehicle: vehicle)
+            }
         }
     }
 

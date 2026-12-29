@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { Badge, Banner, Empty, Field, Page, Row, Section, ToggleRow, confirmAction, fromDateInput, toDateInput, useFleet, useSafeNavigate } from '../ui/kit';
-import { DefectRowContent } from './common';
+import { Badge, Banner, Empty, Field, Page, Row, Section, ToggleRow, confirmAction, fromDateInput, toDateInput, useChanged, useFleet, useSafeNavigate, useUnsavedChanges } from '../ui/kit';
+import { Icon } from '../ui/icons';
+import { DefectRowContent, ReadingQuestion } from './common';
 import { useInspection, useVehicleRecords } from '../data/records';
 import {
   approveService, deleteReminder, deleteService, logService, rejectService, saveReminder,
 } from '../data/actions';
 import { reminderCalendar } from './Upcoming';
-import { dayAndTime, formatCurrency, formatDistance, mediumDate, parseDecimal, parseIntLenient } from '../logic/logic';
+import { dayAndTime, formatCurrency, formatDistance, mediumDate, parseDecimal, parseIntLenient, checkReading, readingQuestion, sameDay } from '../logic/logic';
 import {
   SERVICE_TYPES, isOpen, readingName, serviceTitle, suggestedInterval, vehicleName, type Reminder, type ServiceType,
 } from '../logic/model';
@@ -36,6 +37,7 @@ function ReminderForm({ vehicleId, reminderId }: { vehicleId: string; reminderId
   const [lastDate, setLastDate] = useState<Date>(original?.lastServiceDate ?? new Date());
   const [lastOdometer, setLastOdometer] = useState(String(original?.lastServiceOdometer ?? vehicle?.odometer ?? 0));
   const [notify, setNotify] = useState(original?.notificationsEnabled ?? true);
+  const saving = useUnsavedChanges(useChanged([type, title, distance, months, lastDate, lastOdometer, notify]));
   if (!vehicle) return <Page back title="Reminder"><Empty title="Vehicle not found" /></Page>;
   if (reminderId !== 'new' && !original) return <Page back title="Reminder"><Empty title="Reminder not found" /></Page>;
   if (!fleet.isManager) return <Page back title="Reminder"><Empty title="Managers only" /></Page>;
@@ -48,7 +50,7 @@ function ReminderForm({ vehicleId, reminderId }: { vehicleId: string; reminderId
       id: original?.id, serviceType: type, title: title.trim(), intervalDistance, intervalMonths,
       lastServiceDate: lastDate, lastServiceOdometer: parseIntLenient(lastOdometer) ?? vehicle!.odometer, notificationsEnabled: notify,
     };
-    saveReminder(fleet, vehicleId, reminder);
+    saving(); saveReminder(fleet, vehicleId, reminder);
     navigate(-1);
   }
 
@@ -70,7 +72,7 @@ function ReminderForm({ vehicleId, reminderId }: { vehicleId: string; reminderId
             {SERVICE_TYPES.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </select>
         </Field>
-        <Field><input placeholder={type === 'other' ? 'Name' : 'Custom name (optional)'} value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+        <Field><input aria-label="Name" placeholder={type === 'other' ? 'Name' : 'Custom name (optional)'} value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
       </Section>
       <Section header="Interval" footer="Due at whichever comes first. Approved service records reset it automatically.">
         <Field label="Every"><input inputMode="numeric" className="right" placeholder="—" value={distance} onChange={(e) => setDistance(e.target.value)} /><span className="unit">{unit}</span></Field>
@@ -85,8 +87,8 @@ function ReminderForm({ vehicleId, reminderId }: { vehicleId: string; reminderId
       </Section>
       {original && (
         <Section>
-          <Row onClick={() => reminderCalendar(original, vehicle, unit)} icon="📅" chevron={false} className="accent">Add to My Calendar</Row>
-          <Row className="destructive" chevron={false} onClick={() => { if (confirmAction('Delete this reminder?')) { deleteReminder(fleet, vehicleId, original); navigate(-1); } }}>Delete Reminder</Row>
+          <Row onClick={() => reminderCalendar(original, vehicle, unit)} icon="calendarAdd" chevron={false} className="accent">Add to My Calendar</Row>
+          <Row className="destructive" chevron={false} onClick={() => { if (confirmAction('Delete this reminder?')) { saving(); deleteReminder(fleet, vehicleId, original); navigate(-1); } }}>Delete Reminder</Row>
         </Section>
       )}
     </Page>
@@ -121,11 +123,19 @@ function ServiceForm({ vehicleId, original, cost, onDone }: {
   const [shop, setShop] = useState(original?.shop ?? '');
   const [notes, setNotes] = useState(original?.notes ?? '');
   const [costText, setCostText] = useState(cost != null ? String(cost) : '');
+  const saving = useUnsavedChanges(useChanged([type, title, date, odometer, shop, notes, costText]));
+  const [askedReading, setAskedReading] = useState<string>();
   const valid = type !== 'other' || title.trim();
   const canDelete = original && (fleet.isManager || (original.createdBy === fleet.uid && original.status === 'pending'));
 
+  // An older service has an older reading, so a lower one is only odd today.
+  const check = checkReading(odometer, vehicle.odometer, unit, vehicle.odometerUpdatedAt);
+  const odd = odometer !== String(original?.odometer ?? vehicle.odometer) && (check.kind === 'high' || (check.kind === 'lower' && sameDay(date, new Date())));
+  const question = odd && askedReading === odometer ? readingQuestion(check, unit) : undefined;
+
   function save() {
-    logService(fleet, vehicle, {
+    if (odd && !question) { setAskedReading(odometer); return; }
+    saving(); logService(fleet, vehicle, {
       ...(original ?? {}), id: original?.id, serviceType: type, title: title.trim(), date, odometer: parseIntLenient(odometer) ?? vehicle.odometer,
       shop: shop.trim(), notes: notes.trim(),
     }, fleet.isManager ? parseDecimal(costText.replace(/[$\s]/g, '')) : undefined);
@@ -139,19 +149,20 @@ function ServiceForm({ vehicleId, original, cost, onDone }: {
       {!fleet.isManager && !original && <Banner color="blue">A manager will review this before it counts toward maintenance reminders.</Banner>}
       <Section>
         <Field label="Service"><select value={type} onChange={(e) => setType(e.target.value as ServiceType)}>{SERVICE_TYPES.map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></Field>
-        <Field><input placeholder={type === 'other' ? 'What was done' : 'Custom name (optional)'} value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+        <Field><input aria-label="What was done" placeholder={type === 'other' ? 'What was done' : 'Custom name (optional)'} value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <Field label="Date"><input type="date" className="right" value={toDateInput(date)} onChange={(e) => { const d = fromDateInput(e.target.value); if (d) setDate(d); }} /></Field>
         <Field label={readingName(unit)}><input inputMode="numeric" className="right" value={odometer} onChange={(e) => setOdometer(e.target.value)} /><span className="unit">{unit}</span></Field>
         <Field label="Shop"><input className="right" placeholder="Optional" value={shop} onChange={(e) => setShop(e.target.value)} /></Field>
-        <Field><textarea rows={3} placeholder="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        <Field><textarea rows={3} placeholder="Notes (optional)" aria-label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
       </Section>
+      {question && <ReadingQuestion question={question} onYes={save} />}
       {fleet.isManager && (
         <Section footer="Costs are in US dollars and visible to managers only.">
           <Field label="Cost"><input inputMode="decimal" className="right" placeholder="$0.00" value={costText} onChange={(e) => setCostText(e.target.value)} /></Field>
         </Section>
       )}
       {canDelete && (
-        <Section><Row className="destructive" chevron={false} onClick={() => { if (confirmAction('Delete this service record?')) { deleteService(fleet, vehicleId, original!); onDone(); } }}>Delete Service Record</Row></Section>
+        <Section><Row className="destructive" chevron={false} onClick={() => { if (confirmAction('Delete this service record?')) { saving(); deleteService(fleet, vehicleId, original!); onDone(); } }}>Delete Service Record</Row></Section>
       )}
     </Page>
   );
@@ -183,7 +194,7 @@ export function ServiceReviewPage() {
         <>
           <Section footer="Approving resets matching maintenance reminders and updates the reading if it's higher.">
             <Field label="Cost"><input inputMode="decimal" className="right" placeholder="$0.00 (optional)" value={costText} onChange={(e) => setCostText(e.target.value)} /></Field>
-            <Field><textarea rows={2} placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+            <Field><textarea rows={2} placeholder="Note (optional)" aria-label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
           </Section>
           <Section plain>
             <div className="btn-row">
@@ -248,7 +259,7 @@ export function InspectionPage() {
     <Page back title={inspection.checklistName} inlineTitle>
       <h1 className="page-title" style={{ fontSize: 26 }}>{inspection.checklistName}</h1>
       <div className="page-subtitle">{inspection.performedByName} · {dayAndTime(inspection.completedAt)}</div>
-      {inspection.unsafe && <Banner color="red">⛔ Safety items failed: the vehicle was marked unsafe to drive.</Banner>}
+      {inspection.unsafe && <Banner color="red" icon="unsafe">Safety items failed: the vehicle was marked unsafe to drive.</Banner>}
       <Section>
         {inspection.odometer != null && <Row value={formatDistance(inspection.odometer, unit)}>{readingName(unit)}</Row>}
         {inspection.receivedAt && Math.abs(inspection.receivedAt.getTime() - inspection.completedAt.getTime()) > 10 * 60_000 && (
@@ -258,13 +269,13 @@ export function InspectionPage() {
       <Section header="Results">
         {inspection.results.map((r) => (
           <div className="row" key={r.itemId}>
-            <span className="icon">{r.passed ? <span className="green">✓</span> : <span className="red">✕</span>}</span>
+            <span className={`icon ${r.passed ? 'green' : 'red'}`}><Icon name={r.passed ? 'checked' : 'failed'} size={22} /><span className="visually-hidden">{r.passed ? 'Passed' : 'Failed'}</span></span>
             <span className="grow stack">
               <span>{r.title}</span>
               {r.reading != null && <span className="caption">{r.reading} {r.readingLabel ?? ''}</span>}
               {r.note && <span className="subtitle wrap">{r.note}</span>}
             </span>
-            {r.defectId && <Link to={`/defect/vehicle/${vehicleId}/${r.defectId}`}><Badge color={r.passed ? 'blue' : 'orange'}>Defect ›</Badge></Link>}
+            {r.defectId && <Link to={`/defect/vehicle/${vehicleId}/${r.defectId}`}><Badge color={r.passed ? 'blue' : 'orange'}>Defect <Icon name="disclose" /></Badge></Link>}
           </div>
         ))}
       </Section>

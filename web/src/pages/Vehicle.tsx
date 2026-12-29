@@ -1,22 +1,24 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  Banner, Empty, OfflineBanner, Page, Row, Section, confirmAction, useFleet,
+  Banner, Chevron, Disclosure, Empty, Field, OfflineBanner, Page, Row, Section, Sheet, confirmAction, useFleet,
 } from '../ui/kit';
+import { Icon } from '../ui/icons';
 import {
-  ConditionBadge, DefectRowContent, DueBadge, EquipmentProblemBadge, ScheduledRowContent, VehicleThumb, vehicleCondition,
+  ConditionBadge, DefectRowContent, DueBadge, EquipmentAlertBanners, EquipmentProblemBadge, ScheduledRowContent, UnsafeBanner, VehicleThumb, vehicleCondition,
 } from './common';
 import { RECENT_INSPECTIONS, useChainInventory, useVehicleRecords } from '../data/records';
-import { removeVehicle, setTruckLead, updateOdometer } from '../data/actions';
+import { removeVehicle, restoreVehicle, setTruckLead, updateOdometer } from '../data/actions';
 import { loadDraftSummary } from './Checklist';
 import {
-  dayAndTime, formatCurrency, formatDistance, mediumDate, parseIntLenient, reminderNextDate, reminderNextOdometer,
+  dayAndTime, formatCurrency, formatDistance, mediumDate, reminderNextDate, reminderNextOdometer,
   reminderStatus, shortDate, chainCount, sortedChainSizes, chainLabel, mapsHref, phoneHref, websiteHref,
+  RESTORE_DAYS, SKIP_LIMIT, checkReading, dueDescription, everydayChecklist, readingQuestion, sameDay, scheduleStatusText,
 } from '../logic/logic';
 import {
-  equipmentName, isOpen, readingName, reminderTitle, serviceTitle, vehicleName, yearMakeModel, type ChecklistTemplate,
+  equipmentName, isOpen, readingName, reminderTitle, serviceTitle, vehicleName, yearMakeModel, type ChecklistTemplate, type Vehicle,
 } from '../logic/model';
-import { friendlyError } from '../data/store';
+import { notices } from '../data/store';
 
 export function VehiclePage() {
   const { vehicleId = '' } = useParams();
@@ -27,9 +29,11 @@ export function VehiclePage() {
   const chains = useChainInventory(fleet.fleetId, vehicleId);
   const [picking, setPicking] = useState(false);
   const [showAllServices, setShowAllServices] = useState(false);
+  const [odometerOpen, setOdometerOpen] = useState(false);
+  const [showHistory, setShowHistory] = useState(() => { try { return localStorage.getItem('showTruckHistory') === 'true'; } catch { return false; } });
 
   if (!vehicle) {
-    return <Page back="/" title="Vehicle">{fleet.vehiclesLoaded ? <Empty icon="🚚" title="Vehicle not found">It may have been deleted, or you no longer have access.</Empty> : null}</Page>;
+    return <Page back="/" title="Vehicle">{fleet.vehiclesLoaded ? <Empty icon="car" title="Vehicle not found">It may have been deleted, or you no longer have access.</Empty> : null}</Page>;
   }
   const unit = fleet.unitOf(vehicle);
   const openDefects = (fleet.openDefects[vehicleId] ?? records.defects.items.filter(isOpen));
@@ -40,8 +44,18 @@ export function VehiclePage() {
   const dueItems = fleet.dueRepeatingItems(vehicleId);
   const reminders = [...(fleet.reminders[vehicleId] ?? [])].sort((a, b) => reminderStatus(b, vehicle.odometer) - reminderStatus(a, vehicle.odometer));
   const equipment = fleet.equipmentOn(vehicleId);
-  const drafts = checklists.map((c) => ({ checklist: c, draft: loadDraftSummary(fleet.fleetId, vehicleId, c.id) })).filter((d) => d.draft);
+  // A checklist already under way comes first, then the truck's everyday one. Any others are a tap away.
+  const everyday = everydayChecklist(checklists);
+  const inProgress = [everyday, ...checklists].find((c) => c && loadDraftSummary(fleet.fleetId, vehicleId, c.id));
+  const primary = inProgress ?? everyday;
+  const primaryDraft = primary && loadDraftSummary(fleet.fleetId, vehicleId, primary.id);
+  const others = checklists.filter((c) => c !== primary);
+  const weeklyItems = dueItems.filter((i) => primary?.items.includes(i)).length;
+  const overdueScheduled = scheduled.filter((e) => e.status === 2);
+  const lastAt = vehicle.summary?.lastChecklistAt;
+  const checkedToday = !!lastAt && sameDay(lastAt, new Date());
   const services = records.services.items;
+  const pendingServices = services.filter((s) => s.status === 'pending').length;
   const leadName = fleet.truckLeadName(vehicle);
 
   function start(checklist: ChecklistTemplate) {
@@ -49,21 +63,17 @@ export function VehiclePage() {
     navigate(`/v/${vehicleId}/checklist/${checklist.id}`);
   }
 
-  function promptOdometer() {
-    const text = window.prompt(`New ${readingName(unit).toLowerCase()} reading (${unit})`, String(vehicle!.odometer));
-    if (text == null) return;
-    const value = parseIntLenient(text);
-    if (value == null) return;
-    if (value < vehicle!.odometer && !confirmAction(`That's lower than the current reading (${formatDistance(vehicle!.odometer, unit)}). Save it anyway?`)) return;
-    updateOdometer(fleet, vehicle!, value);
+  function toggleHistory() {
+    try { localStorage.setItem('showTruckHistory', String(!showHistory)); } catch { /* storage unavailable */ }
+    setShowHistory(!showHistory);
   }
 
-  async function deleteIt() {
-    if (!confirmAction(`Delete ${vehicleName(vehicle!)}? This permanently deletes its checklists, defects, photos and service history. It needs a connection.`)) return;
-    try {
-      await removeVehicle(fleet, vehicle!);
-      navigate('/');
-    } catch (e) { window.alert(`Couldn't delete the vehicle. ${friendlyError(e)}`); }
+  function deleteIt() {
+    const deleted = vehicle!;
+    if (!confirmAction(`Delete ${vehicleName(deleted)}? It moves to Recently Deleted with all its records. A manager can restore it for ${RESTORE_DAYS} days from Settings → Recently Deleted; after that it's erased for good.`)) return;
+    removeVehicle(fleet, deleted);
+    navigate('/');
+    notices.show(`${vehicleName(deleted)} moved to Recently Deleted`, () => restoreVehicle(fleet, deleted));
   }
 
   const totalSpent = services.filter((s) => s.status === 'approved').reduce((sum, s) => sum + (records.costs[s.id] ?? 0), 0);
@@ -79,67 +89,77 @@ export function VehiclePage() {
         <div className="row">
           <VehicleThumb vehicle={vehicle} />
           <span className="grow stack">
-            <span className="strong" style={{ fontSize: 22 }}>{vehicleName(vehicle)}</span>
+            <h1 className="strong" style={{ fontSize: 22, margin: 0 }}>{vehicleName(vehicle)}</h1>
             {vehicle.name && <span className="subtitle">{yearMakeModel(vehicle)}</span>}
-            <span className="badges"><ConditionBadge condition={condition} /></span>
+            {condition !== 'unsafe' && <span className="badges"><ConditionBadge condition={condition} /></span>}
           </span>
         </div>
-        <Row onClick={promptOdometer} value={formatDistance(vehicle.odometer, unit)} chevron={false}>
-          {readingName(unit)}
-          {vehicle.odometerUpdatedAt && <div className="caption">Updated {dayAndTime(vehicle.odometerUpdatedAt)} · tap to update</div>}
-        </Row>
       </Section>
 
-      {(scheduled.some((e) => e.status === 2) || skippedTooOften.length > 0) && (
-        <Banner color="orange">
-          <b>Overdue on this truck:</b> {[...scheduled.filter((e) => e.status === 2).map((e) => e.checklist.name),
-            ...skippedTooOften.map((i) => `${i.title} (skipped ${3}+ times)`)].join(', ')}
-        </Banner>
+      {condition === 'unsafe' && <UnsafeBanner defects={openDefects} />}
+      <EquipmentAlertBanners alerts={fleet.equipmentAlerts(vehicleId)} />
+      {(overdueScheduled.length > 0 || skippedTooOften.length > 0) && (
+        <div className="warning-banner overdue">
+          <span className="head"><Icon name="calendarOverdue" size={22} /> Overdue on This Truck</span>
+          {overdueScheduled.map((e) => <span key={e.checklist.id}>• {e.checklist.name}, due {e.dueReading == null ? '' : 'at '}{dueDescription(e)}</span>)}
+          {skippedTooOften.map((i) => <span key={i.id}>• {i.title}, skipped on {SKIP_LIMIT}+ checklists in a row</span>)}
+          <span style={{ fontSize: 13 }}>Please get these done. Start the checklist below.</span>
+        </div>
       )}
 
       <Section footer={leadName ? `Truck lead: ${leadName}` : undefined}>
-        {checklists.length === 0 ? (
-          <Row icon="☑︎">{fleet.isManager ? 'Create a checklist in Settings → Checklists' : 'No checklist assigned to this vehicle'}</Row>
+        {!primary ? (
+          <Row className="muted" icon="checklist">{fleet.isManager ? 'Create a checklist in Settings → Checklists' : 'No checklist assigned to this vehicle'}</Row>
         ) : (
           <div className="pad">
-            <button className="btn" onClick={() => (checklists.length === 1 ? start(checklists[0]) : setPicking(!picking))}>
-              ☑︎ {drafts.length ? 'Continue Checklist' : 'Start Checklist'}
+            <button className="btn" onClick={() => start(primary)}>
+              <Icon name="checklist" /> {primaryDraft ? 'Continue Checklist' : 'Start Checklist'}
             </button>
-            {drafts[0] ? (
-              <div className="caption" style={{ textAlign: 'center', marginTop: 6 }}>
-                {drafts[0].checklist.name}: {drafts[0].draft!.checkedIds.length} checked, saved {dayAndTime(new Date(drafts[0].draft!.savedAt))}
-              </div>
-            ) : dueItems.length > 0 && (
-              <div className="caption" style={{ textAlign: 'center', marginTop: 6 }}>Includes {dueItems.length} weekly item{dueItems.length === 1 ? '' : 's'}</div>
-            )}
+            <div className="caption" style={{ textAlign: 'center', marginTop: 6 }}>
+              {primary.name}{primaryDraft
+                ? `: ${primaryDraft.checkedIds.length} checked, saved ${dayAndTime(new Date(primaryDraft.savedAt))}`
+                : weeklyItems > 0 && ` · includes ${weeklyItems} weekly item${weeklyItems === 1 ? '' : 's'}`}
+            </div>
           </div>
         )}
-        {picking && checklists.map((c) => {
+        {others.length > 0 && (
+          <button type="button" className="row link" aria-expanded={picking} onClick={() => setPicking(!picking)}>
+            <span className="icon"><Icon name="list" size={22} /></span><span className="grow">Other Checklists</span>
+            <span className="value">{others.length}</span><Disclosure open={picking} />
+          </button>
+        )}
+        {picking && others.map((c) => {
           const entry = fleet.scheduledChecklists(vehicleId).find((e) => e.checklist.id === c.id);
           const draft = loadDraftSummary(fleet.fleetId, vehicleId, c.id);
           return (
-            <Row key={c.id} onClick={() => start(c)} icon="›">
-              {c.name}
-              {draft ? <div className="caption">In progress, {draft.checkedIds.length} checked</div>
-                : entry && <div className={`caption ${entry.status === 2 ? 'orange' : ''}`}>{entry.status === 2 ? 'Overdue' : 'Scheduled'}</div>}
-            </Row>
+            <button type="button" key={c.id} className="row link" style={{ paddingLeft: 56 }} onClick={() => start(c)}>
+              <span className="grow">
+                {c.name}
+                {draft ? <div className="caption">In progress, {draft.checkedIds.length} checked</div>
+                  : entry && <div className={`caption ${entry.status === 2 ? 'orange' : ''}`}>{scheduleStatusText(entry)}</div>}
+              </span>
+              <Chevron />
+            </button>
           );
         })}
-        <Row icon="🕘" chevron={false}>
-          <span className="subtitle">{vehicle.summary?.lastChecklistAt
-            ? `Last checklist ${dayAndTime(vehicle.summary.lastChecklistAt)}${vehicle.summary.lastChecklistBy ? ` by ${vehicle.summary.lastChecklistBy}` : ''}`
+        <Row className={checkedToday ? 'done' : 'muted'} icon={checkedToday ? 'checked' : 'clock'} chevron={false}>
+          <span style={{ fontSize: 14 }}>{lastAt
+            ? `Last checklist ${dayAndTime(lastAt)}${vehicle.summary?.lastChecklistBy ? ` by ${vehicle.summary.lastChecklistBy}` : ''}`
             : 'No checklist completed yet'}</span>
         </Row>
-        <Row to={`/v/${vehicleId}/report`} icon="💬">Report a Problem</Row>
-        <Row to={`/v/${vehicleId}/services/new`} icon="🔧">Log a Service</Row>
+        <Row to={`/v/${vehicleId}/report`} icon="problem">Report a Problem</Row>
+        <Row to={`/v/${vehicleId}/services/new`} icon="wrench">Log a Service</Row>
+        <Row onClick={() => setOdometerOpen(true)} icon={unit === 'hr' ? 'clock' : 'gauge'} value={formatDistance(vehicle.odometer, unit)} chevron={false}>
+          Update {readingName(unit)}
+        </Row>
       </Section>
 
       <Section>
-        <Row to={`/v/${vehicleId}/specs`} icon="📋">Fluids, Tires &amp; Pressures</Row>
-        <Row to={`/v/${vehicleId}/contents`} icon="📦">What's on the Truck</Row>
+        <Row to={`/v/${vehicleId}/specs`} icon="clipboard">Fluids, Tires &amp; Pressures</Row>
+        <Row to={`/v/${vehicleId}/contents`} icon="package">What's on the Truck</Row>
         {fleet.isManager && (
           <div className="row">
-            <span>🔑 Truck Lead</span>
+            <span className="icon"><Icon name="key" size={22} /></span><span>Truck Lead</span>
             <select style={{ marginLeft: 'auto' }} aria-label="Truck lead" value={vehicle.contentsEditorUid ?? ''}
               onChange={(e) => setTruckLead(fleet, vehicleId, e.target.value || undefined)}>
               <option value="">None</option>
@@ -161,13 +181,13 @@ export function VehiclePage() {
       )}
 
       <Section header="Open Defects">
-        {openDefects.length === 0 ? <Row icon="✓"><span className="muted">No open defects</span></Row>
+        {openDefects.length === 0 && !fleet.openDefects[vehicleId] && !records.defects.loaded ? <Loading /> : openDefects.length === 0 ? <Row className="muted" icon="ok">No open defects</Row>
           : openDefects.map((d) => (
             <Link key={d.id} className="row link" to={`/defect/vehicle/${vehicleId}/${d.id}`}>
               <span className="grow"><DefectRowContent defect={d} /></span>
             </Link>
           ))}
-        {records.defects.items.some((d) => !isOpen(d)) && <Row to={`/v/${vehicleId}/history?tab=defects`} icon="🗂">Closed Defects</Row>}
+        {records.defects.items.some((d) => !isOpen(d)) && <Row to={`/v/${vehicleId}/history?tab=defects`} icon="archive">Closed Defects</Row>}
       </Section>
 
       <Section header="Chains">
@@ -177,9 +197,9 @@ export function VehiclePage() {
               const count = chainCount(chains.inventory!, size);
               return <Row key={size.key} value={<span className={count < 0 ? 'red strong' : 'strong'}>{count}</span>}>{chainLabel(size.inches)} chains</Row>;
             })}
-            <Row to={`/v/${vehicleId}/chains`} icon="🔗">Log Chains</Row>
+            <Row to={`/v/${vehicleId}/chains`} icon="link">Log Chains</Row>
           </>
-        ) : fleet.isManager ? <Row to={`/v/${vehicleId}/chains`} icon="🔗">Set Up Chain Tracking</Row>
+        ) : !chains.loaded ? <Loading /> : fleet.isManager ? <Row to={`/v/${vehicleId}/chains`} icon="link">Set Up Chain Tracking</Row>
           : <Row><span className="muted">No chain tracking on this truck</span></Row>}
       </Section>
 
@@ -187,18 +207,18 @@ export function VehiclePage() {
         {equipment.length === 0 && <Row><span className="muted">None on this truck</span></Row>}
         {equipment.map((item) => {
           return (
-            <Row key={item.id} to={`/equipment/${item.id}`} icon={item.type === 'chainsaw' ? '🪚' : '🪢'}>
+            <Row key={item.id} to={`/equipment/${item.id}`} icon={item.type === 'chainsaw' ? 'chainsaw' : 'rope'}>
               {equipmentName(item)}
               <div className="badges"><EquipmentProblemBadge item={item} /></div>
             </Row>
           );
         })}
-        {fleet.isManager && <Row to={`/equipment/new?vehicle=${vehicleId}`} icon="＋">Add Chainsaw or Rope</Row>}
+        {fleet.isManager && <Row to={`/equipment/new?vehicle=${vehicleId}`} icon="add">Add Chainsaw or Rope</Row>}
       </Section>
 
       <Section header="Maintenance">
-        {reminders.length === 0 && (fleet.isManager
-          ? <Row to={`/v/${vehicleId}/reminders/new`} icon="🔔">Add a maintenance reminder</Row>
+        {reminders.length === 0 && (!fleet.reminders[vehicleId] ? <Loading /> : fleet.isManager
+          ? <Row to={`/v/${vehicleId}/reminders/new`} icon="bell">Add a maintenance reminder</Row>
           : <Row><span className="muted">No maintenance reminders</span></Row>)}
         {reminders.map((r) => {
           const status = reminderStatus(r, vehicle.odometer);
@@ -220,11 +240,37 @@ export function VehiclePage() {
             ? <Link key={r.id} className="row link" to={`/v/${vehicleId}/reminders/${r.id}`}>{content}</Link>
             : <div key={r.id} className="row">{content}</div>;
         })}
-        {fleet.isManager && reminders.length > 0 && <Row to={`/v/${vehicleId}/reminders/new`} icon="＋">Add Reminder</Row>}
+        {fleet.isManager && reminders.length > 0 && <Row to={`/v/${vehicleId}/reminders/new`} icon="add">Add Reminder</Row>}
       </Section>
 
+      {vehicle.serviceContact && Object.values(vehicle.serviceContact).some(Boolean) && (
+        <Section header="Service Shop or Dealer">
+          {vehicle.serviceContact.name && <Row icon="wrench" chevron={false}>{vehicle.serviceContact.name}</Row>}
+          {vehicle.serviceContact.phone && (phoneHref(vehicle.serviceContact.phone)
+            ? <a className="row link accent" href={phoneHref(vehicle.serviceContact.phone)}><span className="icon"><Icon name="phone" size={22} /></span><span className="grow">{vehicle.serviceContact.phone}</span></a>
+            : <Row icon="phone" chevron={false}>{vehicle.serviceContact.phone}</Row>)}
+          {vehicle.serviceContact.website && (websiteHref(vehicle.serviceContact.website)
+            ? <a className="row link accent" href={websiteHref(vehicle.serviceContact.website)} target="_blank" rel="noopener noreferrer"><span className="icon"><Icon name="website" size={22} /></span><span className="grow">{vehicle.serviceContact.website}</span></a>
+            : <Row icon="website" chevron={false}>{vehicle.serviceContact.website}</Row>)}
+          {vehicle.serviceContact.address && (
+            <a className="row link accent" href={mapsHref(vehicle.serviceContact.address)} target="_blank" rel="noopener noreferrer"><span className="icon"><Icon name="map" size={22} /></span><span className="grow wrap">{vehicle.serviceContact.address}</span></a>
+          )}
+        </Section>
+      )}
+
+      <Section footer={showHistory ? undefined : 'Past checklists, service records, plate and VIN.'}>
+        <button type="button" className="row link" aria-expanded={showHistory} onClick={toggleHistory}>
+          <span className="icon"><Icon name="history" size={22} /></span>
+          <span className="grow stack">
+            <span className="strong">{fleet.isManager ? 'History, Costs & Details' : 'History & Details'}</span>
+            {pendingServices > 0 && <span className="caption orange">{pendingServices} service{pendingServices === 1 ? '' : 's'} waiting for sign-off</span>}
+          </span>
+          <Disclosure open={showHistory} />
+        </button>
+      </Section>
+      {showHistory && <>
       <Section header="Recent Checklists">
-        {records.inspections.items.length === 0 && <Row><span className="muted">No checklists yet</span></Row>}
+        {records.inspections.items.length === 0 && (!records.inspections.loaded ? <Loading /> : <Row><span className="muted">No checklists yet</span></Row>)}
         {records.inspections.items.slice(0, 5).map((i) => (
           <Row key={i.id} to={`/v/${vehicleId}/inspections/${i.id}`}>
             {i.checklistName}
@@ -238,7 +284,7 @@ export function VehiclePage() {
       </Section>
 
       <Section header="Service History">
-        {services.length === 0 && <Row><span className="muted">No services logged</span></Row>}
+        {services.length === 0 && (!records.services.loaded ? <Loading /> : <Row><span className="muted">No services logged</span></Row>)}
         {(showAllServices ? services : services.slice(0, 5)).map((s) => {
           const canEdit = fleet.isManager || (s.createdBy === fleet.uid && s.status === 'pending');
           const reviewable = fleet.isManager && s.status === 'pending';
@@ -248,7 +294,7 @@ export function VehiclePage() {
               value={cost != null ? formatCurrency(cost) : undefined}>
               {serviceTitle(s)}
               <div className="caption">{shortDate(s.date)} · {formatDistance(s.odometer, unit)}{s.shop ? ` · ${s.shop}` : ''}</div>
-              {s.status === 'pending' && <div className="caption orange">⏳ Logged by {s.createdByName}{fleet.isManager ? ' — tap to review' : ' — waiting for sign-off'}</div>}
+              {s.status === 'pending' && <div className="caption orange"><Icon name="hourglass" /> Logged by {s.createdByName}{fleet.isManager ? ' — tap to review' : ' — waiting for sign-off'}</div>}
               {s.status === 'rejected' && <div className="caption red">Not approved{s.reviewNote ? `: ${s.reviewNote}` : ''}</div>}
             </Row>
           );
@@ -258,23 +304,8 @@ export function VehiclePage() {
 
       {fleet.isManager && services.length > 0 && (
         <Section header="Costs (Managers Only)">
-          <Row value={formatCurrency(spentThisYear)}>This year</Row>
-          <Row value={formatCurrency(totalSpent)}>All time</Row>
-        </Section>
-      )}
-
-      {vehicle.serviceContact && Object.values(vehicle.serviceContact).some(Boolean) && (
-        <Section header="Service Shop or Dealer">
-          {vehicle.serviceContact.name && <Row icon="🔧" chevron={false}>{vehicle.serviceContact.name}</Row>}
-          {vehicle.serviceContact.phone && (phoneHref(vehicle.serviceContact.phone)
-            ? <a className="row link accent" href={phoneHref(vehicle.serviceContact.phone)}><span className="icon">📞</span><span className="grow">{vehicle.serviceContact.phone}</span></a>
-            : <Row icon="📞" chevron={false}>{vehicle.serviceContact.phone}</Row>)}
-          {vehicle.serviceContact.website && (websiteHref(vehicle.serviceContact.website)
-            ? <a className="row link accent" href={websiteHref(vehicle.serviceContact.website)} target="_blank" rel="noopener noreferrer"><span className="icon">🌐</span><span className="grow">{vehicle.serviceContact.website}</span></a>
-            : <Row icon="🌐" chevron={false}>{vehicle.serviceContact.website}</Row>)}
-          {vehicle.serviceContact.address && (
-            <a className="row link accent" href={mapsHref(vehicle.serviceContact.address)} target="_blank" rel="noopener noreferrer"><span className="icon">📍</span><span className="grow wrap">{vehicle.serviceContact.address}</span></a>
-          )}
+          <Row value={records.costsLoaded ? formatCurrency(spentThisYear) : '…'}>This year</Row>
+          <Row value={records.costsLoaded ? formatCurrency(totalSpent) : '…'}>All time</Row>
         </Section>
       )}
 
@@ -284,12 +315,45 @@ export function VehiclePage() {
         <Row value={readingName(unit) === 'Hour meter' ? 'Hours' : unit === 'km' ? 'Kilometers' : 'Miles'}>Reading</Row>
       </Section>
 
+      </>}
+
       {fleet.isManager && (
         <Section>
-          <Row to={`/v/${vehicleId}/edit`} icon="✏️">Edit Vehicle</Row>
-          <Row className="destructive" onClick={deleteIt} chevron={false} icon="🗑">Delete Vehicle</Row>
+          <Row to={`/v/${vehicleId}/edit`} icon="edit">Edit Vehicle</Row>
+          <Row className="destructive" onClick={deleteIt} chevron={false} icon="trash">Delete Vehicle</Row>
         </Section>
       )}
+      {odometerOpen && <OdometerSheet vehicle={vehicle} onClose={() => setOdometerOpen(false)} />}
     </Page>
+  );
+}
+
+const Loading = () => <Row className="muted">Loading…</Row>;
+
+/** Asks for the current reading, and checks one that dropped or jumped too far before saving it. */
+function OdometerSheet({ vehicle, onClose }: { vehicle: Vehicle; onClose: () => void }) {
+  const fleet = useFleet();
+  const unit = fleet.unitOf(vehicle);
+  const [text, setText] = useState('');
+  const [asked, setAsked] = useState<string>();
+  const check = checkReading(text, vehicle.odometer, unit, vehicle.odometerUpdatedAt);
+  const question = asked === text ? readingQuestion(check, unit) : undefined;
+  function save() {
+    if (check.kind === 'missing') return;
+    if (check.kind !== 'ok' && asked !== text) { setAsked(text); return; }
+    updateOdometer(fleet, vehicle, check.value);
+    onClose();
+  }
+  return (
+    <Sheet title={`Update ${readingName(unit)}`} action={question ? 'Yes, Save' : 'Save'} disabled={check.kind === 'missing'} onAction={save} onClose={onClose}>
+      <Section footer={question ? undefined : `Last: ${formatDistance(vehicle.odometer, unit)}${vehicle.odometerUpdatedAt ? `, ${dayAndTime(vehicle.odometerUpdatedAt)}` : ''}.`}>
+        <Field label="Reading now">
+          <input inputMode="numeric" className="right" autoFocus value={text} placeholder={vehicle.odometer.toLocaleString()} onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }} />
+          <span className="unit">{unit}</span>
+        </Field>
+      </Section>
+      {question && <div role="alert"><Banner color="red" icon="alert">{question}</Banner></div>}
+    </Sheet>
   );
 }

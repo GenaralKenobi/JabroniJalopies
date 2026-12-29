@@ -49,6 +49,7 @@ struct ReminderFormView: View {
     @Environment(\.dismiss) private var dismiss
     private var unit: DistanceUnit { vehicle.unit }
 
+    @State private var snapshot = EditSnapshot()
     @State private var serviceType: ServiceType
     @State private var title: String
     @State private var distanceText: String
@@ -80,6 +81,8 @@ struct ReminderFormView: View {
     private var isValid: Bool {
         (serviceType != .other || !title.trimmed.isEmpty) && (intervalDistance != nil || intervalMonths != nil)
     }
+
+    private var values: [AnyHashable] { [serviceType, title, distanceText, monthsText, lastServiceDate, lastOdometerText, notificationsEnabled] }
 
     var body: some View {
         NavigationStack {
@@ -133,8 +136,11 @@ struct ReminderFormView: View {
             .dismissesKeyboardOnScroll()
             .navigationTitle(original == nil ? "New Reminder" : "Edit Reminder")
             .navigationBarTitleDisplayMode(.inline)
+            .protectsEdits(values, since: $snapshot)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    CancelEditButton(hasChanges: snapshot.differs(from: values)) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(!isValid) }
             }
             .onChange(of: serviceType) { _, newType in

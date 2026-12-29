@@ -101,10 +101,44 @@ extension FleetModel {
         commitInBackground(batch, "Saving vehicle")
     }
 
-    /// Deletes a vehicle and all of its records. Needs a connection.
-    func delete(_ vehicle: Vehicle) async throws {
+    /// Moves a vehicle to Recently Deleted, with all of its records. Works offline.
+    func delete(_ vehicle: Vehicle) {
         guard let id = vehicle.id else { return }
-        try await FleetDeleter.deleteVehicle(fleetId: fleetId, vehicleId: id)
+        let batch = FS.db.batch()
+        batch.updateData([
+            "deletedBy": uid,
+            "deletedByName": myName,
+            "deletedAt": FieldValue.serverTimestamp(),
+        ], forDocument: FS.vehicle(fleetId, id))
+        commitInBackground(batch, "Deleting \(vehicle.displayName)")
+        NoticeCenter.shared.show("\(vehicle.displayName) moved to Recently Deleted") { [weak self] in
+            self?.restore(vehicle)
+        }
+    }
+
+    func restore(_ vehicle: Vehicle) {
+        guard let id = vehicle.id else { return }
+        let batch = FS.db.batch()
+        batch.updateData([
+            "deletedBy": FieldValue.delete(),
+            "deletedByName": FieldValue.delete(),
+            "deletedAt": FieldValue.delete(),
+        ], forDocument: FS.vehicle(fleetId, id))
+        commitInBackground(batch, "Restoring \(vehicle.displayName)")
+    }
+
+    /// Erases vehicles deleted over 30 days ago, on whichever manager's phone opens the app
+    /// next with signal. Quiet: whatever isn't finished is tried again next time.
+    func eraseExpiredVehicles() {
+        guard isManager, !isErasing, ConnectivityMonitor.shared.isOnline, !expiredVehicles.isEmpty else { return }
+        isErasing = true
+        let ids = expiredVehicles.compactMap(\.id)
+        Task {
+            for id in ids {
+                try? await FleetDeleter.eraseDeletedVehicle(fleetId: fleetId, vehicleId: id)
+            }
+            isErasing = false
+        }
     }
 
     /// Drivers and managers can record the odometer.
@@ -437,6 +471,7 @@ extension FleetModel {
             updateOdometer(of: vehicle, to: odometer)
         }
 
+        rememberTruck(vehicleId)
         bumpRecordCount(plan.recordCount)
         enqueuePhotos(photos, plan: plan, vehicleId: vehicleId)
     }
@@ -527,7 +562,31 @@ extension FleetModel {
         commitInBackground(batch, "Closing defect")
         if defect.isOpen {
             adjustSummary(of: owner, ["openDefects": -1, "unsafeDefects": defect.unsafe ? -1 : 0, "minorDefects": defect.isMinor ? -1 : 0])
+            let encodedEvent = try FS.encode(event)
+            NoticeCenter.shared.show(resolution == .repaired ? "Marked repaired" : "Marked not a defect") { [weak self] in
+                self?.undoClose(defect, owner: owner, event: encodedEvent)
+            }
         }
+    }
+
+    /// Puts a defect back exactly as it was, as if it had never been closed.
+    private func undoClose(_ defect: Defect, owner: DefectOwner, event: Any) {
+        guard let defectId = defect.id else { return }
+        var fields: [AnyHashable: Any] = [
+            "status": defect.status.rawValue,
+            "resolution": FieldValue.delete(),
+            "closedAt": FieldValue.delete(),
+            "closedBy": FieldValue.delete(),
+            "closedByName": FieldValue.delete(),
+            "updatedAt": Date.now,
+            "history": FieldValue.arrayRemove([event]),
+        ]
+        if let expireAt = defect.expireAt { fields["expireAt"] = expireAt } else { fields["expireAt"] = FieldValue.delete() }
+        if let progress = defect.inProgress, let encoded = try? FS.encode(progress) { fields["inProgress"] = encoded }
+        let batch = FS.db.batch()
+        batch.updateData(fields, forDocument: owner.defects(fleetId: fleetId).document(defectId))
+        commitInBackground(batch, "Undoing")
+        adjustSummary(of: owner, ["openDefects": 1, "unsafeDefects": defect.unsafe ? 1 : 0, "minorDefects": defect.isMinor ? 1 : 0])
     }
 
     func reopen(_ defect: Defect, owner: DefectOwner, note: String) throws {

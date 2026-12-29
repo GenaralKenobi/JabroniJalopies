@@ -44,6 +44,25 @@ class ErrorCenter extends Observable {
 
 export const errors = new ErrorCenter();
 
+export interface Notice { message: string; undo?: () => void }
+
+/** A short confirmation at the bottom of the screen ("Marked repaired"), with Undo where it can be undone. */
+class NoticeCenter extends Observable {
+  notice: Notice | undefined;
+
+  show(message: string, undo?: () => void) {
+    this.notice = { message, undo };
+    this.changed();
+  }
+
+  clear() {
+    this.notice = undefined;
+    this.changed();
+  }
+}
+
+export const notices = new NoticeCenter();
+
 export function friendlyError(error: unknown): string {
   const code = (error as { code?: string })?.code ?? '';
   if (code.includes('permission-denied')) return "You don't have permission to do that (or it was changed by someone else).";

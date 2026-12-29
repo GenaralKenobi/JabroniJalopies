@@ -39,7 +39,7 @@ struct OverdueBanner: View {
                 .font(.caption)
         }
         .font(.subheadline)
-        .foregroundStyle(Color.white)
+        .foregroundStyle(Color.black) // white on orange is too faint to read outdoors
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(Color.orange, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -150,6 +150,9 @@ struct ScheduledChecklistRow: View {
                 .font(.caption)
                 .foregroundStyle(color)
         }
+        // Fills the row, so a Plan button beside it always lines up on the right.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 

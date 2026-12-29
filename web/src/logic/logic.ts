@@ -6,7 +6,7 @@ import {
   type ChecklistState, type ChecklistTemplate, type Defect, type DefectEvent, type DistanceUnit,
   type Inspection, type InspectionResult, type ItemFrequency, type ItemMove, type Reminder, type TruckItem, type VehicleSummary,
   type DefectPriority,
-  defectTag, detailLines, frequencyLabel, isMinorDefect, isOpen,
+  type Vehicle, defectTag, detailLines, frequencyLabel, isMinorDefect, isOpen, isScheduled,
 } from './model';
 
 // ---------- Dates (local time, like the phone's calendar) ----------
@@ -345,17 +345,37 @@ export interface ItemAnswer {
 export const emptyAnswer = (): ItemAnswer => ({ reading: '', details: '', note: '', photoIds: [] });
 
 /** Every checklist records the odometer / hour meter. A lower reading than last time is usually a typo. */
-export type ReadingCheck = { kind: 'missing' } | { kind: 'lower'; current: number; value: number } | { kind: 'ok'; value: number };
+export type ReadingCheck = { kind: 'missing' } | { kind: 'lower' | 'high'; current: number; value: number } | { kind: 'ok'; value: number };
+
+/**
+ * The most a reading could believably have gone up since the last one, however hard the truck
+ * was used. Anything past it is probably an extra digit. (InspectionPlanner.believableIncrease)
+ */
+export function believableIncrease(unit: DistanceUnit, lastReadingAt: Date | undefined, now = new Date()): number {
+  const days = lastReadingAt ? Math.max(0, Math.ceil((now.getTime() - lastReadingAt.getTime()) / 86_400_000)) : Infinity;
+  const [least, perDay, most] = unit === 'hr' ? [50, 24, 5_000] : unit === 'km' ? [3_000, 1_200, 80_000] : [2_000, 750, 50_000];
+  return Math.min(most, Math.max(least, perDay * days));
+}
+
+/** "5,290,000 mi is 5,237,000 mi more than the last reading (53,000 mi). Is this right?" */
+export function readingQuestion(check: ReadingCheck, unit: DistanceUnit): string | undefined {
+  if (check.kind !== 'lower' && check.kind !== 'high') return undefined;
+  const difference = formatDistance(Math.abs(check.value - check.current), unit);
+  return `${formatDistance(check.value, unit)} is ${difference} ${check.kind === 'lower' ? 'less' : 'more'} than the last reading (${formatDistance(check.current, unit)}). Is this right?`;
+}
 
 /** Required on the first checklist each week (Monday to Sunday) for a truck, and always on checklists due by reading. */
 export function readingRequired(lastReadingAt: Date | undefined, readingBasedChecklist: boolean, now = new Date()): boolean {
   return readingBasedChecklist || periodicIsDue({ kind: 'weekly' }, lastReadingAt, now);
 }
 
-export function checkReading(text: string, current: number): ReadingCheck {
+export function checkReading(text: string, current: number, unit: DistanceUnit = 'mi', lastReadingAt?: Date, now = new Date()): ReadingCheck {
   const value = parseIntLenient(text);
   if (value == null) return { kind: 'missing' };
-  return value < current ? { kind: 'lower', current, value } : { kind: 'ok', value };
+  if (value < current) return { kind: 'lower', current, value };
+  // A truck still at 0 has never had a real reading to compare with.
+  if (current > 0 && value - current > believableIncrease(unit, lastReadingAt, now)) return { kind: 'high', current, value };
+  return { kind: 'ok', value };
 }
 
 /** Repeating items are optional: skipping one leaves it due. */
@@ -375,6 +395,39 @@ export function skippedItems(items: ChecklistItem[], answers: Record<string, Ite
   return items.filter((item) => isOptionalItem(item) && !answers[item.id]?.verdict);
 }
 
+/** Failing a safety item (or tagging a problem unsafe) takes the truck off the road, so it has to say what's wrong. */
+export const needsDescription = (item: ChecklistItem, answer: ItemAnswer | undefined, existing: Defect | undefined) =>
+  !existing && answer?.verdict === 'fail' && (item.unsafeIfFailed || answer.priority === 'unsafe') && !answer.details.trim();
+
+/** What an item still needs before the checklist can be submitted; undefined when it's ready. */
+export function itemProblem(item: ChecklistItem, answer: ItemAnswer | undefined, existing: Defect | undefined): string | undefined {
+  if (!answer?.verdict) return 'Mark pass or fail.';
+  if (item.requiresReading && parseDecimal(answer.reading) == null) return 'Enter a number.';
+  if (existing && answer.verdict === 'pass' && !answer.note.trim()) return 'Say why it looks fixed.';
+  if (needsDescription(item, answer, existing)) return "Describe the problem, so your manager knows why it isn't safe.";
+  return undefined;
+}
+
+/** Up to two trucks for the top of the fleet list: the last one checked, then ones this person leads. */
+export function yourVehicles(vehicles: Vehicle[], lastCheckedId: string | undefined, uid: string): Vehicle[] {
+  const last = vehicles.filter((v) => v.id === lastCheckedId);
+  return [...last, ...vehicles.filter((v) => v.contentsEditorUid === uid && v.id !== lastCheckedId)].slice(0, 2);
+}
+
+/** How long a deleted truck can be restored. */
+export const RESTORE_DAYS = 30;
+
+/** Whole days left to restore a deleted truck. */
+export function daysToRestore(deletedAt: Date, now = new Date()): number {
+  return Math.max(0, Math.ceil(RESTORE_DAYS - (now.getTime() - deletedAt.getTime()) / 86_400_000));
+}
+
+/** The checklist Start Checklist opens: this truck's everyday one. The rest are under Other Checklists. */
+export function everydayChecklist(checklists: ChecklistTemplate[]): ChecklistTemplate | undefined {
+  const everyday = checklists.filter((c) => !isScheduled(c));
+  return everyday.find((c) => c.vehicleIds.length > 0) ?? everyday[0] ?? checklists[0];
+}
+
 export function validateChecklist(items: ChecklistItem[], answers: Record<string, ItemAnswer>,
   openDefectsByItem: Record<string, Defect>): string | undefined {
   if (!items.length) return 'Answer at least one item, or cancel the checklist.';
@@ -386,6 +439,8 @@ export function validateChecklist(items: ChecklistItem[], answers: Record<string
   const missingNote = items.filter((i) => openDefectsByItem[i.id] && answers[i.id]?.verdict === 'pass'
     && !(answers[i.id]?.note ?? '').trim()).map((i) => i.title);
   if (missingNote.length) return `Add a note explaining why these look fixed: ${missingNote.join(', ')}.`;
+  const missingDescription = items.filter((i) => needsDescription(i, answers[i.id], openDefectsByItem[i.id])).map((i) => i.title);
+  if (missingDescription.length) return `Describe the problem for: ${missingDescription.join(', ')}.`;
   return undefined;
 }
 

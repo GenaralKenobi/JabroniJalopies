@@ -132,6 +132,7 @@ struct SettingsView: View {
                 switch screen {
                 case "members": MembersView()
                 case "storage": DataStorageView()
+                case "deleted": RecentlyDeletedView()
                 case "checklists": ChecklistTemplatesView()
                 case "equipment": EquipmentListView()
                 case "chains": ChainTotalsView()
@@ -302,6 +303,13 @@ struct SettingsView: View {
                 get: { fleet.photosEnabled },
                 set: { fleet.setPhotosEnabled($0) }
             ))
+            NavigationLink(value: "deleted") {
+                if fleet.deletedVehicles.isEmpty {
+                    Text("Recently Deleted")
+                } else {
+                    LabeledContent("Recently Deleted", value: "\(fleet.deletedVehicles.count)")
+                }
+            }
             NavigationLink(value: "storage") {
                 HStack {
                     Text("Data & Storage")
@@ -319,7 +327,7 @@ struct SettingsView: View {
         } header: {
             Text("Manager")
         } footer: {
-            Text("Defect photos need Cloud Storage, which requires Firebase's pay-as-you-go (Blaze) plan. Turn this on after enabling Storage — see FIREBASE_SETUP.md.")
+            Text("With Defect Photos on, people can attach photos when they report a problem. A deleted vehicle stays in Recently Deleted for \(RecentlyDeleted.days) days.")
         }
     }
 
@@ -347,7 +355,7 @@ struct SettingsView: View {
     }
 
     private func openDemoScreenIfNeeded() {
-        guard path.isEmpty, let screen = DemoConfig.screen, ["members", "storage", "checklists", "equipment", "chains"].contains(screen) else { return }
+        guard path.isEmpty, let screen = DemoConfig.screen, ["members", "storage", "deleted", "checklists", "equipment", "chains"].contains(screen) else { return }
         path.append(screen)
     }
 }
@@ -391,6 +399,7 @@ struct ProfileEditView: View {
     @Environment(FleetModel.self) private var fleet
     @Environment(\.dismiss) private var dismiss
     @State private var profile = ProfileDraft()
+    @State private var opened = ProfileDraft()
 
     var body: some View {
         NavigationStack {
@@ -405,7 +414,7 @@ struct ProfileEditView: View {
             .navigationTitle("Your Profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CancelEditButton(hasChanges: profile != opened) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         fleet.updateMyProfile(profile)
@@ -416,8 +425,57 @@ struct ProfileEditView: View {
             }
             .onAppear {
                 profile = ProfileDraft(displayName: fleet.me?.displayName ?? "", phone: fleet.contacts[fleet.uid]?.phone ?? "")
+                opened = profile
+            }
+            .interactiveDismissDisabled(profile != opened)
+        }
+    }
+}
+
+/// Vehicles deleted in the last 30 days, with everything on them kept.
+struct RecentlyDeletedView: View {
+    @Environment(FleetModel.self) private var fleet
+
+    var body: some View {
+        Group {
+            if fleet.deletedVehicles.isEmpty {
+                ContentUnavailableView("Nothing Deleted", systemImage: "trash",
+                                       description: Text("Deleted vehicles stay here for \(RecentlyDeleted.days) days, so they can be restored."))
+            } else {
+                List {
+                    Section {
+                        ForEach(fleet.deletedVehicles) { vehicle in row(vehicle) }
+                    } footer: {
+                        Text("Restoring brings back a vehicle's checklists, defects, photos and service history. After \(RecentlyDeleted.days) days it's erased for good.")
+                    }
+                }
             }
         }
+        .navigationTitle("Recently Deleted")
+    }
+
+    private func row(_ vehicle: Vehicle) -> some View {
+        let days = RecentlyDeleted.daysLeft(deletedAt: vehicle.deletedAt ?? .now)
+        return HStack(spacing: 12) {
+            VehicleThumbnail(data: vehicle.photo)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(vehicle.displayName).font(.headline)
+                Text("Deleted by \(vehicle.deletedByName ?? "a manager")\(vehicle.deletedAt.map { ", \(Formatting.dayAndTime($0))" } ?? "")")
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+                Text(days == 0 ? "Being erased soon" : "\(days) day\(days == 1 ? "" : "s") left")
+                    .font(.caption)
+                    .foregroundStyle(days <= 5 ? Color.orange : Color.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("Restore") {
+                fleet.restore(vehicle)
+                NoticeCenter.shared.show("\(vehicle.displayName) restored")
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Restore \(vehicle.displayName)")
+        }
+        .padding(.vertical, 2)
     }
 }
 
@@ -450,7 +508,7 @@ struct DataStorageView: View {
             } header: {
                 Text("Usage")
             } footer: {
-                Text("Compared with Firebase's free allowances. Record size is an estimate. You'll also get a notification if storage passes 80%. For an email alert, set a budget in Google Cloud Billing (see FIREBASE_SETUP.md).")
+                Text("Compared with Firebase's free allowances. Record size is an estimate. You'll also get a notification if storage passes 80%. Whoever set up the app's Google account can also turn on an email alert there.")
             }
 
             Section {

@@ -87,6 +87,7 @@ struct SpecsEditorView: View {
 
     @Environment(FleetModel.self) private var fleet
     @Environment(\.dismiss) private var dismiss
+    @State private var snapshot = EditSnapshot()
     @State private var sections: [SpecSection]
     @State private var errorMessage: String?
 
@@ -94,6 +95,8 @@ struct SpecsEditorView: View {
         self.vehicleId = vehicleId
         _sections = State(initialValue: sections.isEmpty ? SpecDefaults.sections() : sections)
     }
+
+    private var values: [AnyHashable] { [sections] }
 
     var body: some View {
         NavigationStack {
@@ -153,8 +156,11 @@ struct SpecsEditorView: View {
             }
             .navigationTitle("Edit Specs")
             .navigationBarTitleDisplayMode(.inline)
+            .protectsEdits(values, since: $snapshot)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    CancelEditButton(hasChanges: snapshot.differs(from: values)) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) }
                 ToolbarItem(placement: .topBarLeading) { EditButton() }
             }

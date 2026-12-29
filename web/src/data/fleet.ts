@@ -12,9 +12,11 @@ import {
   type ItemMove, type Vehicle, type VehicleSummary,
 } from '../logic/model';
 import {
-  MOVE_NOTICE_DAYS, isSkippedTooOften, periodicIsDue, unseenMoves, reminderNextDate, reminderNextOdometer, scheduledEntry, scheduledSortDate,
+  MOVE_NOTICE_DAYS, daysToRestore, formatFeet, isSkippedTooOften, yourVehicles, periodicIsDue, unseenMoves, reminderNextDate, reminderNextOdometer, scheduledEntry, scheduledSortDate,
   type Person, type ScheduledDue,
 } from '../logic/logic';
+
+export interface EquipmentAlert { item: Equipment; doNotUse: boolean; message: string }
 
 export interface DefectEntry { owner: DefectOwner; context: string; defect: Defect }
 
@@ -33,6 +35,8 @@ export class FleetStore extends Observable {
   /** Items moved between trucks in the last few days (see unseenMoves). */
   recentMoves: ItemMove[] = [];
   vehicles: Vehicle[] = [];
+  /** Deleted in the last 30 days, newest first. Managers can restore them. */
+  deletedVehicles: Vehicle[] = [];
   vehiclesLoaded = false;
   checklistsLoaded = false;
   equipment: Equipment[] = [];
@@ -41,6 +45,9 @@ export class FleetStore extends Observable {
   pendingServices: Record<string, ServiceRecord[]> = {};
   equipmentDefects: Record<string, Defect[]> = {};
   pendingLengthChanges: Record<string, LengthChange[]> = {};
+
+  /** Deleted more than 30 days ago: ready to be erased (see eraseExpiredVehicles). */
+  expiredVehicles: Vehicle[] = [];
 
   private base: Unsubscribe[] = [];
   private vehicleListener?: Unsubscribe;
@@ -135,6 +142,36 @@ export class FleetStore extends Observable {
   truckLeadName(vehicle: Vehicle | undefined) {
     if (!vehicle?.contentsEditorUid) return undefined;
     return this.member(vehicle.contentsEditorUid)?.displayName ?? vehicle.contentsEditorName;
+  }
+
+  /** A truck's saws and ropes with a problem that isn't minor, or a rope under its minimum length (FleetModel.equipmentAlerts). */
+  equipmentAlerts(vehicleId: string): EquipmentAlert[] {
+    return this.equipmentOn(vehicleId).flatMap((item) => {
+      const defects = (this.equipmentDefects[item.id] ?? []).filter((d) => !isMinorDefect(d));
+      const short = item.type === 'rope' && item.lengthFeet != null && item.minLengthFeet != null && item.lengthFeet < item.minLengthFeet;
+      if (!defects.length && !short) return [];
+      const doNotUse = defects.some((d) => d.unsafe);
+      const parts = [doNotUse ? 'DO NOT USE' : '', defects.map((d) => d.title).join(', '),
+        short ? `shorter than the ${formatFeet(item.minLengthFeet!)} minimum` : ''].filter(Boolean);
+      return [{ item, doNotUse, message: parts.join(' — ') }];
+    });
+  }
+
+  /**
+   * The trucks this person most likely wants: the one they last did a checklist on (remembered
+   * on this phone), then the ones they lead. Only worth pulling out when there are several.
+   */
+  get yourVehicles(): Vehicle[] {
+    if (this.vehicles.length < 3) return [];
+    let last: string | undefined;
+    try { last = localStorage.getItem(this.lastTruckKey) ?? undefined; } catch { /* storage unavailable */ }
+    return yourVehicles(this.sortedVehicles, last, this.uid);
+  }
+
+  private get lastTruckKey() { return `lastTruck.${this.fleetId}.${this.uid}`; }
+
+  rememberTruck(vehicleId: string) {
+    try { localStorage.setItem(this.lastTruckKey, vehicleId); } catch { /* storage unavailable */ }
   }
 
   // ---------- Checklists and schedules ----------
@@ -389,7 +426,10 @@ export class FleetStore extends Observable {
       this.vehicleListener?.();
       const q = seesAll ? P.vehicles(this.fleetId) : query(P.vehicles(this.fleetId), where('assignedUids', 'array-contains', this.uid));
       this.vehicleListener = this.listen<Vehicle>(q, (items) => {
-        this.vehicles = items;
+        this.vehicles = items.filter((v) => !v.deletedBy);
+        const deletedTime = (v: Vehicle) => v.deletedAt?.getTime() ?? Infinity;
+        this.deletedVehicles = items.filter((v) => v.deletedBy && !v.eraseStartedAt).sort((a, b) => (deletedTime(a) < deletedTime(b) ? 1 : -1));
+        this.expiredVehicles = items.filter((v) => v.deletedBy && v.deletedAt && daysToRestore(v.deletedAt) === 0);
         this.vehiclesLoaded = true;
         this.updatePerVehicle();
         this.updateEquipmentListeners();

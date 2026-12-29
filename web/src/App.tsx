@@ -1,10 +1,12 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom';
+import { createBrowserRouter, Navigate, NavLink, Route, RouterProvider, Routes } from 'react-router-dom';
 import { session } from './data/session';
 import { saveOfflineCopy } from './data/offline';
 import { useObservable } from './data/store';
 import type { FleetStore } from './data/fleet';
-import { ErrorToast, LoadingScreen } from './ui/kit';
+import { ErrorToast, LoadingScreen, NoticeBar } from './ui/kit';
+import { Icon } from './ui/icons';
+import { eraseExpiredVehicles } from './data/actions';
 import { isMinorDefect } from './logic/model';
 import { SignInPage, VerifyEmailPage } from './pages/Auth';
 import { FleetPickerPage } from './pages/Fleets';
@@ -13,7 +15,7 @@ import { VehiclePage } from './pages/Vehicle';
 import { ChecklistPage } from './pages/Checklist';
 import { DefectsPage, DefectDetailPage, ReportDefectPage } from './pages/Defects';
 import { UpcomingPage, PlanChecklistPage } from './pages/Upcoming';
-import { SettingsPage, ProfilePage, DeleteAccountPage, DataStoragePage } from './pages/Settings';
+import { SettingsPage, ProfilePage, DeleteAccountPage, DataStoragePage, RecentlyDeletedPage } from './pages/Settings';
 import { SpecsPage, SpecsEditPage } from './pages/Specs';
 import { ContentsPage } from './pages/Contents';
 import { VehicleFormPage } from './pages/VehicleForm';
@@ -27,15 +29,14 @@ import { ChainsPage, ChainTotalsPage } from './pages/Chains';
 export function App() {
   useObservable(session);
   if (session.loading) return <LoadingScreen waitingFor={['sign-in']} />;
-  return (
-    <BrowserRouter>
-      <ErrorToast />
-      <Gate />
-    </BrowserRouter>
-  );
+  return <RouterProvider router={router} />;
 }
 
+// One route that holds the whole website: this kind of router can ask before leaving a page with unsaved edits.
+const router = createBrowserRouter([{ path: '*', element: <><ErrorToast /><Gate /></> }]);
+
 function Gate() {
+  useObservable(session); // the router keeps this element, so App re-rendering does not reach it
   if (!session.user) return <div className="app no-tabs"><SignInPage /></div>;
   if (session.needsEmailVerification) return <div className="app no-tabs"><VerifyEmailPage /></div>;
   if (!session.membershipsLoaded) return <LoadingScreen waitingFor={['your fleets']} />;
@@ -73,9 +74,13 @@ function Main() {
   const fleet = useObservable(session.fleet!);
   const defectsBadge = fleet.allOpenDefects.filter((e) => !isMinorDefect(e.defect)).length + (fleet.isManager ? fleet.allPendingServices.length + fleet.allPendingLengthChanges.length : 0);
   useOfflineCopy(fleet);
+  // Trucks deleted over 30 days ago are erased by whichever manager opens the website or app next.
+  const expired = fleet.expiredVehicles.length;
+  useEffect(() => { if (fleet.isManager && expired) eraseExpiredVehicles(fleet); }, [fleet, fleet.isManager, expired]);
   if (!fleet.ready) return <LoadingScreen waitingFor={fleet.waitingFor} />;
   return (
     <div className="app">
+      <main>
       <Routes>
         <Route path="/" element={<FleetListPage />} />
         <Route path="/defects" element={<DefectsPage />} />
@@ -90,6 +95,7 @@ function Main() {
         <Route path="/settings/invite" element={<InvitePage />} />
         <Route path="/settings/checklists" element={<ChecklistsAdminPage />} />
         <Route path="/settings/checklists/:checklistId" element={<ChecklistEditorPage />} />
+        <Route path="/settings/deleted" element={<RecentlyDeletedPage />} />
         <Route path="/settings/equipment" element={<EquipmentListPage />} />
         <Route path="/settings/chains" element={<ChainTotalsPage />} />
         <Route path="/v/new" element={<VehicleFormPage />} />
@@ -117,14 +123,14 @@ function Main() {
         <Route path="/equipment/:equipmentId/report" element={<ReportDefectPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </main>
+      <NoticeBar />
       <nav className="tabbar" aria-label="Main">
-        <NavLink to="/" end><TabIcon>🚚</TabIcon>Fleet</NavLink>
-        <NavLink to="/defects"><TabIcon>⚠️</TabIcon>Defects{defectsBadge > 0 && <span className="tab-badge">{defectsBadge}</span>}</NavLink>
-        <NavLink to="/upcoming"><TabIcon>📅</TabIcon>Upcoming</NavLink>
-        <NavLink to="/settings"><TabIcon>⚙️</TabIcon>Settings</NavLink>
+        <NavLink to="/" end><Icon name="carFill" size={24} />Fleet</NavLink>
+        <NavLink to="/defects"><Icon name="warning" size={24} />Defects{defectsBadge > 0 && <span className="tab-badge">{defectsBadge}</span>}</NavLink>
+        <NavLink to="/upcoming"><Icon name="calendar" size={24} />Upcoming</NavLink>
+        <NavLink to="/settings"><Icon name="settings" size={24} />Settings</NavLink>
       </nav>
     </div>
   );
 }
-
-const TabIcon = ({ children }: { children: string }) => <span aria-hidden style={{ fontSize: 20, lineHeight: 1 }}>{children}</span>;
