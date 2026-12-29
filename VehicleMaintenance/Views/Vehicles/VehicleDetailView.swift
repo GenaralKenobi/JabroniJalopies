@@ -13,6 +13,8 @@ struct VehicleDetailView: View {
     @State private var confirmingUnsafeStart: ChecklistTemplate?
     @State private var showingReportProblem = false
     @State private var showingLogService = false
+    @State private var showingScanReceipt = false
+    @State private var demoReceipt = false
     @State private var editingService: ServiceRecord?
     @State private var reviewingService: ServiceRecord?
     @State private var showingAddReminder = false
@@ -74,6 +76,7 @@ struct VehicleDetailView: View {
             remindersSection(vehicle)
             inspectionsSection
             servicesSection(vehicle)
+            ReceiptsSection(vehicleId: vehicleId) { showingScanReceipt = true }
             if fleet.isManager, let records, !records.approvedServices.isEmpty {
                 costSection(records)
             }
@@ -103,6 +106,8 @@ struct VehicleDetailView: View {
         .sheet(item: $planning) { PlanChecklistView(entry: $0, vehicleName: vehicle.displayName) }
         .sheet(item: $addingEquipment) { EquipmentFormView(item: $0) }
         .sheet(isPresented: $showingReportProblem) { ReportDefectView(owner: .vehicle(vehicleId)) }
+        .sheet(isPresented: $showingScanReceipt) { ReceiptScanView(vehicle: vehicle) }
+        .navigationDestination(isPresented: $demoReceipt) { ReceiptDetailView(vehicleId: vehicleId, receiptId: "receipt-demo") }
         .sheet(isPresented: $showingLogService) { ServiceRecordFormView(vehicle: vehicle) }
         .sheet(item: $editingService) { ServiceRecordFormView(vehicle: vehicle, record: $0, cost: records?.cost(of: $0)) }
         .sheet(item: $reviewingService) { ServiceReviewView(vehicle: vehicle, record: $0) }
@@ -154,7 +159,7 @@ struct VehicleDetailView: View {
                 }
             }
         } message: {
-            Text("This permanently deletes its checklists, defects, photos, chain records and service history. Chainsaws and ropes on it are kept; move them to another truck from Settings → Chainsaws & Ropes.")
+            Text("This permanently deletes its checklists, defects, photos, chain records, receipts and service history. Chainsaws and ropes on it are kept; move them to another truck from Settings → Chainsaws & Ropes.")
         }
     }
 
@@ -569,6 +574,7 @@ struct VehicleDetailView: View {
     private func menu(_ vehicle: Vehicle) -> some View {
         Menu {
             Button { showingLogService = true } label: { Label("Log Service", systemImage: "wrench.and.screwdriver") }
+            Button { showingScanReceipt = true } label: { Label("Scan a Receipt", systemImage: "doc.viewfinder") }
             Button { showingReportProblem = true } label: { Label("Report a Problem", systemImage: "exclamationmark.bubble") }
             Button(action: promptForOdometer) { Label("Update \(unit.readingName)", systemImage: unit == .hours ? "clock" : "speedometer") }
             if let records, !records.services.isEmpty {
@@ -610,6 +616,7 @@ struct VehicleDetailView: View {
         case "specs": demoSpecs = true
         case "contents": demoContents = true
         case "checklist": activeChecklist = checklists.first
+        case "receipt": demoReceipt = true
         case "truckchains": demoChains = true
         case "equipment-detail":
             demoEquipmentId = fleet.equipment(on: vehicleId, type: .rope).first?.id ?? fleet.equipment(on: vehicleId).first?.id

@@ -18,6 +18,27 @@ export interface VehicleRecords {
   chainLogs: ChainLog[];
   checklistState: { id: string }[];
   contents: TruckItem[];
+  receipts: Receipt[];
+}
+
+/** A scanned receipt. Its PDF is in Storage; the function in firebase/receipts fills in the result. */
+export interface Receipt {
+  id: string;
+  createdAt?: Date;
+  createdByName?: string;
+  status: string;
+  fileId: string;
+  result?: {
+    shopName?: string; invoiceNumber?: string; date?: string; odometer?: number;
+    lineItems?: { description?: string; partNumber?: string; quantity?: number; unitPrice?: number; amount?: number }[];
+    subtotal?: number; tax?: number; total?: number; services?: string[];
+  };
+  flags?: { what: string; verdict: string; reason?: string }[];
+  readAt?: Date;
+  /** The service records a manager's approval made. The first holds the receipt's total. */
+  serviceIds?: string[];
+  reviewedByName?: string;
+  reviewedAt?: Date;
 }
 
 export interface EquipmentRecords { equipment: Equipment; defects: Defect[]; lengthChanges: LengthChange[] }
@@ -62,7 +83,8 @@ export function safeFileName(name: string, fallback: string): string {
   return clean || fallback;
 }
 
-export interface CopyPhoto { photoId: string; defectId: string; path: string; name: string }
+/** A photo or PDF to copy. `recordId` is the problem or receipt it belongs to. */
+export interface CopyFile { id: string; recordId: string; path: string; name: string }
 
 interface OwnedDefect { owner: string; defect: Defect }
 
@@ -74,15 +96,15 @@ export function allDefects(data: FleetRecords): OwnedDefect[] {
 }
 
 /** The defect photos to download, and how many never finished uploading (they're still on someone's phone). */
-export function photosToCopy(data: FleetRecords): { photos: CopyPhoto[]; notUploaded: number } {
-  const photos: CopyPhoto[] = [];
+export function photosToCopy(data: FleetRecords): { photos: CopyFile[]; notUploaded: number } {
+  const photos: CopyFile[] = [];
   let notUploaded = 0;
   for (const { owner, defect } of allDefects(data)) {
     for (const [photoId, photo] of Object.entries(defect.photos ?? {})) {
       if (!photo.path) { notUploaded++; continue; }
       const folder = safeFileName(owner, 'Truck');
       photos.push({
-        photoId, defectId: defect.id, path: photo.path,
+        id: photoId, recordId: defect.id, path: photo.path,
         name: `Photos/${folder}/${dateStamp(defect.reportedAt)} ${safeFileName(defect.title, 'Problem')}.jpg`,
       });
     }
@@ -90,10 +112,66 @@ export function photosToCopy(data: FleetRecords): { photos: CopyPhoto[]; notUplo
   return { photos, notUploaded };
 }
 
+/** A receipt's PDF, with words for finding it by. */
+export interface ReceiptFile extends CopyFile {
+  /** What the receipt says, put into the Dropbox copy as invisible text so searching inside PDFs finds it. */
+  text: string;
+  /** When its details last changed (read, or approved by a manager). */
+  changedAt?: Date;
+}
+
+/** What a manager approved (they may have corrected it, or typed it in by hand), otherwise what was read. */
+function receiptDetails({ services, costs }: VehicleRecords, r: Receipt) {
+  const saved = (r.serviceIds ?? []).map((id) => services.find((s) => s.id === id)).filter((s): s is ServiceRecord => !!s);
+  const cost = costs.find((c) => r.serviceIds?.includes(c.id))?.amount;
+  const read = r.result;
+  const printed = /^\d{4}-\d\d-\d\d$/.test(read?.date ?? '') ? read!.date! : undefined;
+  return {
+    day: saved.length ? dateStamp(saved[0].date) : printed,
+    shop: saved.length ? saved[0].shop : read?.shopName,
+    total: saved.length ? cost : read?.total,
+    reading: saved.length ? saved[0].odometer : read?.odometer,
+    work: saved.length ? saved.map(serviceTitle)
+      : (read?.services ?? []).map((type) => serviceTitle({ serviceType: type as ServiceRecord['serviceType'], title: '' })),
+  };
+}
+
+/**
+ * Every receipt's PDF, in a folder per truck, whether or not it could be read. The name says what it's
+ * for, because every Dropbox plan can search names.
+ */
+export function receiptsToCopy(data: FleetRecords): ReceiptFile[] {
+  return data.vehicles.flatMap((records) => records.receipts.map((r) => {
+    const { vehicle } = records;
+    const { day, shop, total, reading, work } = receiptDetails(records, r);
+    const truck = vehicleName(vehicle);
+    const price = total != null ? `$${total.toFixed(2)}` : '';
+    const what = [work.slice(0, 3).join(', ') || 'Receipt', shop, price, truck].filter((part): part is string => !!part);
+    const text = [
+      `${truck} ${[vehicle.year || '', vehicle.make, vehicle.model].join(' ').trim()} ${vehicle.vin ?? ''} ${vehicle.licensePlate ?? ''}`,
+      [day, shop, r.result?.shopName, r.result?.invoiceNumber && `Invoice ${r.result.invoiceNumber}`, reading].filter(Boolean).join(' '),
+      ...work,
+      ...(r.result?.lineItems ?? []).map((l) => [l.description, l.partNumber, l.quantity, l.unitPrice?.toFixed(2), l.amount?.toFixed(2)]
+        .filter((part) => part != null && part !== '').join(' ')),
+      total != null ? `Total ${total.toFixed(2)}` : '',
+    ].map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+    return {
+      id: r.id, recordId: r.id, path: `fleets/${data.fleet.id}/vehicles/${vehicle.id}/receipts/${r.id}/${r.fileId}.pdf`,
+      name: `Receipts/${safeFileName(truck, 'Truck')}/${day ?? (r.createdAt ? dateStamp(r.createdAt) : 'No date')} ${what.map((w) => safeFileName(w, 'Receipt')).join(' - ')}.pdf`,
+      text, changedAt: r.reviewedAt ?? r.readAt,
+    };
+  }));
+}
+
+const receiptStatus: Record<string, string> = {
+  waiting: 'Waiting to be read', reading: 'Waiting to be read', needsReview: 'Waiting for approval',
+  failed: 'Could not be read', approved: 'Approved', setAside: 'Set aside',
+};
+
 const byDate = <T>(key: (row: T) => Date | undefined) => (a: T, b: T) => (key(b)?.getTime() ?? 0) - (key(a)?.getTime() ?? 0);
 
-/** One spreadsheet per kind of record. `photoNames` lists each problem's photo files in the copy. */
-export function spreadsheets(data: FleetRecords, photoNames: Map<string, string[]>): Record<string, string> {
+/** One spreadsheet per kind of record. `fileNames` lists each problem's and receipt's files in the copy. */
+export function spreadsheets(data: FleetRecords, fileNames: Map<string, string[]>): Record<string, string> {
   const { fleet, vehicles, equipment } = data;
   const people = new Map(data.members.map((m) => [m.id, m.displayName]));
   const person = (uid?: string) => (uid ? people.get(uid) ?? '' : '');
@@ -102,6 +180,7 @@ export function spreadsheets(data: FleetRecords, photoNames: Map<string, string[
   const defects = allDefects(data).sort(byDate((r) => r.defect.reportedAt));
   const perTruck = <T>(rows: (v: VehicleRecords, truck: string) => T[]) => vehicles.flatMap((v) => rows(v, vehicleName(v.vehicle)));
   const inspections = perTruck((v, truck) => v.inspections.map((i) => ({ truck, i }))).sort(byDate((r) => r.i.completedAt));
+  const receipts = perTruck((v, truck) => v.receipts.map((r) => ({ truck, r, d: receiptDetails(v, r) }))).sort(byDate((x) => x.r.createdAt));
 
   return {
     'Trucks.csv': csv(
@@ -122,6 +201,17 @@ export function spreadsheets(data: FleetRecords, photoNames: Map<string, string[
         s.status === 'approved' ? 'Approved' : s.status === 'rejected' ? 'Rejected' : 'Waiting for approval',
         s.createdByName, s.reviewedByName, s.reviewedAt, s.reviewNote]),
     ),
+    'Receipts.csv': csv(
+      ['Truck', 'Receipt date', 'Shop', 'Invoice', 'Reading', 'Subtotal', 'Tax', 'Total', 'Status', 'Possible double charges',
+        'Scanned', 'Scanned by', 'Reviewed', 'Reviewed by', 'File', 'Record ID'],
+      receipts.map(({ truck, r, d }) => [truck, d.day, d.shop, r.result?.invoiceNumber, d.reading,
+        r.result?.subtotal, r.result?.tax, d.total, receiptStatus[r.status] ?? r.status,
+        (r.flags ?? []).filter((f) => f.verdict === 'worthAsking').map((f) => f.what).join('; '),
+        r.createdAt, r.createdByName, r.reviewedAt, r.reviewedByName, (fileNames.get(r.id) ?? []).join('; '), r.id]),
+    ),
+    'Receipt Lines.csv': csv(['Truck', 'Receipt date', 'Shop', 'Line', 'Part number', 'Quantity', 'Unit price', 'Amount', 'File', 'Receipt record ID'],
+      receipts.flatMap(({ truck, r, d }) => (r.result?.lineItems ?? []).map((l) => [truck, d.day, d.shop,
+        l.description, l.partNumber, l.quantity, l.unitPrice, l.amount, (fileNames.get(r.id) ?? []).join('; '), r.id]))),
     'Maintenance Schedule.csv': csv(['Truck', 'Service', 'Every (distance or hours)', 'Every (months)', 'Last done', 'Last reading'],
       perTruck((v, truck) => v.reminders.map((r) => [truck, reminderTitle(r), r.intervalDistance, r.intervalMonths, r.lastServiceDate, r.lastServiceOdometer]))),
     'Completed Checklists.csv': csv(['Truck', 'Completed', 'Checklist', 'Done by', 'Reading', 'Items failed', 'Unsafe to drive', 'Record ID'],
@@ -136,7 +226,7 @@ export function spreadsheets(data: FleetRecords, photoNames: Map<string, string[
         return [owner, d.title, d.details, tag && priorityLabel(tag), defectStatusLabel(d.status), d.reportedAt, d.reportedByName,
           d.inProgress && (d.inProgress.note || 'Yes'), d.closedAt, d.closedByName,
           d.resolution === 'repaired' ? 'Repaired' : d.resolution === 'notDefect' ? 'Not a defect' : '',
-          (photoNames.get(d.id) ?? []).join('; '), d.id];
+          (fileNames.get(d.id) ?? []).join('; '), d.id];
       }),
     ),
     'Problem History.csv': csv(['Truck or equipment', 'Problem', 'When', 'What happened', 'By', 'Note', 'Problem record ID'],
@@ -188,19 +278,21 @@ export function countRecords(data: FleetRecords): number {
     + [...data.vehicles, ...data.equipment].reduce((n, group) => n + 1 + sum(group), 0);
 }
 
-export interface CopySummary { records: number; photos: number; photosWanted: boolean; missingPhotos: number; notUploaded: number }
+export interface CopySummary { records: number; photos: number; receipts: number; photosWanted: boolean; missingPhotos: number; notUploaded: number }
 
 export function readme(fleetName: string, when: Date, s: CopySummary): string {
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   return [
     `${fleetName} - copy of fleet records from Jabroni Jalopies`,
-    `Made ${cellText(when)}. ${plural(s.records, 'record')}, ${plural(s.photos, 'photo')} of problems.`,
+    `Made ${cellText(when)}. ${plural(s.records, 'record')}, ${plural(s.photos, 'photo')} of problems, ${plural(s.receipts, 'receipt')}.`,
     '',
     'Spreadsheets/  Open these in Excel, Numbers or Google Sheets.',
-    ...(s.photosWanted ? ['Photos/        Photos of problems, in a folder per truck. Problems.csv lists each one.'] : ['Photos were left out of this copy.']),
+    ...(s.photosWanted ? ['Photos/        Photos of problems, in a folder per truck. Problems.csv lists each one.',
+      'Receipts/      Scanned receipts as PDFs, in a folder per truck. Receipts.csv lists each one.']
+      : ['Photos and receipts were left out of this copy.']),
     'All Records.json  Every record with every field, for a developer or for moving to another system.',
     '',
-    ...(s.missingPhotos ? [`${plural(s.missingPhotos, 'photo')} could not be downloaded. Make another copy to try again.`, ''] : []),
+    ...(s.missingPhotos ? [`${plural(s.missingPhotos, 'file')} could not be downloaded. Make another copy to try again.`, ''] : []),
     ...(s.photosWanted && s.notUploaded ? [`${plural(s.notUploaded, 'photo')} had not finished uploading from someone's phone, so could not be included.`, ''] : []),
     'This is a snapshot: it does not update, and it cannot be loaded back into the app.',
     'It includes names, emails, phone numbers and costs, so keep it somewhere private.',
@@ -216,6 +308,7 @@ export function dropboxReadme(fleetName: string, when: Date): string {
     '',
     'Spreadsheets/    The latest records. Replaced each time, so make your own copy before editing one.',
     'Photos/          Photos of problems, in a folder per truck. New ones are added; none are removed.',
+    'Receipts/        Scanned receipts as PDFs, in a folder per truck. New ones are added; none are removed.',
     'Daily Copies/    One zip per day for the last month, with the spreadsheets and every record with every field.',
     '                 Look here for something that was deleted or changed by mistake.',
     'Monthly Copies/  The same, one per month, kept for good.',

@@ -56,6 +56,19 @@ struct DefectsTabView: View {
                     }
                 }
 
+                let receipts = fleet.receiptsToReview
+                if !receipts.isEmpty {
+                    Section("Receipts to Review") {
+                        ForEach(receipts, id: \.receipt.id) { entry in
+                            NavigationLink {
+                                ReceiptDetailView(vehicleId: entry.vehicle.id ?? "", receiptId: entry.receipt.id ?? "")
+                            } label: {
+                                ReceiptRow(receipt: entry.receipt, vehicleName: entry.vehicle.displayName)
+                            }
+                        }
+                    }
+                }
+
                 let pending = fleet.allPendingServices
                 if !pending.isEmpty {
                     Section {

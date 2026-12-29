@@ -29,19 +29,32 @@ globalThis.fetch = async (url, options) => {
     const { path } = JSON.parse(options.body);
     return Response.json({ entries: [...files.keys()].filter((f) => f.startsWith(`${path}/`)).map((f) => ({ '.tag': 'file', path_display: f })), has_more: false });
   }
+  if (pathname === '/2/files/move_v2') {
+    const { from_path: from, to_path: to } = JSON.parse(options.body);
+    files.set(to, files.get(from));
+    files.delete(from);
+    return Response.json({});
+  }
   const { path } = JSON.parse(options.headers['Dropbox-API-Arg']);
   files.set(path, Buffer.from(await new Response(options.body).arrayBuffer()));
   uploads.push(path);
   return Response.json({});
 };
 const run = async (options) => { uploads = []; await copyFleet({ db, bucket, fleetId, ...options }); return status(); };
-const photosSent = () => uploads.filter((f) => f.includes('/Photos/'));
+const photosSent = () => uploads.filter((f) => /\/(Photos|Receipts)\//.test(f));
 
 test('copying a fleet to Dropbox', async (t) => {
   const manager = (await db.collection(`fleets/${fleetId}/members`).where('role', '==', 'manager').get()).docs[0].id;
   const connection = { refreshToken: 'r', appKey: 'k', connectedBy: manager, timeZone: 'America/New_York', requestedAt: Timestamp.now() };
   const photoPath = `fleets/${fleetId}/vehicles/truck-3/defects/copy-test/photo-one.jpg`;
   await bucket.file(photoPath).save(Buffer.from([0xff, 0xd8, 1]), { contentType: 'image/jpeg', resumable: false });
+  const receipts = db.collection(`fleets/${fleetId}/vehicles/truck-3/receipts`);
+  const receiptPath = `${receipts.path}/receipt-one/file-1.pdf`;
+  await bucket.file(receiptPath).save(Buffer.from('%PDF'), { contentType: 'application/pdf', resumable: false });
+  await receipts.doc('receipt-one').set({
+    status: 'failed', fileId: 'file-1', pageCount: 1, createdBy: 'driver-ana', createdByName: 'Ana Lima',
+    createdAt: Timestamp.fromDate(new Date('2026-12-02T03:00:00Z')), error: 'Blurry',
+  });
   const person = { addedBy: 'driver-ana', addedByName: 'Ana Lima', addedAt: Timestamp.now() };
   await defects.doc('copy-test').set({
     title: 'Copy test', details: '', unsafe: false, status: 'open', reportedBy: 'driver-ana', reportedByName: 'Ana Lima',
@@ -49,8 +62,9 @@ test('copying a fleet to Dropbox', async (t) => {
     photos: { 'photo-one': { status: 'uploaded', path: photoPath, ...person }, gone: { status: 'uploaded', path: `${photoPath}.gone`, ...person } },
   });
   t.after(async () => {
-    await Promise.all([defects.doc('copy-test').delete(), connectionRef(db, fleetId).delete(), db.doc(`fleets/${fleetId}/backups/dropbox`).delete()]);
+    await Promise.all([receipts.doc('receipt-one').delete(), defects.doc('copy-test').delete(), connectionRef(db, fleetId).delete(), db.doc(`fleets/${fleetId}/backups/dropbox`).delete()]);
     await bucket.file(photoPath).delete();
+    await bucket.file(receiptPath).delete();
   });
 
   await t.test('does nothing until Dropbox is connected', async () => {
@@ -70,7 +84,7 @@ test('copying a fleet to Dropbox', async (t) => {
     assert.ok((await connectionRef(db, fleetId).get()).get('requestedAt').isEqual(connection.requestedAt));
   });
 
-  await t.test('sends spreadsheets, photos and the monthly zip', async () => {
+  await t.test('sends spreadsheets, photos, receipts and the monthly zip', async () => {
     const result = await run();
     assert.equal(result.state, 'ok', result.error);
     assert.equal(result.photosWaiting, 0);
@@ -78,6 +92,10 @@ test('copying a fleet to Dropbox', async (t) => {
     assert.deepEqual([...files.get(photo)], [0xff, 0xd8, 1]);
     assert.match(files.get('/Acme Delivery/Spreadsheets/Problems.csv').toString(), /Photos\/Truck 3\/2026-12-01 Copy test \(photo-on\)\.jpg/);
     assert.match(files.get('/Acme Delivery/Spreadsheets/Service History.csv').toString(), /412\.5/);
+    // The receipt is kept apart from the photos, in its truck's folder, even though it couldn't be read.
+    const receipt = '/Acme Delivery/Receipts/Truck 3/2026-12-01 Receipt - Truck 3 (receipt-).pdf';
+    assert.equal(files.get(receipt).toString(), '%PDF');
+    assert.match(files.get('/Acme Delivery/Spreadsheets/Receipts.csv').toString(), /Could not be read.*Receipts\/Truck 3\/2026-12-01 Receipt/);
     assert.ok(files.has('/Acme Delivery/Read Me.txt'));
     const zip = [...files.keys()].find((f) => /^\/Acme Delivery\/Monthly Copies\/\d{4}-\d\d\.zip$/.test(f));
     assert.equal(files.get(zip).readUInt32LE(0), 0x04034b50);
@@ -92,6 +110,21 @@ test('copying a fleet to Dropbox', async (t) => {
     await truck.update({ name: 'Truck 3' });
     assert.deepEqual(photosSent(), []);
     assert.ok(uploads.includes('/Acme Delivery/Spreadsheets/Trucks.csv'));
+  });
+
+  await t.test('a receipt typed in later gets its new name and text, once, in place of the old one', async () => {
+    const service = db.doc(`fleets/${fleetId}/vehicles/truck-3/services/copy-test`);
+    const cost = db.doc(`fleets/${fleetId}/vehicles/truck-3/costs/copy-test`);
+    await service.set({ date: Timestamp.fromDate(new Date('2026-11-30T17:00:00Z')), odometer: 5, serviceType: 'oilChange', title: '', shop: 'Colonial Ford', notes: '', status: 'approved', createdBy: manager, createdByName: 'Mia' });
+    await cost.set({ amount: 89.99 });
+    await receipts.doc('receipt-one').update({ status: 'approved', serviceIds: ['copy-test'], reviewedAt: Timestamp.now() });
+    await run();
+    const sent = '/Acme Delivery/Receipts/Truck 3/2026-11-30 Oil Change - Colonial Ford - $89.99 - Truck 3 (receipt-).pdf';
+    assert.deepEqual(photosSent(), [sent]);
+    assert.equal([...files.keys()].filter((f) => f.includes('(receipt-)')).length, 1);
+    await run();
+    assert.deepEqual(photosSent(), []);
+    await Promise.all([service.delete(), cost.delete()]);
   });
 
   await t.test('a copy already running is left alone', async () => {

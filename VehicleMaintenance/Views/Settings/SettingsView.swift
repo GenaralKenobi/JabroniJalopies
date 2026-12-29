@@ -24,6 +24,7 @@ struct SettingsView: View {
     @Environment(ConnectivityMonitor.self) private var connectivity
     @Environment(PhotoUploadQueue.self) private var photoQueue
     @State private var photoCache = PhotoCache.shared
+    @State private var receiptQueue = ReceiptUploadQueue.shared
     @State private var confirmingClearPhotos = false
 
     var body: some View {
@@ -254,6 +255,10 @@ struct SettingsView: View {
                 problems.append(photoQueue.pendingCount == 1 ? "1 photo still waiting to upload"
                                 : "\(photoQueue.pendingCount) photos still waiting to upload")
             }
+            if receiptQueue.pendingCount > 0 {
+                problems.append(receiptQueue.pendingCount == 1 ? "1 receipt still waiting to upload"
+                                : "\(receiptQueue.pendingCount) receipts still waiting to upload")
+            }
             if problems.isEmpty {
                 await signOut()
             } else {
@@ -266,6 +271,7 @@ struct SettingsView: View {
 
     private func signOut() async {
         photoQueue.removeAll()
+        receiptQueue.removeAll()
         PhotoCache.shared.clear()
         ChecklistDraftStore.shared.deleteAll()
         session.stop()
@@ -302,6 +308,10 @@ struct SettingsView: View {
                 get: { fleet.photosEnabled },
                 set: { fleet.setPhotosEnabled($0) }
             ))
+            Toggle("Receipt Scanning", isOn: Binding(
+                get: { fleet.receiptScanningEnabled },
+                set: { fleet.setReceiptScanning($0) }
+            ))
             NavigationLink(value: "storage") {
                 HStack {
                     Text("Data & Storage")
@@ -319,7 +329,7 @@ struct SettingsView: View {
         } header: {
             Text("Manager")
         } footer: {
-            Text("Defect photos need Cloud Storage, which requires Firebase's pay-as-you-go (Blaze) plan. Turn this on after enabling Storage — see FIREBASE_SETUP.md.")
+            Text("Defect photos need Cloud Storage, which requires Firebase's pay-as-you-go (Blaze) plan. Turn this on after enabling Storage — see FIREBASE_SETUP.md.\n\nScanned receipts are sent to Claude, an AI service from Anthropic, to be read. You approve each one before it counts.")
         }
     }
 
@@ -576,6 +586,7 @@ struct DeleteAccountView: View {
                 try await auth.reauthenticate(password: password)
                 try await session.deleteAllUserData()
                 PhotoUploadQueue.shared.removeAll()
+                ReceiptUploadQueue.shared.removeAll()
                 PhotoCache.shared.clear()
                 ChecklistDraftStore.shared.deleteAll()
                 try await auth.deleteAuthUser()

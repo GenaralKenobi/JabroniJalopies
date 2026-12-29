@@ -6,7 +6,7 @@ import { docData } from './convert';
 import { fb } from './firebase';
 import { EQUIPMENT_SUBCOLLECTIONS, P, VEHICLE_SUBCOLLECTIONS } from './paths';
 import {
-  countRecords, dateStamp, photosToCopy, readme, recordsJson, safeFileName, spreadsheets,
+  countRecords, dateStamp, photosToCopy, readme, receiptsToCopy, recordsJson, safeFileName, spreadsheets,
   type CopySummary, type EquipmentRecords, type FleetRecords, type VehicleRecords,
 } from '../logic/fleetCopy';
 import type { ChecklistTemplate, Equipment, Fleet, Member, MemberContact, Vehicle } from '../logic/model';
@@ -50,12 +50,12 @@ async function readFleet(f: string, signal: AbortSignal, progress: (text: string
   return data;
 }
 
-async function downloadPhoto(path: string, signal: AbortSignal): Promise<Blob> {
+async function downloadFile(path: string, signal: AbortSignal): Promise<Blob> {
   const url = await getDownloadURL(ref(fb().storage, path));
   for (let attempt = 1; ; attempt++) {
     try {
       const response = await fetch(url, { signal });
-      if (!response.ok) throw new Error(`Photo download failed (${response.status}).`);
+      if (!response.ok) throw new Error(`Download failed (${response.status}).`);
       return await response.blob();
     } catch (error) {
       if (signal.aborted || attempt === 2) throw error;
@@ -71,34 +71,35 @@ export async function makeFleetCopy(fleetId: string, photosWanted: boolean, sign
   const data = await readFleet(fleetId, signal, progress);
   const zip = new ZipBuilder(when);
   const { photos, notUploaded } = photosToCopy(data);
-  const summary: CopySummary = { records: countRecords(data), photos: 0, photosWanted, missingPhotos: 0, notUploaded };
-  const photoNames = new Map<string, string[]>();
+  const summary: CopySummary = { records: countRecords(data), photos: 0, receipts: 0, photosWanted, missingPhotos: 0, notUploaded };
+  const fileNames = new Map<string, string[]>();
 
   if (photosWanted) {
-    const waiting = [...photos];
+    const files = [...photos, ...receiptsToCopy(data)];
+    const waiting = [...files];
     const worker = async () => {
-      for (let photo = waiting.shift(); photo; photo = waiting.shift()) {
+      for (let file = waiting.shift(); file; file = waiting.shift()) {
         signal.throwIfAborted();
         if (!navigator.onLine) throw new Error('The connection dropped. Try again when you have signal.');
         let blob: Blob;
         try {
-          blob = await downloadPhoto(photo.path, signal);
+          blob = await downloadFile(file.path, signal);
         } catch {
           signal.throwIfAborted();
           summary.missingPhotos++;
           continue;
         }
-        const name = await zip.add(photo.name, blob);
-        photoNames.set(photo.defectId, [...(photoNames.get(photo.defectId) ?? []), name]);
-        summary.photos++;
-        progress(`Downloading photos: ${summary.photos} of ${photos.length}…`);
+        const name = await zip.add(file.name, blob);
+        fileNames.set(file.recordId, [...(fileNames.get(file.recordId) ?? []), name]);
+        if (file.name.startsWith('Receipts/')) summary.receipts++; else summary.photos++;
+        progress(`Downloading photos: ${summary.photos + summary.receipts} of ${files.length}…`);
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
   }
 
   progress('Putting it together…');
-  for (const [name, text] of Object.entries(spreadsheets(data, photoNames))) await zip.add(`Spreadsheets/${name}`, text);
+  for (const [name, text] of Object.entries(spreadsheets(data, fileNames))) await zip.add(`Spreadsheets/${name}`, text);
   await zip.add('All Records.json', recordsJson(data));
   await zip.add('Read Me.txt', readme(data.fleet.name, when, summary));
   signal.throwIfAborted();

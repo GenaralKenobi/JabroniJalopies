@@ -95,6 +95,14 @@ async function connect({ refreshToken, appKey }) {
       if (!response.ok) await fail(response, 'a file');
       await response.body?.cancel();
     },
+    /** Renames a file. False if it isn't there any more, or the new name is taken. */
+    async move(from, to) {
+      const response = await call('files/move_v2', { from_path: from, to_path: to });
+      if (response.status === 409) { await response.body?.cancel(); return false; }
+      if (!response.ok) await fail(response, 'renaming a file');
+      await response.body?.cancel();
+      return true;
+    },
     /** Ends the connection on Dropbox's side too. */
     async revoke() {
       const response = await send(`${API}/2/auth/token/revoke`, { method: 'POST', headers: { Authorization: authorization } });

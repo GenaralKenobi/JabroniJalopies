@@ -1,4 +1,5 @@
-// Two jobs: instant defect alerts, and nightly copies to Dropbox (at the bottom).
+// Three jobs: instant defect alerts, telling managers a scanned receipt was read (../receipts reads
+// them), and nightly copies to Dropbox (at the bottom).
 //
 // Instant defect alerts: when a defect is reported on a vehicle or a chainsaw/rope,
 // send a push notification to the fleet's managers (except whoever reported it).
@@ -6,14 +7,14 @@
 // Devices register themselves at users/{uid}/devices/{token} (see the app's
 // PushRegistration). Only managers' phones register.
 
-const { onDocumentCreated, onDocumentDeleted, onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
 const { getStorage } = require('firebase-admin/storage');
 const logger = require('firebase-functions/logger');
-const { buildAlert, isDeadTokenError, chunk } = require('./alerts');
+const { buildAlert, buildReceiptAlert, isDeadTokenError, chunk } = require('./alerts');
 const { connectionRef, copyFleet, disconnected, requestAll } = require('./dropboxCopy');
 
 initializeApp();
@@ -111,6 +112,28 @@ exports.onEquipmentDefect = onDocumentCreated(
       reportedByName: defect.reportedByName,
     });
     await send(devices, { title, body, data: { fleetId, equipmentId, defectId, kind: 'equipmentDefect' } });
+  },
+);
+
+// A scanned receipt finished being read (see ../receipts). Every manager is told, including the one
+// who scanned it: reading takes a minute, or happens later if the phone had no signal.
+exports.onReceiptRead = onDocumentUpdated(
+  { document: 'fleets/{fleetId}/vehicles/{vehicleId}/receipts/{receiptId}', region: REGION },
+  async (event) => {
+    const { fleetId, vehicleId, receiptId } = event.params;
+    const before = event.data?.before.data();
+    const receipt = event.data?.after.data();
+    if (before?.status !== 'reading' || !['needsReview', 'failed'].includes(receipt?.status)) return;
+    const db = getFirestore();
+    const [vehicle, devices] = await Promise.all([
+      db.doc(`fleets/${fleetId}/vehicles/${vehicleId}`).get(),
+      managerDevices(db, fleetId),
+    ]);
+    const { title, body } = buildReceiptAlert({
+      vehicleName: vehicle.get('name') || [vehicle.get('make'), vehicle.get('model')].filter(Boolean).join(' '),
+      receipt,
+    });
+    await send(devices, { title, body, data: { fleetId, vehicleId, receiptId, kind: 'receipt' } });
   },
 );
 

@@ -1,7 +1,9 @@
-// Copies a fleet's records and photos to a manager's Dropbox. In the app's own Dropbox folder:
+// Copies a fleet's records, photos and receipts to a manager's Dropbox. In the app's own Dropbox folder:
 //   {Fleet}/Read Me.txt
 //   {Fleet}/Spreadsheets/*.csv            replaced each time (Dropbox keeps older versions for a while)
 //   {Fleet}/Photos/{truck}/*.jpg          only new photos are sent; none are ever deleted
+//   {Fleet}/Receipts/{truck}/*.pdf        the same for scanned receipts, whether or not they could be read.
+//                                         They're named and filled with text so Dropbox can find them
 //   {Fleet}/Daily Copies/Day 28.zip       the spreadsheets plus every field as JSON; replaced a month later
 //   {Fleet}/Monthly Copies/2026-12.zip    the same, as of that month's last copy; kept for good
 // The daily ones are there so that records someone deletes or spoils can still be found for a month,
@@ -11,8 +13,9 @@ const { FieldValue, Timestamp } = require('firebase-admin/firestore');
 const logger = require('firebase-functions/logger');
 const copy = require('./generated/fleetCopy');
 const dropbox = require('./dropbox');
+const { searchablePdf } = require('./searchablePdf');
 
-const VEHICLE_PARTS = ['reminders', 'services', 'costs', 'inspections', 'defects', 'chains', 'chainLogs', 'checklistState', 'contents'];
+const VEHICLE_PARTS = ['reminders', 'services', 'costs', 'inspections', 'defects', 'chains', 'chainLogs', 'checklistState', 'contents', 'receipts'];
 const EQUIPMENT_PARTS = ['defects', 'lengthChanges'];
 /** Longer than the function may run, so a "running" copy older than this has died. */
 const LOCK_MS = 10 * 60_000;
@@ -79,41 +82,50 @@ function useTimeZone(zone) {
   } catch { process.env.TZ = 'America/New_York'; }
 }
 
-/** Sends photos that aren't in Dropbox yet, until `stopAt`. */
-async function sendPhotos({ client, bucket, folder, photos, stopAt }) {
-  // Each file's name ends with its photo's id, so a photo is recognised even if its truck was renamed.
-  const tag = (photo) => ` (${photo.photoId.slice(0, 8)}).jpg`;
+/** Sends the photos or receipts (`kind` is their folder) that aren't in Dropbox yet, until `stopAt`. */
+async function sendFiles({ client, bucket, folder, kind, files, stopAt, sentBefore }) {
+  // Each file's name ends with its id, so it's recognised even if its truck was renamed or its receipt read later.
+  const tag = (file) => ` (${file.id.slice(0, 8)})${file.name.slice(-4)}`;
   const existing = new Map();
-  for (const path of await client.list(`${folder}/Photos`)) {
-    const match = path.match(/ \([^()]{1,8}\)\.jpg$/i);
+  for (const path of await client.list(`${folder}/${kind}`)) {
+    const match = path.match(/ \([^()]{1,8}\)\.(jpg|pdf)$/i);
     if (match) existing.set(match[0], path);
   }
   const names = new Map();
-  const listed = (photo, path) => {
+  const listed = (file, path) => {
     const relative = path.slice(folder.length + 1);
-    names.set(photo.defectId, [...(names.get(photo.defectId) ?? []), relative]);
+    names.set(file.recordId, [...(names.get(file.recordId) ?? []), relative]);
   };
   const waiting = [];
-  for (const photo of photos) {
-    if (existing.has(tag(photo))) listed(photo, existing.get(tag(photo)));
-    else waiting.push(photo);
+  for (const file of files) {
+    const there = existing.get(tag(file));
+    // A receipt read, approved or corrected since the last copy is sent again with its new name and text.
+    if (there && !(sentBefore && file.changedAt > sentBefore)) listed(file, there);
+    else waiting.push(file);
   }
   let sent = 0;
   let missing = 0;
   const worker = async () => {
     while (waiting.length && Date.now() < stopAt) {
-      const photo = waiting.shift();
+      const file = waiting.shift();
       let bytes;
       try {
-        [bytes] = await bucket.file(photo.path).download();
+        [bytes] = await bucket.file(file.path).download();
       } catch (error) {
         if (error.code !== 404) throw error;
         missing++;
         continue;
       }
-      const path = `${folder}/${photo.name.replace(/\.jpg$/, tag(photo))}`;
+      if (file.text) bytes = await searchablePdf(bytes, file.text);
+      let path = `${folder}/${file.name.slice(0, -4)}${tag(file)}`;
+      const there = existing.get(tag(file));
+      if (there) {
+        // Stays in the folder it's in, even if the truck was renamed.
+        path = `${there.slice(0, there.lastIndexOf('/'))}${path.slice(path.lastIndexOf('/'))}`;
+        if (path !== there && !(await client.move(there, path))) path = there;
+      }
       await client.upload(path, bytes);
-      listed(photo, path);
+      listed(file, path);
       sent++;
     }
   };
@@ -122,8 +134,8 @@ async function sendPhotos({ client, bucket, folder, photos, stopAt }) {
 }
 
 /**
- * Copies one fleet. If there are too many new photos for one run, asks for another run to carry on.
- * `budgetMs` is how long it may spend sending photos. `onFailure` is told when copies start failing.
+ * Copies one fleet. If there are too many new files for one run, asks for another run to carry on.
+ * `budgetMs` is how long it may spend sending them. `onFailure` is told when copies start failing.
  */
 async function copyFleet({ db, bucket, fleetId, budgetMs = 6 * 60_000, onFailure = async () => {} }) {
   const started = Date.now();
@@ -155,11 +167,18 @@ async function copyFleet({ db, bucket, fleetId, budgetMs = 6 * 60_000, onFailure
 
     const data = await readFleet(db, fleetDoc);
     const { photos } = copy.photosToCopy(data);
-    const result = await sendPhotos({ client, bucket, folder, photos, stopAt: started + budgetMs });
+    const stopAt = started + budgetMs;
+    // One still being read gets a better name in a moment. If it's never read, it's copied a day later anyway.
+    const beingRead = new Set(data.vehicles.flatMap((v) => v.receipts)
+      .filter((r) => ['waiting', 'reading'].includes(r.status) && now - r.createdAt < 86_400_000).map((r) => r.id));
+    const receiptFiles = copy.receiptsToCopy(data).filter((file) => !beingRead.has(file.id));
+    // Receipts first: there are fewer, and they're the ones that matter to the books.
+    const receipts = await sendFiles({ client, bucket, folder, kind: 'Receipts', files: receiptFiles, stopAt, sentBefore: last.receiptsSentAt?.toDate() });
+    const result = await sendFiles({ client, bucket, folder, kind: 'Photos', files: photos, stopAt });
 
     const readme = copy.dropboxReadme(data.fleet.name, now);
     const zip = new copy.ZipBuilder(now);
-    for (const [name, text] of Object.entries(copy.spreadsheets(data, result.names))) {
+    for (const [name, text] of Object.entries(copy.spreadsheets(data, new Map([...result.names, ...receipts.names])))) {
       await client.upload(`${folder}/Spreadsheets/${name}`, text);
       await zip.add(`Spreadsheets/${name}`, text);
     }
@@ -171,11 +190,12 @@ async function copyFleet({ db, bucket, fleetId, budgetMs = 6 * 60_000, onFailure
     await client.upload(`${folder}/Read Me.txt`, readme);
 
     await finish({
+      ...(receipts.waiting ? {} : { receiptsSentAt: Timestamp.fromDate(now) }),
       state: 'ok', error: FieldValue.delete(), lastSuccessAt: Timestamp.now(), records: copy.countRecords(data),
-      photos: photos.length - result.waiting - result.missing, photosWaiting: result.waiting, photosMissing: result.missing,
+      photos: photos.length - result.waiting - result.missing, photosWaiting: result.waiting + receipts.waiting, photosMissing: result.missing + receipts.missing,
     });
-    logger.info('Dropbox copy done', { fleetId, photosSent: result.sent, photosWaiting: result.waiting, seconds: Math.round((Date.now() - started) / 1000) });
-    if (result.waiting && result.sent) {
+    logger.info('Dropbox copy done', { fleetId, photosSent: result.sent, receiptsSent: receipts.sent, waiting: result.waiting + receipts.waiting, seconds: Math.round((Date.now() - started) / 1000) });
+    if (result.waiting + receipts.waiting && result.sent + receipts.sent) {
       // Fails if it was disconnected meanwhile, which is fine.
       await connectionRef(db, fleetId).update({ requestedAt: FieldValue.serverTimestamp() }).catch(() => undefined);
     }

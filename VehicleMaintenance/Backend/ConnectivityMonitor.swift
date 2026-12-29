@@ -20,6 +20,7 @@ final class ConnectivityMonitor {
                 monitor.isOnline = online
                 if cameBack {
                     PhotoUploadQueue.shared.process()
+                    ReceiptUploadQueue.shared.process()
                 }
             }
         }
