@@ -201,7 +201,7 @@ jobs:
           current=$(npx firebase functions:secrets:access ANTHROPIC_API_KEY --project "$PROJECT_ID" 2>/dev/null || true)
           if [ "$current" != "$ANTHROPIC_API_KEY" ]; then
             if ! printf '%s' "$ANTHROPIC_API_KEY" | npx firebase functions:secrets:set ANTHROPIC_API_KEY --data-file=- --force --project "$PROJECT_ID"; then
-              echo "::error::Saving the Anthropic key failed. The usual cause is the github-deploy service account missing the Secret Manager Admin role. See the receipt scanning section of FIREBASE_SETUP.md."
+              echo "::error::Saving the Anthropic key failed. The usual cause is the github-deploy service account missing the Secret Manager Admin role on the ANTHROPIC_API_KEY secret. See the receipt scanning section of FIREBASE_SETUP.md."
               exit 1
             fi
           fi

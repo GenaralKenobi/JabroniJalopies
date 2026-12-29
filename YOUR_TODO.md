@@ -40,7 +40,7 @@ I can't see these settings, so if you've done them, tick them off and ignore the
 
 ### Receipt scanning (about 10 minutes)
 
-- [ ] Follow step 8 in [FIREBASE_SETUP.md](FIREBASE_SETUP.md): add the `ANTHROPIC_API_KEY` secret to this repository, and give `github-deploy` the **Secret Manager Admin** role.
+- [ ] Follow step 8 in [FIREBASE_SETUP.md](FIREBASE_SETUP.md): add the `ANTHROPIC_API_KEY` secret to this repository and to Google Secret Manager, and give `github-deploy` the **Secret Manager Admin** role on that one secret.
 - [ ] Scan a few real receipts from TestFlight, one of them in airplane mode, before telling the crew about it.
 
 ### Before rolling out to the crew
