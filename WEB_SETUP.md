@@ -44,9 +44,19 @@ Photos in **Your Own Copy** need the storage bucket to allow the website to down
 ## What's different from the app
 
 - **No notifications.** Instant defect alerts, reminders and the daily checklist reminder come through the iPhone app only.
-- **Offline is limited.** The website keeps working through brief signal drops and saves changes in the browser until they're sent, but **keep the page open until they've sent**: unlike the app, a closed browser tab can't send in the background.
+- **Offline, changes send only while the website is open.** After it's been opened once with signal, the website opens and works without it, and changes and photos stay on the phone. Unlike the app, a website can't send in the background, so **open it again once there's signal**; a blue bar shows until everything has gone.
+- **Use it from the Home Screen.** In regular Safari, the iPhone can clear a website's saved data, including unsent changes, after 7 days of using Safari without opening it. Sign in from the Home Screen icon: it keeps its own copy, separate from Safari's.
 - **Calendar:** "Add to My Calendar" downloads a calendar event. On iPhone, tap **Add** on the screen that opens.
 - A checklist saved for later on the website stays in that browser; it isn't shared with the app.
+
+## Without signal
+
+- **What's saved:** the website itself, every record that's been opened on that phone, and, once a day, each truck's lists and newest history (6 checklists, 10 problems, 10 services, 5 chain logs), without opening them.
+- **Photos:** the ones viewed or added on that phone, up to 100 MB. Managers' phones also save photos of open problems ahead of time.
+- **What needs signal:** signing in, deleting a truck or equipment, clearing out old records, leaving a fleet and deleting an account.
+- **Updates:** a new version downloads in the background and appears once the website has been fully closed and opened again.
+- **Someone who leaves:** remove them under Settings → Members. Their phone's saved copy is wiped the next time they open the website with signal.
+- **How it works:** `web/sw/sw.js` (the website), `web/src/data/offline.ts` (records) and `web/src/data/savedPhotos.ts` (photos). Saving photos needs `firebase/storage-cors.json` on the storage bucket, which **Deploy Firebase Rules** applies.
 
 ## Optional
 
@@ -55,4 +65,4 @@ Photos in **Your Own Copy** need the storage bucket to allow the website to down
 
 ## Tests
 
-Every change to `web/` runs **Website Build & Test** on GitHub: unit tests for the shared logic, a production build, and end-to-end tests where a manager and a newly invited driver do real tasks (checklists, problems with a photo, services, sign-offs, invites, equipment, chains) against the real security rules in the Firebase emulators. Screenshots are attached to each run.
+Every change to `web/` runs **Website Build & Test** on GitHub: unit tests for the shared logic, a production build, and end-to-end tests where a manager and a newly invited driver do real tasks (checklists, problems with a photo, services, sign-offs, invites, equipment, chains) against the real security rules in the Firebase emulators. Then `web/e2e/offline.cjs` cuts the connection and checks that the website opens, shows records, keeps changes and sends them afterwards. Screenshots are attached to each run.
