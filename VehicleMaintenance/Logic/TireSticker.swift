@@ -29,6 +29,18 @@ struct TireSticker: Equatable {
         var width: CGFloat = 0
     }
 
+    /// How far the photo is tilted, going by the slope of each piece of text. Longer text counts for more,
+    /// since short text such as "55" often comes back as level when it isn't.
+    static func tilt(_ slopes: [(angle: CGFloat, width: CGFloat)]) -> CGFloat {
+        let half = slopes.reduce(0) { $0 + $1.width } / 2
+        var passed: CGFloat = 0
+        for slope in slopes.sorted(by: { $0.angle < $1.angle }) {
+            passed += slope.width
+            if passed >= half { return slope.angle }
+        }
+        return 0
+    }
+
     /// Puts the pieces back into the sticker's rows, left to right, since each row belongs to one tire.
     static func rows(_ pieces: [Piece]) -> [[Piece]] {
         var rows: [[Piece]] = []
@@ -106,7 +118,7 @@ struct TireSticker: Equatable {
         let words = text.matches(of: #/\b(?:(FRONT|FRNT|FRT|FR|F|AVANT|AV|DELANTER[AO]S?)|(REAR|RER|RR|R|ARRIERE|ARR|AR|TRASER[AO]S?|TRAS)|(SPARE|SPR|SECOURS|REFACCION|REPUESTO))\b/#)
         return words.compactMap { match in
             // In "245/75 R 17" the R belongs to the tire size.
-            if match.output.0 == "R", text[..<match.range.lowerBound].contains(#/[0-9O]{3}\s?/\s?[0-9O]{2}\s?$/#) { return nil }
+            if match.output.0 == "R", text[..<match.range.lowerBound].contains(#/[0-9O]{3}\s?[/|]\s?[0-9O]{2}\s?$/#) { return nil }
             let position: Position = match.output.1 != nil ? .front : match.output.2 != nil ? .rear : .spare
             return (position, match.range)
         }
@@ -166,8 +178,8 @@ struct TireSticker: Equatable {
     }
 
     static func sizeMatches(in text: String) -> [(size: String, range: Range<String.Index>)] {
-        // P265/70R17, LT245/75R17E, T125/70D16, 225/70R19.5, 11R22.5. The camera often reads 0 as O.
-        text.matches(of: #/(?:(LT|ST|P|T)\s?)?([0-9O]{3})\s?/\s?([0-9O]{2})\s?(ZR|R|D|B)\s?([0-9O]{2}(?:\.5)?)(LT|[C-H]\b)?|\b([0-9]{1,2}(?:\.[0-9]{2})?R[0-9]{2}\.5)/#)
+        // P265/70R17, LT245/75R17E, T125/70D16, 225/70R19.5, 11R22.5. The camera often reads 0 as O, and sometimes / as |.
+        text.matches(of: #/(?:(LT|ST|P|T)\s?)?([0-9O]{3})\s?[/|]\s?([0-9O]{2})\s?(ZR|R|D|B)\s?([0-9O]{2}(?:\.5)?)(LT|[C-H]\b)?|\b([0-9]{1,2}(?:\.[0-9]{2})?R[0-9]{2}\.5)/#)
             .map { match in
                 let output = match.output
                 if let short = output.7 { return (String(short), match.range) }

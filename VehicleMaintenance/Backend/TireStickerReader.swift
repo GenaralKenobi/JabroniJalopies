@@ -32,11 +32,10 @@ enum TireStickerReader {
         // Vision's positions run from 0 to 1 with y going up.
         func point(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * imageSize.width, y: (1 - p.y) * imageSize.height) }
         // Straighten a tilted photo, going by the slope of the text, so each row lines up.
-        let slopes = results.map { result -> CGFloat in
+        let angle = TireSticker.tilt(results.map { result in
             let left = point(result.bottomLeft), right = point(result.bottomRight)
-            return atan2(right.y - left.y, right.x - left.x)
-        }.sorted()
-        let angle = slopes.isEmpty ? 0 : slopes[slopes.count / 2]
+            return (angle: atan2(right.y - left.y, right.x - left.x), width: hypot(right.x - left.x, right.y - left.y))
+        })
         let straighten = CGAffineTransform(rotationAngle: -angle)
         return results.compactMap { result in
             guard let text = result.topCandidates(1).first?.string else { return nil }

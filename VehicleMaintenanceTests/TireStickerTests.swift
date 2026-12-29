@@ -137,6 +137,16 @@ struct TireStickerTests {
         #expect(joined.rear == .init(size: "LT235/80R17", pressure: 80))
     }
 
+    @Test func slashReadAsBar() {
+        #expect(TireSticker.sizes(in: "LT245|75R17E") == ["LT245/75R17E"])
+        #expect(TireSticker(rows: ["FRONT LT245|75 R 17 55 PSI", "REAR LT245/75 R 17 80 PSI"]).rear.pressure == 80)
+    }
+
+    @Test func tiltGoesByLongText() {
+        #expect(TireSticker.tilt([(0, 73), (0, 76), (0, 111), (0, 139), (0.06, 1553), (0.058, 1158)]) == 0.058)
+        #expect(TireSticker.tilt([]) == 0)
+    }
+
     @Test func columnsWithOtherNumbersAround() {
         let label = sticker([
             [(0, "SEATING"), (300, "FRONT 2"), (600, "REAR 3")],
