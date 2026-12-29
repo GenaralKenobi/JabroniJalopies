@@ -6,6 +6,7 @@
     { "collectionGroup": "defects", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "services", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "costs", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "receipts", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "chainLogs", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "lengthChanges", "fieldPath": "expireAt", "ttl": true, "indexes": [] }
   ]

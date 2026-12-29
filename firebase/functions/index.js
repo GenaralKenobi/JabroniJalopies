@@ -1,15 +1,21 @@
+// Three jobs: instant defect alerts, telling managers a scanned receipt was read (../receipts reads
+// them), and nightly copies to Dropbox (at the bottom).
+//
 // Instant defect alerts: when a defect is reported on a vehicle or a chainsaw/rope,
 // send a push notification to the fleet's managers (except whoever reported it).
 //
 // Devices register themselves at users/{uid}/devices/{token} (see the app's
 // PushRegistration). Only managers' phones register.
 
-const { onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
+const { getStorage } = require('firebase-admin/storage');
 const logger = require('firebase-functions/logger');
-const { buildAlert, isDeadTokenError, chunk } = require('./alerts');
+const { buildAlert, buildReceiptAlert, isDeadTokenError, chunk } = require('./alerts');
+const { connectionRef, copyFleet, disconnected, requestAll } = require('./dropboxCopy');
 
 initializeApp();
 
@@ -107,4 +113,75 @@ exports.onEquipmentDefect = onDocumentCreated(
     });
     await send(devices, { title, body, data: { fleetId, equipmentId, defectId, kind: 'equipmentDefect' } });
   },
+);
+
+// A scanned receipt finished being read (see ../receipts). Every manager is told, including the one
+// who scanned it: reading takes a minute, or happens later if the phone had no signal.
+exports.onReceiptRead = onDocumentUpdated(
+  { document: 'fleets/{fleetId}/vehicles/{vehicleId}/receipts/{receiptId}', region: REGION },
+  async (event) => {
+    const { fleetId, vehicleId, receiptId } = event.params;
+    const before = event.data?.before.data();
+    const receipt = event.data?.after.data();
+    if (before?.status !== 'reading' || !['needsReview', 'failed'].includes(receipt?.status)) return;
+    const db = getFirestore();
+    const [vehicle, devices] = await Promise.all([
+      db.doc(`fleets/${fleetId}/vehicles/${vehicleId}`).get(),
+      managerDevices(db, fleetId),
+    ]);
+    const { title, body } = buildReceiptAlert({
+      vehicleName: vehicle.get('name') || [vehicle.get('make'), vehicle.get('model')].filter(Boolean).join(' '),
+      receipt,
+    });
+    await send(devices, { title, body, data: { fleetId, vehicleId, receiptId, kind: 'receipt' } });
+  },
+);
+
+// ---------- Copies to Dropbox ----------
+// A manager connects Dropbox on the website, which saves fleets/{id}/integrations/dropbox. Connecting,
+// "Copy Now" and the nightly run all set its `requestedAt`, and that starts a copy (see dropboxCopy.js).
+
+/** Tells every manager about a change to the copies, so nobody can stop the backups without the others knowing. */
+async function tellManagers(db, fleetId, title, body) {
+  const fleet = await db.doc(`fleets/${fleetId}`).get();
+  if (!fleet.exists) return;
+  await send(await managerDevices(db, fleetId), { title: `${title}: ${fleet.get('name') ?? 'your fleet'}`, body, data: { fleetId, kind: 'backup' } });
+}
+
+exports.onDropboxConnection = onDocumentWritten(
+  { document: 'fleets/{fleetId}/integrations/dropbox', region: REGION, timeoutSeconds: 540, memory: '1GiB', concurrency: 1, maxInstances: 5 },
+  async (event) => {
+    const { fleetId } = event.params;
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    const db = getFirestore();
+    if (!after) {
+      if (!before) return;
+      await disconnected({ db, fleetId, connection: before });
+      await tellManagers(db, fleetId, 'Dropbox copies turned off', 'Someone disconnected Dropbox. Files already there are safe. Reconnect under Data & Storage on the website.');
+      return;
+    }
+    if (before?.refreshToken !== after.refreshToken) {
+      const person = await db.doc(`fleets/${fleetId}/members/${after.connectedBy}`).get();
+      await tellManagers(db, fleetId, 'Dropbox copies turned on', `${person.get('displayName') ?? 'A manager'} connected their Dropbox. It gets all of the fleet's records every night.`);
+    }
+    if (before?.requestedAt && after.requestedAt?.isEqual(before.requestedAt)) return;
+    await copyFleet({
+      db, bucket: getStorage().bucket(), fleetId,
+      onFailure: (message) => tellManagers(db, fleetId, 'Dropbox copy failed', message),
+    });
+  },
+);
+
+exports.nightlyDropboxCopies = onSchedule(
+  { schedule: '30 2 * * *', timeZone: 'America/New_York', region: REGION },
+  async () => {
+    logger.info('Nightly Dropbox copies', { fleets: await requestAll(getFirestore()) });
+  },
+);
+
+// Deleting a fleet (from the app or the website) also ends its Dropbox connection.
+exports.onFleetDeleted = onDocumentDeleted(
+  { document: 'fleets/{fleetId}', region: REGION },
+  async (event) => { await connectionRef(getFirestore(), event.params.fleetId).delete(); },
 );

@@ -11,7 +11,7 @@ enum DemoConfig {
         #endif
     }
 
-    /// vehicle, specs, checklist, truckchains, equipment-detail, members, storage, checklists, equipment, chains, quickdefect
+    /// vehicle, specs, checklist, truckchains, equipment-detail, receipt, members, storage, checklists, equipment, chains, quickdefect
     static var screen: String? {
         #if DEBUG
         return UserDefaults.standard.string(forKey: "demoScreen")

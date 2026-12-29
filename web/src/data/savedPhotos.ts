@@ -1,5 +1,6 @@
 import { getDownloadURL, ref } from 'firebase/storage';
 import { fb } from './firebase';
+import { signal } from './signal';
 import { photosToRemove } from '../logic/logic';
 
 // Copies of uploaded defect photos kept on the phone, so they can be seen without signal
@@ -64,7 +65,7 @@ class SavedPhotos {
       return URL.createObjectURL(saved.blob);
     }
     // Firebase would keep trying for two minutes.
-    if (!navigator.onLine) throw new Error('No connection.');
+    if (!signal.online) throw new Error('No connection.');
     const url = await getDownloadURL(ref(fb().storage, path));
     const blob = await fetch(url).then((r) => (r.ok ? r.blob() : undefined)).catch(() => undefined);
     if (!blob) return url;

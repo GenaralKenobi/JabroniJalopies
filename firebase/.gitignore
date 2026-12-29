@@ -5,3 +5,4 @@ storage-debug.log
 firebase-debug.log
 ui-debug.log
 web-dist
+functions/generated/

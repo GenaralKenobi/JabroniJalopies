@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { session } from './data/session';
 import { saveOfflineCopy } from './data/offline';
+import { signal } from './data/signal';
 import { useObservable } from './data/store';
 import type { FleetStore } from './data/fleet';
 import { ErrorToast, LoadingScreen } from './ui/kit';
@@ -57,15 +58,15 @@ function useOfflineCopy(fleet: FleetStore) {
     let stopped = false;
     let running = false;
     const save = async () => {
-      if (running || !navigator.onLine) return;
+      if (running || !signal.online) return;
       running = true;
       await saveOfflineCopy(fleet, () => stopped).catch(() => undefined);
       running = false;
     };
     const first = setTimeout(save, 3000);
     const hourly = setInterval(save, 3600_000);
-    window.addEventListener('online', save);
-    return () => { stopped = true; clearTimeout(first); clearInterval(hourly); window.removeEventListener('online', save); };
+    const unsubscribe = signal.subscribe(save);
+    return () => { stopped = true; clearTimeout(first); clearInterval(hourly); unsubscribe(); };
   }, [fleet, ready]);
 }
 

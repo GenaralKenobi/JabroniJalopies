@@ -1,8 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Banner, Field, Page, Row, Section, ToggleRow, confirmAction, fromDateInput, toDateInput, useFleet, useOnline, useSafeNavigate } from '../ui/kit';
 import { session } from '../data/session';
 import { friendlyError } from '../data/store';
 import { photoQueue } from '../data/photos';
+import { onSnapshot } from 'firebase/firestore';
+import { connectDropbox, copyToDropboxNow, disconnectDropbox, dropboxLink, type DropboxStatus } from '../data/dropbox';
+import { docData } from '../data/convert';
+import { P } from '../data/paths';
+import { makeFleetCopy, saveFile, type FleetCopy } from '../data/fleetCopy';
 import { useObservable } from '../data/store';
 import {
   deleteRecordsBefore, renameFleet, setChecklistReminder, setDistanceUnit, setPhotosEnabled, updateMyProfile,
@@ -173,6 +178,8 @@ export function DataStoragePage() {
         <div className="pad"><div>Records</div><div className="caption">{records} records · about {formatBytes(dbBytes)} of {formatBytes(DATABASE_ALLOWANCE)}</div>{bar(dbFraction)}</div>
       </Section>
       <Section><div className="row"><span className="subtitle">🕘 Records are deleted automatically 5 years after they're created (defects: 5 years after they're closed).</span></div></Section>
+      {fleet.isManager && <DownloadCopySection photoBytes={photoBytes} />}
+      {fleet.isManager && <DropboxSection />}
       <Section header="Free Up Space" footer={online ? 'Deletes completed checklists, closed defects with their photos, reviewed service records, chain logs and reviewed rope changes from before this date. Open defects and anything awaiting approval are kept.' : 'Needs a connection.'}>
         <Field label="Delete before"><input type="date" className="right" max={toDateInput(new Date())} value={toDateInput(cutoff)} onChange={(e) => { const d = fromDateInput(e.target.value); if (d) setCutoff(d); }} /></Field>
         <Row className="destructive" chevron={false} disabled={working || !online} onClick={async () => {
@@ -187,5 +194,118 @@ export function DataStoragePage() {
         {result && <div className="row"><span className="subtitle">{result}</span></div>}
       </Section>
     </Page>
+  );
+}
+
+/** "Download a Copy": every record and photo in the open fleet, as one zip the manager keeps. */
+function DownloadCopySection({ photoBytes }: { photoBytes: number }) {
+  const fleet = useFleet();
+  const online = useOnline();
+  const [photos, setPhotos] = useState(true);
+  const [progress, setProgress] = useState<string>();
+  const [error, setError] = useState<string>();
+  const [copy, setCopy] = useState<FleetCopy>();
+  const running = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => running.current?.abort(), []);
+
+  async function make() {
+    const controller = new AbortController();
+    running.current = controller;
+    setCopy(undefined);
+    setError(undefined);
+    setProgress('Reading records…');
+    try {
+      const made = await makeFleetCopy(fleet.fleetId, photos, controller.signal, setProgress);
+      setCopy(made);
+    } catch (e) {
+      if (!controller.signal.aborted) setError(`Couldn't make the copy. ${friendlyError(e)}`);
+    }
+    if (running.current === controller) setProgress(undefined);
+  }
+
+  const s = copy?.summary;
+  const left = s && s.photosWanted ? s.missingPhotos + s.notUploaded : 0;
+  return (
+    <Section header="Your Own Copy" footer={online
+      ? `Makes one zip file of everything in ${fleet.fleet?.name ?? 'this fleet'}: spreadsheets of every record, plus photos of problems. Keep it anywhere, such as Dropbox. It includes contact details and costs, so keep it private. Stay on this page until it's ready.${photos && photoBytes > 500_000_000 ? ' With this many photos, a computer on Wi-Fi works best.' : ''}`
+      : 'Needs a connection.'}>
+      <ToggleRow label="Include Photos" detail={photoBytes ? `About ${formatBytes(photoBytes)}` : undefined} checked={photos} disabled={!!progress}
+        onChange={(v) => { setPhotos(v); setCopy(undefined); }} />
+      {progress
+        ? <Row className="accent" chevron={false} onClick={() => { running.current?.abort(); setProgress(undefined); }} value="Cancel">{progress}</Row>
+        : <Row className="accent" chevron={false} disabled={!online} onClick={make}>{copy ? 'Make a New Copy' : 'Make a Copy'}</Row>}
+      {copy && s && (
+        <>
+          <div className="row"><span className="subtitle">
+            Ready: {s.records} records{s.photosWanted ? ` and ${s.photos} photo${s.photos === 1 ? '' : 's'}` : ''}, {formatBytes(copy.file.size)}.
+            {left > 0 && ` ${left} photo${left === 1 ? '' : 's'} couldn't be included; Read Me.txt in the copy says why.`}
+          </span></div>
+          <div className="pad"><button className="btn" onClick={() => saveFile(copy.file)}>Save Copy</button></div>
+        </>
+      )}
+      {error && <div className="row"><span className="subtitle">{error}</span></div>}
+    </Section>
+  );
+}
+
+/** Nightly copies to a manager's Dropbox. The copying itself happens on the server, not in this browser. */
+function DropboxSection() {
+  const fleet = useFleet();
+  const online = useOnline();
+  const [status, setStatus] = useState<DropboxStatus>();
+  const [loaded, setLoaded] = useState(false);
+  const [link, setLink] = useState<string>();
+  const [code, setCode] = useState('');
+  const [working, setWorking] = useState(false);
+  const [message, setMessage] = useState<string>();
+  useEffect(() => onSnapshot(P.dropboxStatus(fleet.fleetId), (snapshot) => {
+    setStatus(snapshot.exists() ? docData<DropboxStatus>(snapshot) : undefined);
+    if (snapshot.exists()) setMessage(undefined);
+    setLoaded(true);
+  }, () => setLoaded(false)), [fleet.fleetId]);
+
+  async function run(action: () => Promise<unknown>, done?: string) {
+    setWorking(true);
+    setMessage(undefined);
+    try { await action(); setMessage(done); } catch (e) { setMessage(friendlyError(e)); }
+    setWorking(false);
+  }
+
+  if (!loaded) return null;
+  // A copy that stopped without finishing leaves "running" behind; the server allows itself 10 minutes.
+  const running = status?.state === 'running' && Date.now() - (status.startedAt?.getTime() ?? 0) < 10 * 60_000;
+  const time = (d: Date) => d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return (
+    <Section header="Automatic Dropbox Copy" footer={status
+      ? `Copies every night to Dropbox${status.folder ? `, in Apps → your app's folder → ${status.folder.slice(1)}` : ''}. Daily copies go back a month, in case something is deleted by mistake.`
+      : 'Copies all of this fleet\'s records and new photos of problems to your Dropbox every night. It can only see its own folder there. The copy includes contact details and costs.'}>
+      {status ? (
+        <>
+          <div className="row"><span className="subtitle">
+            {running ? 'Copying now…' : status.lastSuccessAt ? `Last copy: ${time(status.lastSuccessAt)}. ${status.records ?? 0} records, ${status.photos ?? 0} photo${status.photos === 1 ? '' : 's'}.` : 'No copy finished yet.'}
+            {!!status.photosWaiting && ` ${status.photosWaiting} photos still to send.`}
+            {status.connectedByName && ` Connected by ${status.connectedByName}.`}
+          </span></div>
+          {!running && status.state === 'error' && status.error && <div className="row"><span className="subtitle">⚠︎ {status.error}</span></div>}
+          <Row className="accent" chevron={false} disabled={working || running || !online} onClick={() => run(() => copyToDropboxNow(fleet.fleetId), 'Starting a copy…')}>Copy Now</Row>
+          <Row className="destructive" chevron={false} disabled={working || !online} onClick={() => {
+            if (confirmAction('Stop copying to Dropbox? Files already there stay, and the other managers are told.')) run(() => disconnectDropbox(fleet.fleetId));
+          }}>Disconnect Dropbox</Row>
+        </>
+      ) : link ? (
+        <>
+          <div className="row"><a className="accent" href={link} target="_blank" rel="noreferrer">1. Open Dropbox, tap Allow and copy the code</a></div>
+          <Field label="2. Code"><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Paste it here" autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} /></Field>
+          <div className="pad"><button className="btn" disabled={!code.trim() || working || !online} onClick={() => run(async () => {
+            await connectDropbox(fleet.fleetId, fleet.uid, code);
+            setCode('');
+            setLink(undefined);
+          }, 'Connected. The first copy starts in a minute or so.')}>{working ? 'Connecting…' : 'Connect'}</button></div>
+        </>
+      ) : (
+        <Row className="accent" chevron={false} disabled={working || !online} onClick={() => run(async () => setLink(await dropboxLink()))}>Connect Dropbox</Row>
+      )}
+      {message && <div className="row"><span className="subtitle">{message}</span></div>}
+    </Section>
   );
 }

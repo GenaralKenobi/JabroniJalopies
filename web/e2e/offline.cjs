@@ -10,6 +10,7 @@ const path = require('path');
 const DIST = path.join(__dirname, '../dist-emulator');
 const OUT = path.join(__dirname, 'shots');
 const PHOTO = path.join(__dirname, 'photo.jpg');
+const STUCK = /:(9099|8080|9199)\/|sw\.js\?check/;
 const PORT = 5174;
 const BASE = `http://127.0.0.1:${PORT}`;
 const FIRESTORE = 'http://127.0.0.1:8080/v1/projects/demo-maintenance/databases/(default)/documents/fleets/demo-fleet';
@@ -71,6 +72,18 @@ const photoShows = (page) => page.waitForFunction(() => {
     page.on('pageerror', (e) => { throw e; });
     await page.goto(BASE + where);
   }
+  /** Sign-ins last an hour before they need renewing. */
+  const makeSignInOld = () => page.evaluate(() => new Promise((resolve) => {
+    const request = indexedDB.open('firebaseLocalStorageDb');
+    request.onsuccess = () => {
+      const tx = request.result.transaction('firebaseLocalStorage', 'readwrite');
+      const store = tx.objectStore('firebaseLocalStorage');
+      store.getAll().onsuccess = (e) => e.target.result.forEach((row) => {
+        if (row.value?.stsTokenManager) { row.value.stsTokenManager.expirationTime = 1; store.put(row); }
+      });
+      tx.oncomplete = () => { request.result.close(); resolve(); };
+    };
+  }));
   async function reportProblem(title) {
     await page.getByText('Van 7').first().click();
     await page.getByText('Report a Problem').click();
@@ -109,20 +122,23 @@ const photoShows = (page) => page.waitForFunction(() => {
       });
     }));
 
-    step = 'opens with no signal, hours later';
-    // Sign-ins last an hour before they need renewing: make this one old.
-    await page.evaluate(() => new Promise((resolve) => {
-      const request = indexedDB.open('firebaseLocalStorageDb');
-      request.onsuccess = () => {
-        const tx = request.result.transaction('firebaseLocalStorage', 'readwrite');
-        const store = tx.objectStore('firebaseLocalStorage');
-        store.getAll().onsuccess = (e) => e.target.result.forEach((row) => {
-          if (row.value?.stsTokenManager) { row.value.stsTokenManager.expirationTime = 1; store.put(row); }
-        });
-        tx.oncomplete = () => { request.result.close(); resolve(); };
-      };
-    }));
+    step = 'opens quickly when the signal is stuck';
+    await makeSignInOld();
     await page.close();
+
+    // Bars but no working internet, or an iPhone in Airplane Mode that says it's online: requests
+    // get no answer at all.
+    await context.route(STUCK, () => {});
+    await openWebsite(context);
+    await page.getByText('Van 12').first().waitFor({ timeout: 8_000 });
+    assert(await page.evaluate(() => navigator.onLine), 'the browser should think it is online');
+    await page.getByText("You're offline").first().waitFor({ timeout: 10_000 });
+    await context.unroute(STUCK);
+    await page.getByText("You're offline").first().waitFor({ state: 'hidden', timeout: 25_000 });
+    await makeSignInOld();
+    await page.close();
+
+    step = 'opens with no signal, hours later';
     await context.setOffline(true);
     await shutDown();
     await openWebsite(context);

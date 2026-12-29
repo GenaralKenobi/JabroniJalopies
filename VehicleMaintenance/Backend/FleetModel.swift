@@ -29,6 +29,8 @@ final class FleetModel {
     private(set) var reminders: [String: [Reminder]] = [:]
     private(set) var openDefects: [String: [Defect]] = [:]
     private(set) var pendingServices: [String: [ServiceRecord]] = [:]
+    /// Scanned receipts not dealt with yet: everyone's for managers, their own for drivers.
+    private(set) var openReceipts: [String: [ScannedReceipt]] = [:]
     /// Chain sizes and counts, keyed by vehicle id.
     private(set) var chainInventories: [String: ChainInventory] = [:]
     /// When repeating checklist items were last done, keyed by vehicle id (from each truck's document).
@@ -62,7 +64,7 @@ final class FleetModel {
     @ObservationIgnored private var allChainsWatchers = 0
     @ObservationIgnored private var memberListWatchers = 0
 
-    enum VehicleFeed: Hashable { case defects, reminders, pendingServices, chains }
+    enum VehicleFeed: Hashable { case defects, reminders, pendingServices, chains, receipts }
     enum EquipmentFeed: Hashable { case defects, lengthChanges }
     private var stopped = false
     private var verifyingAccess = false
@@ -550,7 +552,7 @@ final class FleetModel {
         // A missing summary means "unknown", so load to find out.
         if watched || isManager || (vehicle.summary?.openDefects ?? 1) != 0 { feeds.insert(.defects) }
         if watched || isManager || allRemindersWatchers > 0 { feeds.insert(.reminders) }
-        if watched || isManager { feeds.insert(.pendingServices) }
+        if watched || isManager { feeds.formUnion([.pendingServices, .receipts]) }
         if watched || allChainsWatchers > 0 { feeds.insert(.chains) }
         return feeds
     }
@@ -581,6 +583,7 @@ final class FleetModel {
         case .reminders: reminders[vehicleId] = nil
         case .pendingServices: pendingServices[vehicleId] = nil
         case .chains: chainInventories[vehicleId] = nil
+        case .receipts: openReceipts[vehicleId] = nil
         }
     }
 
@@ -614,6 +617,15 @@ final class FleetModel {
                 MainActor.assumeIsolated {
                     self?.chainInventories[vehicleId] = try? snapshot?.data(as: ChainInventory.self)
                 }
+            }
+        case .receipts:
+            var query = FS.receipts(fleetId, vehicleId).whereField("status", in: ReceiptStatus.open.map(\.rawValue))
+            // The security rules let drivers ask only for their own.
+            if !isManager { query = query.whereField("createdBy", isEqualTo: uid) }
+            return firestoreListen(query) { [weak self] (items: [ScannedReceipt], _) in
+                guard let self else { return }
+                openReceipts[vehicleId] = items.sorted { $0.createdAt > $1.createdAt }
+                refreshSavedPhotosSoon()
             }
         }
     }
@@ -745,9 +757,15 @@ extension FleetModel {
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled, let self else { return }
             let defects = Array(openDefects.values.joined()) + Array(equipmentDefects.values.joined())
-            let paths = Set(defects.flatMap { defect in
+            var paths = Set(defects.flatMap { defect in
                 defect.photos.values.compactMap { $0.status == .uploaded ? $0.path : nil }
             })
+            if isManager {
+                // Receipts to review too, so they can be approved without signal.
+                for (vehicleId, receipts) in openReceipts {
+                    paths.formUnion(receipts.map { $0.pdfPath(fleetId: self.fleetId, vehicleId: vehicleId) })
+                }
+            }
             PhotoCache.shared.keepOpenDefectPhotos(paths, download: isManager)
         }
     }

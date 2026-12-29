@@ -45,6 +45,14 @@ jobs:
           npm ci
           npm test
 
+      - name: Test the receipt reader
+        working-directory: firebase/receipts
+        run: |
+          npm ci
+          npm test
+          cd ..
+          npx firebase emulators:exec --only firestore,storage --project demo-maintenance 'npm --prefix receipts run test:emulator'
+
   build-and-test:
     name: Build, unit tests and screenshots
     runs-on: macos-latest
@@ -225,6 +233,7 @@ jobs:
           shoot 10-checklists light -initialTab settings -demoScreen checklists
           WAIT=12 shoot 11-truck-chains light -initialTab fleet -demoScreen truckchains
           shoot 12-rope light -initialTab fleet -demoScreen equipment-detail
+          WAIT=12 shoot 12b-receipt light -initialTab fleet -demoScreen receipt
           shoot 13-chain-totals light -initialTab settings -demoScreen chains
           shoot 14-equipment light -initialTab settings -demoScreen equipment
           shoot 15-fleet-dark dark -initialTab fleet
