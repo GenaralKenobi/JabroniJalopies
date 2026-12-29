@@ -1,7 +1,8 @@
 import { doc, increment, updateDoc } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { ref, uploadBytes } from 'firebase/storage';
 import { fb } from './firebase';
 import type { FleetStore } from './fleet';
+import { savedPhotos } from './savedPhotos';
 import { P } from './paths';
 import { Observable, errors } from './store';
 import { photoPath, type DefectOwner } from '../logic/model';
@@ -38,6 +39,7 @@ class PhotoQueue extends Observable {
   pending: Job[] = [];
   lastError: string | undefined;
   private uploading = false;
+  private refused = false;
   /** Local copies of waiting photos, so they show straight away on this device. */
   private localUrls = new Map<string, string>();
 
@@ -50,6 +52,9 @@ class PhotoQueue extends Observable {
     this.changed();
     this.process();
     window.addEventListener('online', () => this.process());
+    // A weak signal often doesn't count as offline, so 'online' may never fire. Refused photos
+    // aren't retried here, since a photo is dropped after being refused 10 times.
+    setInterval(() => { if (!this.refused) this.process(); }, 30_000);
   }
 
   localUrl(photoId: string): string | undefined {
@@ -71,6 +76,7 @@ class PhotoQueue extends Observable {
   async process() {
     if (this.uploading || !this.pending.length || !fb().auth.currentUser) return;
     this.uploading = true;
+    this.refused = false;
     try {
       for (const job of [...this.pending]) {
         try {
@@ -84,6 +90,7 @@ class PhotoQueue extends Observable {
             : 'A photo is waiting to upload. It will try again when you have signal.';
           const permanent = code.includes('unauthorized') || code.includes('unauthenticated') || code.includes('bucket-not-found');
           if (!permanent) break;
+          this.refused = true;
           job.attempts++;
           if (job.attempts >= 10) {
             await this.finish(job);
@@ -102,6 +109,7 @@ class PhotoQueue extends Observable {
   private async upload(job: Job) {
     const path = photoPath(job.fleetId, job.owner, job.defectId, job.photoId);
     await uploadBytes(ref(fb().storage, path), job.blob, { contentType: 'image/jpeg' });
+    await savedPhotos.store(path, job.blob);
     const defects = job.owner.kind === 'vehicle' ? P.defects(job.fleetId, job.owner.id) : P.equipmentDefects(job.fleetId, job.owner.id);
     updateDoc(doc(defects, job.defectId), {
       [`photos.${job.photoId}.status`]: 'uploaded',
@@ -135,9 +143,10 @@ export function enqueuePhotos(s: FleetStore, photos: { photoId: string; blob: Bl
 }
 
 const urlCache = new Map<string, Promise<string>>();
+/** An address to show a photo from, made once per photo while the website is open. */
 export function photoUrl(path: string): Promise<string> {
   if (!urlCache.has(path)) {
-    const promise = getDownloadURL(ref(fb().storage, path));
+    const promise = savedPhotos.show(path);
     promise.catch(() => urlCache.delete(path));
     urlCache.set(path, promise);
   }

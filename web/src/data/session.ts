@@ -4,7 +4,7 @@ import {
   type User,
 } from 'firebase/auth';
 import {
-  clearIndexedDbPersistence, deleteDoc, getDocs, onSnapshot, query, serverTimestamp, terminate, updateDoc, where,
+  clearIndexedDbPersistence, deleteDoc, getDocs, getDocsFromServer, onSnapshot, query, serverTimestamp, terminate, updateDoc, where,
   writeBatch, type Unsubscribe,
 } from 'firebase/firestore';
 import { docData, toFirestore } from './convert';
@@ -12,6 +12,9 @@ import { fb, usingEmulator } from './firebase';
 import { P } from './paths';
 import { Observable, errors, inBackground, noteLoadingProblem } from './store';
 import { FleetStore } from './fleet';
+import { savedPhotos } from './savedPhotos';
+import { hasUnsentChanges } from './offline';
+import { photoQueue } from './photos';
 import type { Invite, Member, Membership, Role } from '../logic/model';
 import { deleteFleetData } from './deleter';
 import { collection as _collection, doc as _doc } from 'firebase/firestore';
@@ -32,11 +35,17 @@ class Session extends Observable {
   private static selectedKey = 'selectedFleetId';
 
   start() {
+    try {
+      if (sessionStorage.getItem('lostAccess')) errors.show(LOST_ACCESS);
+      sessionStorage.removeItem('lostAccess');
+    } catch { /* storage unavailable */ }
     onAuthStateChanged(fb().auth, (user) => {
       const changedUser = user?.uid !== this.user?.uid;
       this.user = user;
       this.loading = false;
       if (changedUser) this.restart();
+      // Photos left from last time can only upload once we know who's signed in.
+      if (user) photoQueue.process();
       this.changed();
     });
   }
@@ -113,11 +122,13 @@ class Session extends Observable {
   }
 
   private lostAccess(fleetId: string) {
-    inBackground(deleteDoc(docRefMembership(this.uid, fleetId)), 'Tidying up');
+    const tidied = deleteDoc(docRefMembership(this.uid, fleetId));
+    inBackground(tidied, 'Tidying up');
+    tidied.then(() => wipeAfterLosingAccess()).catch(() => undefined);
     if (this.fleet?.fleetId === fleetId) {
       this.fleet.stop();
       this.fleet = undefined;
-      errors.show('You no longer have access to that fleet.');
+      errors.show(LOST_ACCESS);
       const next = this.memberships.find((m) => m.id !== fleetId)?.id;
       if (next) this.select(next);
     }
@@ -157,8 +168,16 @@ class Session extends Observable {
     try { await sendPasswordResetEmail(fb().auth, email.trim()); } catch (e) { throw friendlyAuth(e); }
   }
 
-  /** Signs out and wipes this browser's copy of the fleet's data. */
+  /** Signs out (after a warning if work would be lost) and wipes this browser's copy of the fleet's data. */
   async signOut() {
+    const unsent = [
+      await hasUnsentChanges() && 'changes that haven\'t been sent',
+      photoQueue.pending.length > 0 && `${photoQueue.pending.length} photo(s) waiting to upload`,
+    ].filter(Boolean).join(' and ');
+    if (unsent && !window.confirm(`This phone has ${unsent}. Signing out now will lose them. Sign out anyway?`)) return;
+    if (!unsent && !navigator.onLine
+      && !window.confirm("You're offline, and signing back in needs signal. Sign out anyway?")) return;
+    await photoQueue.clear();
     this.fleet?.stop();
     await firebaseSignOut(fb().auth).catch(() => undefined);
     await clearBrowserCopy();
@@ -221,7 +240,7 @@ class Session extends Observable {
 
   /** Leaves a fleet. Past inspections stay in the fleet's records. Needs a connection. */
   async leave(fleetId: string) {
-    const members = (await getDocs(P.members(fleetId))).docs.map((d) => docData<Member>(d));
+    const members = (await getDocsFromServer(P.members(fleetId))).docs.map((d) => docData<Member>(d));
     const managers = members.filter((m) => m.role === 'manager');
     if (managers.length === 1 && managers[0].id === this.uid && members.length > 1) {
       throw new Error("You're the only manager. Make someone else a manager before leaving.");
@@ -244,7 +263,7 @@ class Session extends Observable {
   async deleteAccount(password: string) {
     await this.reauthenticate(password);
     for (const membership of this.memberships) {
-      const members = (await getDocs(P.members(membership.id))).docs.map((d) => docData<Member>(d));
+      const members = (await getDocsFromServer(P.members(membership.id))).docs.map((d) => docData<Member>(d));
       const managers = members.filter((m) => m.role === 'manager');
       if (managers.length === 1 && managers[0].id === this.uid && members.length > 1) {
         throw new Error(`You're the only manager of ${membership.fleetName}. Make someone else a manager first.`);
@@ -269,11 +288,25 @@ const updateRefs = {
 
 const docRefMembership = (uid: string, fleetId: string) => _doc(P.memberships(uid), fleetId);
 
+const LOST_ACCESS = 'You no longer have access to that fleet.';
+
+/**
+ * Someone removed from a fleet shouldn't keep its records and photos on their phone. The saved copy
+ * can't be cleared for one fleet only, so any other fleets download again. Skipped if other work is
+ * still waiting to be sent.
+ */
+async function wipeAfterLosingAccess() {
+  if (photoQueue.pending.length || await hasUnsentChanges()) return;
+  try { sessionStorage.setItem('lostAccess', '1'); } catch { /* storage unavailable */ }
+  await clearBrowserCopy();
+}
+
 async function clearBrowserCopy() {
   try {
     await terminate(fb().db);
     await clearIndexedDbPersistence(fb().db);
   } catch { /* not fatal */ }
+  await savedPhotos.clear();
   try { localStorage.clear(); } catch { /* ignore */ }
   window.location.replace(window.location.pathname.startsWith('/') ? '/' : window.location.pathname);
 }

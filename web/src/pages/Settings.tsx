@@ -29,12 +29,6 @@ export function SettingsPage() {
     } catch (e) { window.alert((e as Error).message); }
   }
 
-  async function signOut() {
-    if (photoQueue.pending.length && !confirmAction(`This browser has ${photoQueue.pending.length} photo(s) still waiting to upload. Signing out now will lose them. Sign out anyway?`)) return;
-    await photoQueue.clear();
-    await session.signOut();
-  }
-
   return (
     <Page title="Settings">
       <Section header={`Your Profile in ${fleet.fleet?.name ?? 'This Fleet'}`}>
@@ -97,7 +91,7 @@ export function SettingsPage() {
         <Row value={session.email}>Signed in as</Row>
         <Row onClick={() => window.open(SUPPORT, '_blank')} icon="❓">Help &amp; Support</Row>
         <Row onClick={() => window.open(`${SUPPORT}privacy`, '_blank')} icon="✋">Privacy Policy</Row>
-        <Row onClick={signOut} chevron={false} className="accent">Sign Out</Row>
+        <Row onClick={() => session.signOut()} chevron={false} className="accent">Sign Out</Row>
         <Row to="/settings/delete-account" className="destructive">Delete Account</Row>
       </Section>
 

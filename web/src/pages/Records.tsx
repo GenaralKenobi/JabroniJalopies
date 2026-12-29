@@ -241,7 +241,7 @@ export function InspectionPage() {
   const { vehicleId = '', inspectionId = '' } = useParams();
   const fleet = useFleet();
   const { inspection, loaded } = useInspection(fleet.fleetId, vehicleId, inspectionId);
-  if (!inspection) return <Page back title="Checklist">{loaded ? <Empty title="Checklist not found" /> : null}</Page>;
+  if (!inspection) return <Page back title="Checklist">{!loaded ? null : navigator.onLine ? <Empty title="Checklist not found" /> : <Empty title="Not saved on this phone">Open it when you have signal.</Empty>}</Page>;
   const vehicle = fleet.vehicle(vehicleId);
   const unit = vehicle ? fleet.unitOf(vehicle) : 'mi';
   return (

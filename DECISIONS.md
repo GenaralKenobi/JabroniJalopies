@@ -8,6 +8,12 @@ If something isn't right, reply with its number.
 
 ## 🆕 New decisions
 
+115. 🆕 **Removing someone wipes the website's saved copy from their phone** the next time they open it with signal, unless other work is still waiting to be sent. Until then, a phone that stays offline can still show what it had saved. Changes they make after being removed are refused by the server.
+108. 🆕 **The website works without signal** (your request). After it's been opened once with signal, it opens and works offline. Each phone saves every truck's lists and newest history once a day, so trucks nobody has opened on that phone show up too. That uses more of Firebase's free allowance: up to about 40 records plus the "What's on the Truck" list, per truck, per person, per day. Photos of problems are kept on the phone (up to 100 MB). Changes made offline survive closing the website, but they're only sent while it's open: iPhones don't let websites send in the background. This replaces the offline part of number 82.
+109. 🆕 **Deleting needs signal on the website.** Deleting a truck, chainsaw or rope with no signal is now refused, instead of possibly stopping half done.
+110. 🆕 **Website updates appear one opening later.** The website opens from the phone's saved copy and downloads a new version in the background, which appears once the website has been fully closed. That way it opens quickly on a weak signal and never changes while someone is using it.
+111. 🆕 **Signing out of the website warns you** if changes or photos haven't been sent, or if you're offline (signing back in needs signal).
+
 81. 🆕 **A website version** (your request), at https://jabroni-jalopies.web.app once set up (see `WEB_SETUP.md`). Laid out for iPhone Safari, and it can be added to the Home Screen. It uses the same accounts, data and security rules as the app, and **includes everything managers can do in the app**. It's tested on every change: a manager and a newly invited driver do real tasks against the real security rules. Free on Firebase Hosting.
 82. 🆕 **What the website doesn't do:** no notifications (alerts and reminders stay in the app); offline only covers brief signal drops, and the page has to stay open until changes send; "Add to My Calendar" downloads a calendar event instead of opening the calendar directly; a checklist saved for later stays in that browser.
 83. 🆕 **The website looks like the app** (grouped lists, the same four tabs, the same wording), with simpler icons (emoji instead of Apple's symbols) and a few browser pop-ups for confirmations like deleting.

@@ -769,3 +769,19 @@ export function movedLabel(item: Pick<TruckItem, 'movedFromName' | 'movedAt' | '
   if (!item.movedFromName || !item.movedAt || !item.movedFromVehicleId) return undefined;
   return `On loan from ${item.movedFromName} since ${item.movedAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
 }
+
+// ---------- Photos saved on the phone ----------
+
+/** Which photos to remove to get back under the limit: least recently used first, kept ones last. */
+export function photosToRemove(photos: { path: string; size: number; used: number }[], kept: Set<string>, limit: number): string[] {
+  let total = photos.reduce((sum, p) => sum + p.size, 0);
+  if (total <= limit) return [];
+  const remove: string[] = [];
+  const order = [...photos].sort((a, b) => Number(kept.has(a.path)) - Number(kept.has(b.path)) || a.used - b.used);
+  for (const photo of order) {
+    if (total <= limit * 0.9) break;
+    remove.push(photo.path);
+    total -= photo.size;
+  }
+  return remove;
+}
