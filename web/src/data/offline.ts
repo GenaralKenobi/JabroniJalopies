@@ -19,7 +19,6 @@ export function setUpOfflineCopy() {
     // A Home Screen website can stay open for days: look for updates when it's opened again.
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') registration.update().catch(() => undefined);
-      else registration.waiting?.postMessage('use-new-version');
     });
   }).catch(() => undefined);
 }

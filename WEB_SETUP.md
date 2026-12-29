@@ -33,7 +33,7 @@ The website republishes itself whenever its code changes (the **website** job in
 - **What's saved:** the website itself, every record that's been opened on that phone, and, once a day, each truck's lists and newest history (6 checklists, 10 problems, 10 services, 5 chain logs), without opening them.
 - **Photos:** the ones viewed or added on that phone, up to 100 MB. Managers' phones also save photos of open problems ahead of time.
 - **What needs signal:** signing in, deleting a truck or equipment, clearing out old records, leaving a fleet and deleting an account.
-- **Updates:** a new version downloads in the background and appears the next time the website is opened.
+- **Updates:** a new version downloads in the background and appears once the website has been fully closed and opened again.
 - **Someone who leaves:** remove them under Settings → Members. Their phone's saved copy is wiped the next time they open the website with signal.
 - **How it works:** `web/sw/sw.js` (the website), `web/src/data/offline.ts` (records) and `web/src/data/savedPhotos.ts` (photos). Saving photos needs `firebase/storage-cors.json` on the storage bucket, which **Deploy Firebase Rules** applies.
 
