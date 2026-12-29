@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Empty, Field, Page, Row, Section, confirmAction, useFleet, NotSavedBanner, useNotSaved } from '../ui/kit';
+import { Empty, Field, Page, Row, Section, confirmAction, useFleet } from '../ui/kit';
 import { useContents } from '../data/records';
 import { copyContents, deleteKit, deleteTruckItem, makeItemPermanent, moveTruckItem, saveKit, saveTruckItem, setTruckLead } from '../data/actions';
 import { contentsLocations, groupContents, movedLabel, parseIntLenient, partsText, relativeTime } from '../logic/logic';
@@ -12,7 +12,6 @@ export function ContentsPage() {
   const fleet = useFleet();
   const vehicle = fleet.vehicle(vehicleId);
   const contents = useContents(fleet.fleetId, vehicleId);
-  const notSaved = useNotSaved(fleet.fleetId, vehicleId);
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<Partial<TruckItem> & { name: string }>();
   const [message, setMessage] = useState<string>();
@@ -123,8 +122,7 @@ export function ContentsPage() {
             placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search" />
         </div>
       )}
-      {notSaved && <NotSavedBanner />}
-      {contents.loaded && contents.items.length === 0 && !notSaved && (
+      {contents.loaded && contents.items.length === 0 && (
         <Empty icon="📦" title="Nothing Listed Yet">{canEdit ? 'Add what this truck carries and where it\'s kept.' : 'A manager or the truck lead can add what this truck carries.'}</Empty>
       )}
       {groups.map((group) => (
