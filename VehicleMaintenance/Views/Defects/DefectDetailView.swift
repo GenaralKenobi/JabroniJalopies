@@ -416,6 +416,7 @@ struct ReportDefectView: View {
                 }
             }
             .tint(Color.brand)
+            .listItemTint(Color.brand)
             .navigationTitle(owner == nil ? "Quick Defect" : "Report a Problem")
             .navigationBarTitleDisplayMode(.inline)
             // A swipe down mustn't throw away what's been typed.
