@@ -99,6 +99,7 @@ struct MainTabView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(Tab.settings)
         }
+        .noticeBar()
         // Told once, when the app opens (or comes back to the front), not while someone's working.
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {

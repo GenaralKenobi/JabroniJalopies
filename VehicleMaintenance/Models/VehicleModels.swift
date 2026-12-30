@@ -34,6 +34,13 @@ struct Vehicle: Codable, Identifiable, Hashable {
     var photo: Data?
     /// Who services this truck (a mechanic or dealer). Every field is optional.
     var serviceContact: ServiceContact?
+    /// Set when a manager deletes the vehicle: it stays in Recently Deleted, with all its
+    /// records, for 30 days. (`deletedBy` marks it: the time is unknown until the server has it.)
+    var deletedBy: String?
+    var deletedByName: String?
+    var deletedAt: Date?
+    /// Set once the 30 days are over and erasing has started.
+    var eraseStartedAt: Date?
     @ServerTimestamp var createdAt: Date?
 
     static func new() -> Vehicle {

@@ -2,15 +2,16 @@ import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { useEffect } from 'react';
-import { Badge, Banner, Empty, Field, OfflineBanner, Page, Row, Section, confirmAction, useFleet, useSafeNavigate } from '../ui/kit';
-import { DefectPhotoView, DefectRowContent, DefectStatusBadge, InProgressLine, Lightbox } from './common';
+import { Badge, Banner, Disclosure, Empty, Field, OfflineBanner, Page, Row, Section, Sheet, useChanged, useFleet, useSafeNavigate, useUnsavedChanges } from '../ui/kit';
+import { Icon, type IconName } from '../ui/icons';
+import { DefectIcon, DefectPhotoView, DefectRowContent, DefectStatusBadge, InProgressLine, Lightbox } from './common';
 import {
   addDefectEvent, addDefectPhotos, closeDefect, reopenDefect, reportDefect, setDefectInProgress, setDefectInProgressNote, setDefectPriority,
 } from '../data/actions';
 import { docData } from '../data/convert';
 import { P } from '../data/paths';
 import { processPhoto } from '../data/photos';
-import { justReported } from '../data/justReported';
+import { notices } from '../data/store';
 import { useKeptForm } from '../ui/useKeptForm';
 import { dayAndTime, defectCounts, formatCurrency, formatDistance, formatFeet, shortDate } from '../logic/logic';
 import {
@@ -53,35 +54,10 @@ export function DefectsPage() {
   const pending = fleet.allPendingServices;
   const ropeChanges = fleet.allPendingLengthChanges;
 
-  return (
-    <Page title="Defects" actions={sorted.length ? <button className="btn plain" onClick={() => setOpen(allOpen ? new Set() : new Set(sorted.map((g) => g.id)))}>{allOpen ? 'Collapse All' : 'Expand All'}</button> : undefined}>
-      <OfflineBanner />
-      {sorted.length === 0 && <Section header="Open Defects"><Row icon="✓"><span className="muted">No open defects</span></Row></Section>}
-      {sorted.map((group, index) => {
-        const { flagged, unsafe, summary } = counts(group);
-        const isOpenGroup = open.has(group.id);
-        return (
-          <Section key={group.id} header={index === 0 ? 'Open Defects' : undefined}
-            footer={index === sorted.length - 1 ? `Tap a truck to see its problems. ${fleet.isManager ? 'Only managers can close defects.' : "A manager closes defects once they're repaired."}` : undefined}>
-            <button className="row link" onClick={() => { const next = new Set(open); if (isOpenGroup) next.delete(group.id); else next.add(group.id); setOpen(next); }}>
-              <span className="icon" aria-hidden>{unsafe ? '⛔' : flagged ? '⚠️' : '🕓'}</span>
-              <span className="grow stack">
-                <span className="strong">{group.name}</span>
-                <span className={`caption ${unsafe ? 'red' : flagged ? 'orange' : ''}`}>{summary}</span>
-              </span>
-              <span className={`chev ${isOpenGroup ? 'open' : ''}`}>›</span>
-            </button>
-            {isOpenGroup && group.entries.map(({ owner, defect, equipmentName: eq }) => (
-              <Link key={defect.id} className="row link" to={`/defect/${owner.kind}/${owner.id}/${defect.id}`}>
-                <span className="grow"><DefectRowContent defect={defect} context={eq} /></span>
-              </Link>
-            ))}
-          </Section>
-        );
-      })}
-
+  const approvals = (
+    <>
       {ropeChanges.length > 0 && (
-        <Section header={fleet.isManager ? 'Rope Length Changes to Approve' : 'Rope Length Changes Awaiting Approval'}>
+        <Section header={fleet.isManager ? 'Needs Your Approval: Rope Lengths' : 'Rope Length Changes Awaiting Approval'}>
           {ropeChanges.map(({ item, change }) => (
             <div className="row" key={change.id}>
               <span className="grow stack">
@@ -102,22 +78,69 @@ export function DefectsPage() {
       )}
 
       {pending.length > 0 && (
-        <Section header={fleet.isManager ? 'Services Awaiting Your Sign-Off' : 'Services Awaiting Sign-Off'}>
+        <Section header={fleet.isManager ? 'Needs Your Approval: Services' : 'Services Awaiting Sign-Off'}>
           {pending.map(({ vehicle, record }) => (
             <Row key={record.id} to={fleet.isManager ? `/v/${vehicle.id}/services/${record.id}/review` : undefined}>
               <span className="caption strong">{vehicleName(vehicle)}</span>
               <div>{serviceTitle(record)}</div>
               <div className="caption">{shortDate(record.date)} · {formatDistance(record.odometer, fleet.unitOf(vehicle))}{record.shop ? ` · ${record.shop}` : ''}</div>
-              <div className="caption orange">⏳ Logged by {record.createdByName}{fleet.isManager ? ' — tap to review' : ''}</div>
+              <div className="caption orange"><Icon name="hourglass" /> Logged by {record.createdByName}{fleet.isManager ? ' — tap to review' : ''}</div>
             </Row>
           ))}
         </Section>
       )}
+    </>
+  );
+
+  return (
+    <Page title="Defects" actions={sorted.length ? <button className="btn plain" onClick={() => setOpen(allOpen ? new Set() : new Set(sorted.map((g) => g.id)))}>{allOpen ? 'Collapse All' : 'Expand All'}</button> : undefined}>
+      <OfflineBanner />
+      {fleet.isManager && approvals}
+      {sorted.length === 0 && <Section header="Open Defects"><Row className="muted" icon="ok">No open defects</Row></Section>}
+      {sorted.map((group, index) => {
+        const { flagged, unsafe, summary } = counts(group);
+        const isOpenGroup = open.has(group.id);
+        return (
+          <Section key={group.id} header={index === 0 ? 'Open Defects' : undefined}
+            footer={index === sorted.length - 1 ? `Tap a truck to see its problems. ${fleet.isManager ? 'Only managers can close defects.' : "A manager closes defects once they're repaired."}` : undefined}>
+            <button className="row link" aria-expanded={isOpenGroup} onClick={() => { const next = new Set(open); if (isOpenGroup) next.delete(group.id); else next.add(group.id); setOpen(next); }}>
+              <DefectIcon unsafe={!!unsafe} minor={!flagged} />
+              <span className="grow stack">
+                <span className="strong">{group.name}</span>
+                <span className={`caption ${unsafe ? 'red' : flagged ? 'orange' : ''}`}>{summary}</span>
+              </span>
+              <Disclosure open={isOpenGroup} />
+            </button>
+            {isOpenGroup && group.entries.map(({ owner, defect, equipmentName: eq }) => (
+              <Link key={defect.id} className="row link" to={`/defect/${owner.kind}/${owner.id}/${defect.id}`}>
+                <span className="grow"><DefectRowContent defect={defect} context={eq} /></span>
+              </Link>
+            ))}
+          </Section>
+        );
+      })}
+
+      {!fleet.isManager && approvals}
     </Page>
   );
 }
 
 // ---------- One defect ----------
+
+type Step = 'confirmed' | 'reportedFixed' | 'repaired' | 'notDefect' | 'reopened';
+
+/** Every change to a defect asks for a note first, as in the app; it's required where the reason matters. */
+const STEPS: Record<Step, { title: string; noteRequired: boolean; footer?: string }> = {
+  confirmed: { title: 'Still a Problem', noteRequired: false },
+  reportedFixed: { title: 'Looks Fixed', noteRequired: true, footer: 'A manager will review and close it.' },
+  repaired: { title: 'Mark Repaired', noteRequired: false, footer: 'Closes the defect. Records are kept for 5 years.' },
+  notDefect: { title: 'Not a Defect', noteRequired: true, footer: 'Closes the defect without a repair.' },
+  reopened: { title: 'Reopen', noteRequired: false },
+};
+
+const EVENT_ICONS: Partial<Record<string, IconName>> = {
+  reported: 'problem', confirmed: 'alert', reportedFixed: 'thumbsUp', repaired: 'repaired', notDefect: 'notDefect', reopened: 'undo', photoAdded: 'camera',
+};
 
 export function DefectDetailPage() {
   const { kind = 'vehicle', ownerId = '', defectId = '' } = useParams();
@@ -126,6 +149,7 @@ export function DefectDetailPage() {
   const [defect, setDefect] = useState<Defect>();
   const [pendingSync, setPendingSync] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [step, setStep] = useState<Step>();
   const [note, setNote] = useState('');
   // The "being worked on" note, kept in step with what's saved (so it can be edited).
   const [workNote, setWorkNote] = useState('');
@@ -150,6 +174,16 @@ export function DefectDetailPage() {
   const photos = Object.entries(defect.photos ?? {}).sort((a, b) => a[1].addedAt.getTime() - b[1].addedAt.getTime());
   const canAct = isOpen(defect);
 
+  function ask(next: Step) { setNote(''); setStep(next); }
+
+  function finish() {
+    if (!step || !defect) return;
+    if (step === 'repaired' || step === 'notDefect') closeDefect(fleet, owner, defect, step, note);
+    else if (step === 'reopened') reopenDefect(fleet, owner, defect, note);
+    else addDefectEvent(fleet, owner, defect, step, note);
+    setStep(undefined);
+  }
+
   async function addPhotos(files: FileList | null) {
     if (!files?.length || !defect) return;
     const added: Record<string, Blob> = {};
@@ -170,7 +204,7 @@ export function DefectDetailPage() {
           {defect.inProgress && isOpen(defect) && (
             <span className="stack"><InProgressLine defect={defect} /><span className="caption">{defect.inProgress.byName}, {dayAndTime(defect.inProgress.since)}</span></span>
           )}
-          {pendingSync && <span className="caption blue">⟳ Waiting to sync</span>}
+          {pendingSync && <span className="caption blue"><Icon name="sync" /> Waiting to sync</span>}
         </div>
       </Section>
 
@@ -181,31 +215,26 @@ export function DefectDetailPage() {
             <>
               <input ref={fileInput} className="hidden-file" type="file" accept="image/*" capture="environment" multiple
                 onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
-              <Row className="accent" onClick={() => fileInput.current?.click()} icon="📷" chevron={false}>Add Photo</Row>
+              <Row className="accent" onClick={() => fileInput.current?.click()} icon="camera" chevron={false}>Add Photo</Row>
             </>
           )}
         </Section>
       )}
 
       {canAct && (
-        <Section header={fleet.isManager ? 'Close or Update' : 'Update'}
-          footer={fleet.isManager ? 'Closing removes it from the open list and clears the unsafe flag.' : 'A manager closes defects once they\'re repaired.'}>
-          <Field><textarea rows={2} placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-          {fleet.isManager ? (
+        <Section footer={fleet.isManager ? 'Closing removes it from the open list and clears the unsafe flag.' : 'Only a manager can close a defect.'}>
+          <Row className="accent" chevron={false} icon="alert" onClick={() => ask('confirmed')}>Still a Problem</Row>
+          {defect.status === 'open' && <Row className="accent" chevron={false} icon="thumbsUp" onClick={() => ask('reportedFixed')}>Looks Fixed</Row>}
+          {fleet.isManager && (
             <>
-              <Row className="accent" chevron={false} icon="✔︎" onClick={() => { closeDefect(fleet, owner, defect, 'repaired', note); setNote(''); }}>Mark Repaired</Row>
-              <Row chevron={false} icon="✕" onClick={() => { if (confirmAction('Close this as not a defect?')) { closeDefect(fleet, owner, defect, 'notDefect', note); setNote(''); } }}>Not a Defect</Row>
+              <Row className="done" chevron={false} icon="repaired" onClick={() => ask('repaired')}>Mark Repaired</Row>
+              <Row className="accent" chevron={false} icon="notDefect" onClick={() => ask('notDefect')}>Not a Defect</Row>
               <Field label="Priority">
                 <select value={defectTag(defect) ?? 'soon'} onChange={(e) => setDefectPriority(fleet, owner, defect, e.target.value as DefectPriority)}>
                   {DEFECT_PRIORITIES.map((p) => <option key={p} value={p}>{priorityLabel(p, owner.kind === 'equipment')}</option>)}
                 </select>
               </Field>
-              {defect.inProgress && <Row chevron={false} icon="🔨" onClick={() => setDefectInProgress(fleet, owner, defect, false, '')}>No Longer Being Worked On</Row>}
-            </>
-          ) : (
-            <>
-              {defect.status !== 'reportedFixed' && <Row className="accent" chevron={false} icon="👍" onClick={() => { addDefectEvent(fleet, owner, defect, 'reportedFixed', note); setNote(''); }}>It Looks Fixed</Row>}
-              <Row chevron={false} icon="‼︎" onClick={() => { addDefectEvent(fleet, owner, defect, 'confirmed', note); setNote(''); }}>Still a Problem</Row>
+              {defect.inProgress && <Row className="accent" chevron={false} icon="hammer" onClick={() => setDefectInProgress(fleet, owner, defect, false, '')}>No Longer Being Worked On</Row>}
             </>
           )}
         </Section>
@@ -225,14 +254,14 @@ export function DefectDetailPage() {
       )}
       {!canAct && fleet.isManager && (
         <Section>
-          <Field><textarea rows={2} placeholder="Why reopen? (optional)" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-          <Row className="accent" chevron={false} icon="↩︎" onClick={() => { reopenDefect(fleet, owner, defect, note); setNote(''); }}>Reopen</Row>
+          <Row className="accent" chevron={false} icon="undo" onClick={() => ask('reopened')}>Reopen</Row>
         </Section>
       )}
 
       <Section header="History">
         {[...defect.history].reverse().map((event, i) => (
           <div className="row" key={i}>
+            <span className="icon"><Icon name={EVENT_ICONS[event.type] ?? 'clock'} size={20} /></span>
             <span className="grow stack">
               <span>{defectEventLabel[event.type] ?? event.type}</span>
               {event.note && <span className="subtitle wrap">{event.note}</span>}
@@ -241,6 +270,14 @@ export function DefectDetailPage() {
           </div>
         ))}
       </Section>
+      {step && (
+        <Sheet title={STEPS[step].title} action="Save" disabled={STEPS[step].noteRequired && !note.trim()} onAction={finish} onClose={() => setStep(undefined)}>
+          <Section footer={STEPS[step].footer}>
+            <Field><textarea rows={3} autoFocus placeholder={STEPS[step].noteRequired ? 'Note (required)' : 'Note (optional)'} value={note}
+              onChange={(e) => setNote(e.target.value)} aria-label="Note" /></Field>
+          </Section>
+        </Sheet>
+      )}
       <Lightbox url={lightbox} onClose={() => setLightbox(undefined)} />
     </Page>
   );
@@ -265,6 +302,7 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
   const [photos, setPhotos] = useState<Record<string, Blob>>({});
   const [error, setError] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
+  const saving = useUnsavedChanges(useChanged([title, details, pickedId, Object.keys(photos).length]));
   const unsafeAllowed = owner.kind === 'vehicle' || fleet.isManager || equipment?.type !== 'rope';
   const sent = useKeptForm(fleet, { title, details, priority, truck: pickedId }, (saved) => {
     if (saved.title != null) setTitle(saved.title);
@@ -292,7 +330,7 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
         <Field><textarea rows={3} placeholder="Details (optional)" value={details} onChange={(e) => setDetails(e.target.value)} aria-label="Details" /></Field>
         {quick && (
           <Field label="Truck">
-            <select value={quickId} onChange={(e) => setPickedId(e.target.value)} aria-label="Truck" style={{ color: 'var(--accent)' }}>
+            <select value={quickId} onChange={(e) => setPickedId(e.target.value)} aria-label="Truck" style={{ color: 'var(--accent-text)' }}>
               {!quickId && <option value="">Choose a truck…</option>}
               {vehicles.map((v) => <option key={v.id} value={v.id}>{vehicleName(v)}</option>)}
             </select>
@@ -316,7 +354,7 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
           )}
           <input ref={fileInput} className="hidden-file" type="file" accept="image/*" capture="environment" multiple
             onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
-          <Row className="accent" icon="📷" chevron={false} onClick={() => fileInput.current?.click()}>Add Photo</Row>
+          <Row className="accent" icon="camera" chevron={false} onClick={() => fileInput.current?.click()}>Add Photo</Row>
         </Section>
       )}
       {error && <Banner color="red">{error}</Banner>}
@@ -324,7 +362,9 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
         <button className="btn" disabled={!title.trim() || !owner.id} onClick={() => {
           reportDefect(fleet, owner, title, details, priority, photos);
           sent();
-          if (quick) justReported.show(owner.id, title.trim());
+          saving();
+          if (quick) notices.show(`Reported on ${fleet.context(owner)}: ${title.trim()}`);
+          else notices.show(fleet.isManager ? `Reported: ${title.trim()}` : `Reported to your manager: ${title.trim()}`);
           navigate(-1);
         }}>Report Problem</button>
         {quick && title.trim() && !owner.id && <div className="section-footer" style={{ textAlign: 'center' }}>Choose a truck to report this.</div>}

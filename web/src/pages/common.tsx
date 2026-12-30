@@ -1,5 +1,9 @@
-import { useEffect, useState } from 'react';
-import { Badge, useFleet } from '../ui/kit';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Badge, Banner, useFleet } from '../ui/kit';
+import { deviceName } from '../ui/wide';
+import { Icon, type IconName } from '../ui/icons';
+import type { EquipmentAlert } from '../data/fleet';
 import { photoQueue, photoUrl } from '../data/photos';
 import { signal } from '../data/signal';
 import { useObservable } from '../data/store';
@@ -7,19 +11,51 @@ import {
   conditionFromSummary, conditionOf, defectCounts, dueLabel, relativeTime, scheduleStatusText, type Condition, type DueStatus,
   type ScheduledDue, checklistScheduleLabel,
 } from '../logic/logic';
-import { defectStatusLabel, defectTag, isMinorDefect, priorityLabel, type Defect, type DefectPhoto, type Equipment, type Vehicle } from '../logic/model';
+import { equipmentName, defectStatusLabel, defectTag, isMinorDefect, priorityLabel, type Defect, type DefectPhoto, type Equipment, type Vehicle } from '../logic/model';
 
 export function ConditionBadge({ condition }: { condition: Condition }) {
-  if (condition === 'unsafe') return <Badge color="red">⛔ Unsafe to drive</Badge>;
-  if (condition === 'attention') return <Badge color="orange">🔧 Needs attention</Badge>;
-  return <Badge color="green">✓ No open defects</Badge>;
+  if (condition === 'unsafe') return <span className="badge solid-red"><Icon name="unsafe" /> Unsafe to drive</span>;
+  if (condition === 'attention') return <Badge color="orange"><Icon name="wrenchFill" /> Needs attention</Badge>;
+  return <Badge color="green"><Icon name="checked" /> No open defects</Badge>;
 }
 
 export function DueBadge({ status }: { status: DueStatus }) {
-  return <Badge color={status === 2 ? 'red' : status === 1 ? 'orange' : 'green'}>{status === 2 ? '⚠︎' : status === 1 ? '⏱' : '✓'} {dueLabel(status)}</Badge>;
+  return <Badge color={status === 2 ? 'red' : status === 1 ? 'orange' : 'green'}><Icon name={status === 2 ? 'warning' : status === 1 ? 'clock' : 'checked'} /> {dueLabel(status)}</Badge>;
 }
 
-export const OverdueBadge = ({ count }: { count: number }) => count > 0 ? <Badge color="orange">⚠︎ {count} overdue</Badge> : null;
+export const OverdueBadge = ({ count }: { count: number }) => count > 0 ? <Badge color="orange"><Icon name="calendarOverdue" /> {count} overdue</Badge> : null;
+
+/** Fleet list: a truck with a saw or rope that has a problem. */
+export function EquipmentBadge({ alerts }: { alerts: EquipmentAlert[] }) {
+  if (!alerts.length) return null;
+  const doNotUse = alerts.some((a) => a.doNotUse);
+  return (
+    <Badge color={doNotUse ? 'red' : 'orange'}>
+      <Icon name={doNotUse ? 'unsafe' : 'warning'} /> {alerts.length === 1 ? equipmentName(alerts[0].item) : `${alerts.length} equipment`}
+      <span className="visually-hidden"> needs attention</span>
+    </Badge>
+  );
+}
+
+/** The strong warnings at the top of a truck's page. */
+export function UnsafeBanner({ defects }: { defects: Defect[] }) {
+  return (
+    <div className="warning-banner unsafe" role="alert">
+      <span className="head"><Icon name="unsafe" size={22} /> UNSAFE TO DRIVE</span>
+      <span className="strong">Do not drive this vehicle until a manager clears it.</span>
+      {defects.filter((d) => d.unsafe).map((d) => <span key={d.id}>• {d.title}</span>)}
+    </div>
+  );
+}
+
+export function EquipmentAlertBanners({ alerts }: { alerts: EquipmentAlert[] }) {
+  return alerts.map((a) => (
+    <Banner key={a.item.id} color={a.doNotUse ? 'red' : 'orange'} icon={a.doNotUse ? 'unsafe' : 'warning'}
+      action={<Link to={`/equipment/${a.item.id}`}>View</Link>}>
+      <b>{equipmentName(a.item)}</b>: {a.message}
+    </Banner>
+  ));
+}
 
 export function vehicleCondition(vehicle: Vehicle, openDefects: Defect[] | undefined): Condition {
   return openDefects ? conditionOf(openDefects) : conditionFromSummary(vehicle.summary);
@@ -33,7 +69,7 @@ export function VehicleThumb({ vehicle }: { vehicle: Vehicle }) {
     setUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
   }, [vehicle.photo]);
-  return url ? <img className="thumb" src={url} alt="" /> : <span className="thumb" aria-hidden>🚚</span>;
+  return url ? <img className="thumb" src={url} alt="" /> : <span className="thumb"><Icon name="carFill" size={28} /></span>;
 }
 
 export function DefectStatusBadge({ defect }: { defect: Defect }) {
@@ -55,19 +91,25 @@ export function EquipmentProblemBadge({ item }: { item: Equipment }) {
 
 export function InProgressLine({ defect }: { defect: Defect }) {
   if (defect.status === 'closed' || !defect.inProgress) return null;
-  return <span className="caption blue strong wrap">🔨 Being worked on{defect.inProgress.note ? `: ${defect.inProgress.note}` : ''}</span>;
+  return <span className="caption blue strong wrap"><Icon name="hammer" /> Being worked on{defect.inProgress.note ? `: ${defect.inProgress.note}` : ''}</span>;
+}
+
+/** Red for unsafe, orange for a problem, gray for a minor or closed one. */
+export function DefectIcon({ unsafe, minor, closed }: { unsafe: boolean; minor: boolean; closed?: boolean }) {
+  const [name, color]: [IconName, string] = closed ? ['checked', 'gray'] : unsafe ? ['unsafe', 'red'] : minor ? ['clock', 'gray'] : ['warning', 'orange'];
+  return <span className={`icon ${color}`}><Icon name={name} size={22} /></span>;
 }
 
 export function DefectRowContent({ defect, context }: { defect: Defect; context?: string }) {
   const photoCount = Object.keys(defect.photos ?? {}).length;
   return (
     <span style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-      <span aria-hidden style={{ fontSize: 20, width: 28, textAlign: 'center' }}>{defect.status === 'closed' ? '✔︎' : defect.unsafe ? '⛔' : isMinorDefect(defect) ? '🕓' : '⚠️'}</span>
+      <DefectIcon unsafe={defect.unsafe} minor={isMinorDefect(defect)} closed={defect.status === 'closed'} />
       <span className="grow stack">
         {context && <span className="caption strong">{context}</span>}
         <span>{defect.title}</span>
         {defect.details && <span className="subtitle" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{defect.details}</span>}
-        <span className="caption">{defect.reportedByName} · {relativeTime(defect.reportedAt)}{photoCount ? ` · 📷 ${photoCount}` : ''}</span>
+        <span className="caption">{defect.reportedByName} · {relativeTime(defect.reportedAt)}{photoCount ? <> · <Icon name="camera" /> {photoCount}</> : null}</span>
         <InProgressLine defect={defect} />
       </span>
       <DefectStatusBadge defect={defect} />
@@ -85,7 +127,7 @@ export function ScheduledRowContent({ entry, vehicleName }: { entry: ScheduledDu
     <span className="stack">
       {vehicleName && <span className="strong">{vehicleName}</span>}
       <span>{title}</span>
-      <span className={`caption ${color}`}>{entry.status === 2 ? '⚠︎ ' : '📅 '}{scheduleStatusText(entry)}</span>
+      <span className={`caption ${color}`}><Icon name={entry.status === 2 ? 'warning' : entry.plannedFor ? 'calendarDone' : 'calendar'} /> {scheduleStatusText(entry)}</span>
     </span>
   );
 }
@@ -115,10 +157,21 @@ export function DefectPhotoView({ photoId, photo, onOpen }: { photoId: string; p
     const stale = Date.now() - photo.addedAt.getTime() > 24 * 3600_000;
     return <div className="photo">{stale ? `Photo never arrived — ask ${photo.addedByName}` : `Photo pending from ${photo.addedByName}'s phone`}</div>;
   }
-  return <div className="photo">{!failed ? 'Loading…' : signal.online ? "Can't load photo" : 'Not saved on this phone yet. Needs signal.'}</div>;
+  return <div className="photo">{!failed ? 'Loading…' : signal.online ? "Can't load photo" : `Not saved on this ${deviceName()} yet. Needs signal.`}</div>;
 }
 
 export function Lightbox({ url, onClose }: { url?: string; onClose: () => void }) {
   if (!url) return null;
   return <div className="lightbox" onClick={onClose} role="dialog" aria-label="Photo"><img src={url} alt="Defect photo" /></div>;
+}
+
+/** Asked when a new reading dropped or jumped too far to be likely. */
+export function ReadingQuestion({ question, onYes }: { question: string; onYes: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, []);
+  return (
+    <div role="alert" ref={box}>
+      <Banner color="red" icon="alert">{question}<div style={{ marginTop: 10 }}><button className="btn small secondary" onClick={onYes}>Yes, It's Right: Save</button></div></Banner>
+    </div>
+  );
 }

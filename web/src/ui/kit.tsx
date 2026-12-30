@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link, useNavigate, type NavigateOptions, type To } from 'react-router-dom';
-import { errors, loadingProblems, useObservable } from '../data/store';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useBlocker, useNavigate, type NavigateOptions, type To } from 'react-router-dom';
+import { errors, loadingProblems, notices, useObservable } from '../data/store';
+import { Icon, type IconName } from './icons';
 import { session } from '../data/session';
 import type { FleetStore } from '../data/fleet';
 import { hasUnsentChanges, whenSent } from '../data/offline';
 import { photoQueue } from '../data/photos';
 import { signal } from '../data/signal';
+import { deviceName } from './wide';
 
 /**
  * Like useNavigate, but "back" (-1) goes to the home screen when there's no earlier page
@@ -37,7 +39,7 @@ export function Page({ title, back, actions, children, inlineTitle, subtitle }: 
       <div className="topbar">
         {back && (
           <button className="back" onClick={() => (typeof back === 'string' ? navigate(back) : navigate(-1))}>
-            <span aria-hidden>‹</span> Back
+            <Icon name="back" /> Back
           </button>
         )}
         {inlineTitle && title && <span className="title-inline">{title}</span>}
@@ -62,15 +64,15 @@ export function Section({ header, footer, children, plain }: { header?: ReactNod
 }
 
 export function Row({ to, onClick, icon, children, value, chevron, className = '', disabled }: {
-  to?: string; onClick?: () => void; icon?: ReactNode; children: ReactNode; value?: ReactNode; chevron?: boolean;
+  to?: string; onClick?: () => void; icon?: IconName; children: ReactNode; value?: ReactNode; chevron?: boolean;
   className?: string; disabled?: boolean;
 }) {
   const content = (
     <>
-      {icon != null && <span className="icon">{icon}</span>}
+      {icon && <span className="icon"><Icon name={icon} size={22} /></span>}
       <span className="grow">{children}</span>
       {value != null && <span className="value">{value}</span>}
-      {(chevron ?? !!to) && <span className="chevron" aria-hidden>›</span>}
+      {(chevron ?? !!to) && <Chevron />}
     </>
   );
   if (to) return <Link className={`row link ${className}`} to={to}>{content}</Link>;
@@ -78,8 +80,14 @@ export function Row({ to, onClick, icon, children, value, chevron, className = '
   return <div className={`row ${className}`}>{content}</div>;
 }
 
+export const Chevron = () => <span className="chevron"><Icon name="disclose" size={14} /></span>;
+
+/** An arrow that turns when the row opens or closes a list. */
+export const Disclosure = ({ open }: { open: boolean }) => <span className={`chev ${open ? 'open' : ''}`}><Icon name="disclose" size={14} /></span>;
+
 export function Field({ label, children }: { label?: ReactNode; children: ReactNode }) {
-  return <div className="field">{label != null && <label>{label}</label>}{children}</div>;
+  if (label == null) return <div className="field">{children}</div>;
+  return <label className="field"><span className="label">{label}</span>{children}</label>;
 }
 
 export function ToggleRow({ label, checked, onChange, disabled, detail }: {
@@ -97,8 +105,8 @@ export function Badge({ color, children }: { color: 'red' | 'orange' | 'green' |
   return <span className={`badge ${color}`}>{children}</span>;
 }
 
-export function Empty({ icon, title, children }: { icon?: string; title: string; children?: ReactNode }) {
-  return <div className="empty">{icon && <div className="big" aria-hidden>{icon}</div>}<h2>{title}</h2>{children}</div>;
+export function Empty({ icon, title, children }: { icon?: IconName; title: string; children?: ReactNode }) {
+  return <div className="empty">{icon && <div className="big"><Icon name={icon} size={52} /></div>}<h2>{title}</h2>{children}</div>;
 }
 
 export const Spinner = () => <div className="spinner" role="status" aria-label="Loading" />;
@@ -114,7 +122,7 @@ export function LoadingScreen({ waitingFor }: { waitingFor: string[] }) {
       {slow && (
         <div className="empty" style={{ paddingTop: 0 }}>
           <h2>Still loading…</h2>
-          <p>{!online ? "This phone is offline. Sign-in and the first load need a connection." : `Waiting for ${waitingFor.join(', ') || 'Firebase'}.`}</p>
+          <p>{!online ? `This ${deviceName()} is offline. Sign-in and the first load need a connection.` : `Waiting for ${waitingFor.join(', ') || 'Firebase'}.`}</p>
           {loadingProblems.length > 0 && (
             <div className="banner red" style={{ textAlign: 'left', display: 'block', fontSize: 13 }}>
               <b>What went wrong:</b>
@@ -131,8 +139,75 @@ export function LoadingScreen({ waitingFor }: { waitingFor: string[] }) {
   );
 }
 
-export function Banner({ color, children, action }: { color: 'red' | 'orange' | 'blue' | 'green'; children: ReactNode; action?: ReactNode }) {
-  return <div className={`banner ${color}`}><div className="grow">{children}</div>{action}</div>;
+export function Banner({ color, children, action, icon }: {
+  color: 'red' | 'orange' | 'blue' | 'green'; children: ReactNode; action?: ReactNode; icon?: IconName;
+}) {
+  return <div className={`banner ${color}`}>{icon && <Icon name={icon} size={20} />}<div className="grow">{children}</div>{action}</div>;
+}
+
+/** "Marked repaired · Undo" at the bottom of the screen for a few seconds, like the app. */
+export function NoticeBar() {
+  const { notice } = useObservable(notices);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => notices.clear(), notice.undo ? 10_000 : 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  return (
+    <div className="notice-area" role="status">
+      {notice && (
+        <div className="notice">
+          <Icon name="checked" size={20} /><span className="grow">{notice.message}</span>
+          {notice.undo && <button onClick={() => { notice.undo?.(); notices.clear(); }}>Undo</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A panel over the page with Cancel and one action, like the app's sheets. */
+export function Sheet({ title, action, disabled, onAction, onClose, children }: {
+  title: string; action: string; disabled?: boolean; onAction: () => void; onClose: () => void; children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  return (
+    <dialog ref={dialog} className="sheet" aria-label={title} onClose={onClose} onCancel={(e) => { e.preventDefault(); onClose(); }}>
+      <div className="sheet-bar">
+        <button className="btn plain" onClick={onClose}>Cancel</button>
+        <span className="strong">{title}</span>
+        <button className="btn plain strong" disabled={disabled} onClick={onAction}>{action}</button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+
+/**
+ * Asks before leaving a page with unsaved edits, whichever way it's left (Back, a tab, the
+ * browser's own back button, closing it). Call the returned function just before saving.
+ */
+export function useUnsavedChanges(changed: boolean): () => void {
+  const done = useRef(false);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => changed && !done.current
+    && currentLocation.pathname !== nextLocation.pathname && !confirmAction(DISCARD_QUESTION));
+  useEffect(() => { if (blocker.state === 'blocked') blocker.reset(); }, [blocker]);
+  useEffect(() => {
+    if (!changed) return;
+    const warn = (e: BeforeUnloadEvent) => { if (!done.current) e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [changed]);
+  return () => { done.current = true; };
+}
+
+export const DISCARD_QUESTION = 'Discard your changes? They haven\'t been saved.';
+
+/** Whether a form's values differ from what it opened with. */
+export function useChanged(values: unknown): boolean {
+  const now = JSON.stringify(values, (_, v) => (v instanceof Uint8Array ? `${v.length}:${v[v.length >> 1]}` : v));
+  const [first] = useState(now);
+  return now !== first;
 }
 
 /** The open fleet, for pages inside the main layout. */
@@ -154,7 +229,7 @@ export function ErrorToast() {
   if (!errors.message) return null;
   return (
     <div className="toast">
-      <Banner color="red" action={<button className="btn plain" onClick={() => errors.clear()}>OK</button>}>{errors.message}</Banner>
+      <Banner color="red" icon="alert" action={<button className="btn plain" onClick={() => errors.clear()}>OK</button>}>{errors.message}</Banner>
     </div>
   );
 }
@@ -179,10 +254,10 @@ export function OfflineBanner() {
   }, [online]);
   const photos = photoQueue.pending.length;
   if (!online) {
-    return <Banner color="orange">You're offline. Changes are saved on this phone. Open the website again when you have signal to send them.{photos > 0 && ` Photos waiting: ${photos}.`}</Banner>;
+    return <Banner color="orange" icon="offline">You're offline. Changes are saved on this {deviceName()}. Open the website again when you have signal to send them.{photos > 0 && ` Photos waiting: ${photos}.`}</Banner>;
   }
   if (sending || photos > 0) {
-    return <Banner color="blue">Sending {sending ? 'your saved changes' : `${photos} photo${photos === 1 ? '' : 's'}`}… Keep the website open until this goes away.</Banner>;
+    return <Banner color="blue" icon="sync">Sending {sending ? 'your saved changes' : `${photos} photo${photos === 1 ? '' : 's'}`}… Keep the website open until this goes away.</Banner>;
   }
   return null;
 }

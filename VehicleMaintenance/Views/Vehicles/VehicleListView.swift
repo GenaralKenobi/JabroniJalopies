@@ -8,8 +8,6 @@ struct VehicleListView: View {
     @State private var showingAddVehicle = false
     @State private var showingFleets = false
     @State private var showingQuickDefect = false
-    /// Confirms which truck a Quick Defect went to, for a few seconds.
-    @State private var reportedMessage: String?
     @State private var searchText = ""
     @State private var didOpenDemoScreen = false
 
@@ -32,16 +30,20 @@ struct VehicleListView: View {
                     emptyState
                 } else {
                     List {
-                        if searchText.trimmed.isEmpty {
-                            quickDefectSection
+                        let yours = searchText.trimmed.isEmpty ? fleet.yourVehicles : []
+                        if !yours.isEmpty {
+                            Section(yours.count == 1 ? "Your Truck" : "Your Trucks") { rows(yours) }
                         }
+                        let yourIds = Set(yours.compactMap(\.id))
                         Section {
-                            ForEach(filteredVehicles) { vehicle in
-                                NavigationLink(value: vehicle.id ?? "") {
-                                    VehicleRow(vehicle: vehicle)
-                                }
-                            }
+                            rows(filteredVehicles.filter { !yourIds.contains($0.id ?? "") })
+                        } header: {
+                            if !yours.isEmpty { Text("All Other Vehicles") }
                         }
+                    }
+                    // Floats above the tabs, within reach of a thumb, so the trucks start at the top.
+                    .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+                        if searchText.trimmed.isEmpty { quickDefectButton }
                     }
                     .searchable(text: $searchText, prompt: "Search vehicles")
                 }
@@ -76,14 +78,7 @@ struct VehicleListView: View {
                 VehicleFormView()
             }
             .sheet(isPresented: $showingQuickDefect) {
-                ReportDefectView(owner: nil) { owner, title in
-                    reportedMessage = "Reported on \(fleet.context(for: owner)): \(title)"
-                }
-            }
-            .task(id: reportedMessage) {
-                guard reportedMessage != nil else { return }
-                try? await Task.sleep(for: .seconds(9))
-                if !Task.isCancelled { reportedMessage = nil }
+                ReportDefectView(owner: nil)
             }
             .sheet(isPresented: $showingFleets) {
                 NavigationStack {
@@ -98,25 +93,28 @@ struct VehicleListView: View {
         }
     }
 
-    private var quickDefectSection: some View {
-        Section {
-            Button {
-                showingQuickDefect = true
-            } label: {
-                Label("Quick Defect", systemImage: "exclamationmark.triangle.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent)
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-        } footer: {
-            if let reportedMessage {
-                Label(reportedMessage, systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(Color.green)
+    private func rows(_ vehicles: [Vehicle]) -> some View {
+        ForEach(vehicles) { vehicle in
+            NavigationLink(value: vehicle.id ?? "") {
+                VehicleRow(vehicle: vehicle)
             }
         }
+    }
+
+    private var quickDefectButton: some View {
+        Button {
+            showingQuickDefect = true
+        } label: {
+            Label("Quick Defect", systemImage: "exclamationmark.triangle.fill").labelStyle(.tight)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 4)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
     }
 
     @ViewBuilder
@@ -197,11 +195,11 @@ struct VehicleRow: View {
 
                 if !fleet.checklists(for: vehicleId).isEmpty {
                     if let lastAt = vehicle.summary?.lastChecklistAt, Calendar.current.isDateInToday(lastAt) {
-                        Label("Checked today", systemImage: "checkmark.circle.fill")
+                        Label("Checked today", systemImage: "checkmark.circle.fill").labelStyle(.tight)
                             .font(.caption)
                             .foregroundStyle(Color.green)
                     } else {
-                        Label("Not checked today", systemImage: "circle.dashed")
+                        Label("Not checked today", systemImage: "circle.dashed").labelStyle(.tight)
                             .font(.caption)
                             .foregroundStyle(Color.secondary)
                     }

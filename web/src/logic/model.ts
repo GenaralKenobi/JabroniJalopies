@@ -114,6 +114,15 @@ export interface Vehicle {
   createdAt?: Date;
   /** Who services this truck (a mechanic or dealer). Every field is optional. */
   serviceContact?: ServiceContact;
+  /**
+   * Set when a manager deletes the truck: it stays in Recently Deleted for 30 days, then it's erased.
+   * `deletedBy` is what marks it deleted; `deletedAt` is set by the server, so it's empty until it syncs.
+   */
+  deletedBy?: string;
+  deletedAt?: Date | null;
+  deletedByName?: string;
+  /** Set when erasing starts, after which it can't be restored. */
+  eraseStartedAt?: Date;
 }
 
 export function vehicleUnit(vehicle: Pick<Vehicle, 'readingUnit'>, fleetUnit?: string): DistanceUnit {

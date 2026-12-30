@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Banner, Field, Page, Row, Section, ToggleRow, confirmAction, fromDateInput, toDateInput, useFleet, useOnline, useSafeNavigate } from '../ui/kit';
+import { Banner, Empty, Field, Page, Row, Section, ToggleRow, confirmAction, fromDateInput, toDateInput, useChanged, useFleet, useOnline, useSafeNavigate, useUnsavedChanges } from '../ui/kit';
+import { Icon } from '../ui/icons';
 import { session } from '../data/session';
-import { friendlyError } from '../data/store';
+import { friendlyError, notices } from '../data/store';
+import { VehicleThumb } from './common';
 import { photoQueue } from '../data/photos';
 import { onSnapshot } from 'firebase/firestore';
 import { connectDropbox, copyToDropboxNow, disconnectDropbox, dropboxLink, type DropboxStatus } from '../data/dropbox';
@@ -10,10 +12,10 @@ import { P } from '../data/paths';
 import { makeFleetCopy, saveFile, type FleetCopy } from '../data/fleetCopy';
 import { useObservable } from '../data/store';
 import {
-  deleteRecordsBefore, renameFleet, setChecklistReminder, setDistanceUnit, setPhotosEnabled, updateMyProfile,
+  deleteRecordsBefore, renameFleet, restoreVehicle, setChecklistReminder, setDistanceUnit, setPhotosEnabled, updateMyProfile,
 } from '../data/actions';
-import { BYTES_PER_RECORD, DATABASE_ALLOWANCE, PHOTO_ALLOWANCE, addYears, formatBytes } from '../logic/logic';
-import { roleName } from '../logic/model';
+import { BYTES_PER_RECORD, DATABASE_ALLOWANCE, PHOTO_ALLOWANCE, RESTORE_DAYS, addYears, dayAndTime, daysToRestore, formatBytes } from '../logic/logic';
+import { roleName, vehicleName } from '../logic/model';
 
 const SUPPORT = 'https://genaralkenobi.github.io/JabroniJalopies/';
 
@@ -56,7 +58,8 @@ export function SettingsPage() {
           <Row to="/settings/equipment" value={fleet.equipment.length}>Chainsaws &amp; Ropes</Row>
           <Row to="/settings/chains">Chain Totals</Row>
           <ToggleRow label="Defect Photos" checked={fleet.photosEnabled} onChange={(v) => setPhotosEnabled(fleet, v)} />
-          <Row to="/settings/storage" value={usageLevel >= 0.8 ? '⚠︎' : undefined}>Data &amp; Storage</Row>
+          <Row to="/settings/deleted" value={fleet.deletedVehicles.length || undefined}>Recently Deleted</Row>
+          <Row to="/settings/storage" value={usageLevel >= 0.8 ? <span className="orange"><Icon name="warning" /></span> : undefined}>Data &amp; Storage</Row>
           <Field label="Distance">
             <select value={fleet.fleetUnit} onChange={(e) => setDistanceUnit(fleet, e.target.value as 'mi' | 'km')}>
               <option value="mi">Miles</option><option value="km">Kilometers</option>
@@ -94,8 +97,8 @@ export function SettingsPage() {
 
       <Section header="Account">
         <Row value={session.email}>Signed in as</Row>
-        <Row onClick={() => window.open(SUPPORT, '_blank')} icon="❓">Help &amp; Support</Row>
-        <Row onClick={() => window.open(`${SUPPORT}privacy`, '_blank')} icon="✋">Privacy Policy</Row>
+        <Row onClick={() => window.open(SUPPORT, '_blank')} icon="help">Help &amp; Support</Row>
+        <Row onClick={() => window.open(`${SUPPORT}privacy`, '_blank')} icon="hand">Privacy Policy</Row>
         <Row onClick={() => session.signOut()} chevron={false} className="accent">Sign Out</Row>
         <Row to="/settings/delete-account" className="destructive">Delete Account</Row>
       </Section>
@@ -109,11 +112,46 @@ export function SettingsPage() {
   );
 }
 
+/** Trucks deleted in the last 30 days, with everything on them kept. */
+export function RecentlyDeletedPage() {
+  const fleet = useFleet();
+  if (!fleet.isManager) return <Page back title="Recently Deleted"><Empty title="Managers only" /></Page>;
+  return (
+    <Page back title="Recently Deleted" inlineTitle>
+      <h1 className="page-title" style={{ fontSize: 26 }}>Recently Deleted</h1>
+      {fleet.deletedVehicles.length === 0 ? (
+        <Empty icon="trash" title="Nothing Deleted">Deleted vehicles stay here for {RESTORE_DAYS} days, so they can be restored.</Empty>
+      ) : (
+        <Section footer={`Restoring brings back a vehicle's checklists, defects, photos and service history. After ${RESTORE_DAYS} days it's erased for good.`}>
+          {fleet.deletedVehicles.map((v) => {
+            const days = daysToRestore(v.deletedAt ?? new Date());
+            return (
+              <div className="row" key={v.id}>
+                <VehicleThumb vehicle={v} />
+                <span className="grow stack">
+                  <span className="strong">{vehicleName(v)}</span>
+                  <span className="caption">Deleted by {v.deletedByName ?? 'a manager'}{v.deletedAt ? `, ${dayAndTime(v.deletedAt)}` : ''}</span>
+                  <span className={`caption ${days <= 5 ? 'orange' : ''}`}>{days === 0 ? 'Being erased soon' : `${days} day${days === 1 ? '' : 's'} left`}</span>
+                </span>
+                <button className="btn small secondary" onClick={() => {
+                  restoreVehicle(fleet, v);
+                  notices.show(`${vehicleName(v)} restored`);
+                }}>Restore<span className="visually-hidden"> {vehicleName(v)}</span></button>
+              </div>
+            );
+          })}
+        </Section>
+      )}
+    </Page>
+  );
+}
+
 export function ProfilePage() {
   const fleet = useFleet();
   const navigate = useSafeNavigate();
   const [name, setName] = useState(fleet.me?.displayName ?? '');
   const [phone, setPhone] = useState(fleet.contacts[fleet.uid]?.phone ?? '');
+  const saving = useUnsavedChanges(useChanged([name, phone]));
   return (
     <Page back title="Your Profile" inlineTitle>
       <h1 className="page-title" style={{ fontSize: 26 }}>Your Profile</h1>
@@ -121,7 +159,7 @@ export function ProfilePage() {
         <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></Field>
         <Field label="Phone"><input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Optional" autoComplete="tel" /></Field>
       </Section>
-      <Section plain><button className="btn" disabled={!name.trim()} onClick={() => { updateMyProfile(fleet, name, phone); navigate(-1); }}>Save</button></Section>
+      <Section plain><button className="btn" disabled={!name.trim()} onClick={() => { saving(); updateMyProfile(fleet, name, phone); navigate(-1); }}>Save</button></Section>
     </Page>
   );
 }
@@ -135,7 +173,7 @@ export function DeleteAccountPage() {
     <Page back title="Delete Account" inlineTitle>
       <h1 className="page-title" style={{ fontSize: 26 }}>Delete Account</h1>
       <Section footer="This removes you from every fleet and deletes your login, profile and contact details. Checklists and reports you submitted stay in each fleet's records. If you're the only manager of a fleet with other members, make someone else a manager first. This can't be undone and needs a connection.">
-        <Field><input type="password" placeholder="Your password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        <Field><input type="password" placeholder="Your password" aria-label="Your password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
       </Section>
       {error && <Banner color="red">{error}</Banner>}
       <Section plain>
@@ -177,7 +215,7 @@ export function DataStoragePage() {
         <div className="pad"><div>Photos</div><div className="caption">{usage.photoCount ?? 0} photos · {formatBytes(photoBytes)} of {formatBytes(PHOTO_ALLOWANCE)}</div>{bar(photoFraction)}</div>
         <div className="pad"><div>Records</div><div className="caption">{records} records · about {formatBytes(dbBytes)} of {formatBytes(DATABASE_ALLOWANCE)}</div>{bar(dbFraction)}</div>
       </Section>
-      <Section><div className="row"><span className="subtitle">🕘 Records are deleted automatically 5 years after they're created (defects: 5 years after they're closed).</span></div></Section>
+      <Section><div className="row"><span className="subtitle"><Icon name="history" /> Records are deleted automatically 5 years after they're created (defects: 5 years after they're closed).</span></div></Section>
       {fleet.isManager && <DownloadCopySection photoBytes={photoBytes} />}
       {fleet.isManager && <DropboxSection />}
       <Section header="Free Up Space" footer={online ? 'Deletes completed checklists, closed defects with their photos, reviewed service records, chain logs and reviewed rope changes from before this date. Open defects and anything awaiting approval are kept.' : 'Needs a connection.'}>
@@ -286,7 +324,7 @@ function DropboxSection() {
             {!!status.photosWaiting && ` ${status.photosWaiting} photos still to send.`}
             {status.connectedByName && ` Connected by ${status.connectedByName}.`}
           </span></div>
-          {!running && status.state === 'error' && status.error && <div className="row"><span className="subtitle">⚠︎ {status.error}</span></div>}
+          {!running && status.state === 'error' && status.error && <div className="row"><span className="subtitle"><Icon name="warning" /> {status.error}</span></div>}
           <Row className="accent" chevron={false} disabled={working || running || !online} onClick={() => run(() => copyToDropboxNow(fleet.fleetId), 'Starting a copy…')}>Copy Now</Row>
           <Row className="destructive" chevron={false} disabled={working || !online} onClick={() => {
             if (confirmAction('Stop copying to Dropbox? Files already there stay, and the other managers are told.')) run(() => disconnectDropbox(fleet.fleetId));

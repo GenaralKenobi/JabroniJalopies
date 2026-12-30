@@ -236,6 +236,7 @@ jobs:
           WAIT=12 shoot 12b-receipt light -initialTab fleet -demoScreen receipt
           shoot 13-chain-totals light -initialTab settings -demoScreen chains
           shoot 14-equipment light -initialTab settings -demoScreen equipment
+          shoot 14b-recently-deleted light -initialTab settings -demoScreen deleted
           shoot 15-fleet-dark dark -initialTab fleet
           shoot 16-vehicle-dark dark -initialTab fleet -demoScreen vehicle
 

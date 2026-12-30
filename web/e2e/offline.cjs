@@ -1,5 +1,5 @@
 // Checks the website with no signal: it opens, shows trucks never opened on that phone, keeps
-// changes, photos and half-typed forms after being closed, refuses deletes, and sends everything afterwards.
+// changes, photos and half-typed forms after being closed, deletes and restores a truck, and sends everything afterwards.
 // Needs the emulators with the demo data, and the website built into dist-emulator with
 // VITE_EMULATOR=1. It serves the website itself, so it can switch it off.
 const { chromium, devices } = require('playwright');
@@ -154,6 +154,9 @@ const photoShows = (page) => page.waitForFunction(() => {
     await page.getByText('Fire extinguisher').first().waitFor({ timeout: 10_000 });
     await page.screenshot({ path: `${OUT}/offline-contents.png` });
     await page.goBack();
+    // The group remembers whether it was open.
+    const history = page.getByRole('button', { name: /History, Costs & Details/ });
+    if ((await history.getAttribute('aria-expanded')) === 'false') await history.click();
     await page.getByText('All Checklists').click();
     await page.locator('a[href*="/inspections/"]').first().click();
     await page.getByText('Results').waitFor();
@@ -164,11 +167,17 @@ const photoShows = (page) => page.waitForFunction(() => {
     await photoShows(page);
     await page.screenshot({ path: `${OUT}/offline-photo.png` });
 
-    step = 'refuses to delete a truck';
+    step = 'deletes a truck and restores it';
     await page.goto(BASE + '/v/van-7');
-    dialogs.length = 0;
     await page.getByText('Delete Vehicle').click();
-    await until('the refusal', () => dialogs.some((d) => /Couldn't delete the vehicle. No connection/.test(d)));
+    await page.getByText('Van 7 moved to Recently Deleted').waitFor();
+    await page.locator('a[href="/v/van-12"]').first().waitFor();
+    await page.locator('a[href="/v/van-7"]').waitFor({ state: 'detached' });
+    await page.waitForTimeout(500);
+    await page.goto(BASE + '/settings/deleted');
+    await page.getByRole('button', { name: 'Restore Van 7' }).click();
+    await page.getByRole('button', { name: 'Restore Van 7' }).waitFor({ state: 'detached' });
+    await page.waitForTimeout(500);
     await page.goto(BASE + '/');
     await page.getByText('Van 7').first().waitFor();
 
@@ -187,11 +196,12 @@ const photoShows = (page) => page.waitForFunction(() => {
     await page.getByRole('link', { name: 'Quick Defect' }).click();
     await page.getByLabel('Problem').fill('Horn dead');
     await page.getByLabel('Truck').selectOption({ label: 'Van 7' });
-    // The picked truck is kept with the rest of a half-typed report.
+    // Closed half way: the note and the truck come back
     await page.waitForTimeout(500);
-    await page.reload();
+    await page.close();
+    await openWebsite(context, '/', true);
     await until('the quick defect is filled in', async () => await page.getByLabel('Problem').inputValue() === 'Horn dead');
-    assert(await page.getByLabel('Truck').locator('option:checked').innerText() === 'Van 7', 'The picked truck was lost.');
+    assert((await page.getByLabel('Truck').locator('option:checked').innerText()) === 'Van 7', 'The truck was lost.');
     await page.getByRole('button', { name: 'Report Problem' }).click();
     await page.getByText('Reported on Van 7: Horn dead').waitFor();
     await page.waitForTimeout(500);

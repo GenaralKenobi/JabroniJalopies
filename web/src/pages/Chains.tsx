@@ -1,3 +1,4 @@
+import { deviceName } from '../ui/wide';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { getDocs, query, where } from 'firebase/firestore';
@@ -89,7 +90,7 @@ export function ChainsPage() {
           <Section plain><button className="btn" onClick={submit}>{mode === 'usedBox' ? 'Log Used Box' : mode === 'added' ? 'Log Chains Added' : 'Save Count'}</button></Section>
         </>
       )}
-      {loaded && sizes.length === 0 && !fleet.isManager && <Empty icon="🔗" title="No Chain Tracking">A manager can set up which chain sizes this truck carries.</Empty>}
+      {loaded && sizes.length === 0 && !fleet.isManager && <Empty icon="link" title="No Chain Tracking">A manager can set up which chain sizes this truck carries.</Empty>}
       {fleet.isManager && (
         <Section header="Chain Sizes" footer='Sizes this truck carries, in inches, e.g. "16, 18, 20". Existing counts are kept.'>
           <Field><input placeholder="16, 18, 20" value={sizesText} onChange={(e) => setSizesText(e.target.value)} aria-label="Chain sizes" /></Field>
@@ -98,7 +99,7 @@ export function ChainsPage() {
             if (!parsed.length) { setMessage({ color: 'red', text: 'Enter at least one size.' }); return; }
             if (!signal.online && !hasOfflineCopy(fleet.fleetId, vehicleId)) {
               // The sizes it already has aren't on this phone, so saving could drop some.
-              errors.show("This truck's sizes aren't saved on this phone yet. Try again when you have signal.");
+              errors.show(`This truck's sizes aren't saved on this ${deviceName()} yet. Try again when you have signal.`);
               return;
             }
             setChainSizes(fleet, vehicleId, parsed);
@@ -154,7 +155,7 @@ export function ChainTotalsPage() {
         <Field label="Activity since"><input type="date" className="right" value={toDateInput(since)} onChange={(e) => { const d = fromDateInput(e.target.value); if (d) setSince(d); }} /></Field>
       </Section>
       {error && <Banner color="red">{error}</Banner>}
-      {rows && rows.length === 0 && <Empty icon="🔗" title="No Chains Tracked">Set up chain sizes on a truck's Chains page.</Empty>}
+      {rows && rows.length === 0 && <Empty icon="link" title="No Chains Tracked">Set up chain sizes on a truck's Chains page.</Empty>}
       {rows && rows.length > 0 && (
         <Section footer="On trucks: what every truck has now. Dull, thrown away and added: logged since the date above.">
           {rows.map((r) => (

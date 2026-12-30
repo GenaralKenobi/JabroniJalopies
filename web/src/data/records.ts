@@ -43,7 +43,7 @@ export function useVehicleRecords(fleetId: string, vehicleId: string, includeCos
   const services = useLive<ServiceRecord>(() => query(P.services(fleetId, vehicleId), orderBy('date', 'desc'), limit(200)), [fleetId, vehicleId]);
   const costs = useLive<{ id: string; amount: number }>(() => (includeCosts ? P.costs(fleetId, vehicleId) : undefined), [fleetId, vehicleId, includeCosts]);
   const costMap: Record<string, number> = Object.fromEntries(costs.items.map((c) => [c.id, c.amount]));
-  return { inspections, defects, services, costs: costMap };
+  return { inspections, defects, services, costs: costMap, costsLoaded: costs.loaded };
 }
 
 /** One checklist, for its own page (instead of loading the truck's whole history to show it). */

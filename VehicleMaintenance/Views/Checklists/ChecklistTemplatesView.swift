@@ -50,19 +50,26 @@ struct ChecklistEditorView: View {
 
     @Environment(FleetModel.self) private var fleet
     @Environment(\.dismiss) private var dismiss
+    @State private var snapshot = EditSnapshot()
     @State private var draft: ChecklistTemplate
+    /// Items stay one line each until tapped, so a long checklist can be read and reordered.
+    @State private var openItemId: String?
     @State private var confirmingDelete = false
     @State private var errorMessage: String?
 
     init(checklist: ChecklistTemplate?, startingFrom template: ChecklistTemplate? = nil) {
         original = checklist
-        _draft = State(initialValue: checklist ?? template ?? ChecklistTemplate(name: "", items: [.new()], vehicleIds: []))
+        let draft = checklist ?? template ?? ChecklistTemplate(name: "", items: [.new()], vehicleIds: [])
+        _draft = State(initialValue: draft)
+        _openItemId = State(initialValue: draft.items.count == 1 && draft.items[0].title.isEmpty ? draft.items[0].id : nil)
     }
 
     private var isValid: Bool {
         !draft.name.trimmed.isEmpty && !draft.items.isEmpty && draft.items.allSatisfy { !$0.title.trimmed.isEmpty }
             && (draft.readingInterval.map { $0 > 0 } ?? true)
     }
+
+    private var values: [AnyHashable] { [draft] }
 
     var body: some View {
         NavigationStack {
@@ -75,12 +82,19 @@ struct ChecklistEditorView: View {
 
                 Section {
                     ForEach(draft.items) { item in
-                        ChecklistItemEditor(item: elementBinding($draft.items, item), showsRepeat: !draft.isScheduled)
+                        VStack(alignment: .leading, spacing: 8) {
+                            itemLine(item)
+                            if openItemId == item.id {
+                                ChecklistItemEditor(item: elementBinding($draft.items, item), showsRepeat: !draft.isScheduled)
+                            }
+                        }
                     }
                     .onDelete { draft.items.remove(atOffsets: $0) }
                     .onMove { draft.items.move(fromOffsets: $0, toOffset: $1) }
                     Button {
-                        draft.items.append(.new())
+                        let item = ChecklistItem.new()
+                        draft.items.append(item)
+                        openItemId = item.id
                     } label: {
                         Label("Add Item", systemImage: "plus")
                     }
@@ -170,8 +184,11 @@ struct ChecklistEditorView: View {
             }
             .navigationTitle(original == nil ? "New Checklist" : "Edit Checklist")
             .navigationBarTitleDisplayMode(.inline)
+            .protectsEdits(values, since: $snapshot)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    CancelEditButton(hasChanges: snapshot.differs(from: values)) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(!isValid) }
                 ToolbarItem(placement: .bottomBar) { EditButton() }
             }
@@ -182,6 +199,48 @@ struct ChecklistEditorView: View {
                 }
             }
         }
+    }
+
+    private func itemLine(_ item: ChecklistItem) -> some View {
+        let isOpen = openItemId == item.id
+        return Button {
+            withAnimation(.snappy) { openItemId = isOpen ? nil : item.id }
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title.trimmed.isEmpty ? "New item" : item.title)
+                        .foregroundStyle(item.title.trimmed.isEmpty ? Color.secondary : Color.primary)
+                    let notes = itemNotes(item)
+                    if !notes.isEmpty {
+                        Text(notes)
+                            .font(.caption)
+                            .foregroundStyle(item.unsafeIfFailed ? Color.red : Color.secondary)
+                    }
+                    if !isOpen, !item.detailLines.isEmpty {
+                        ChecklistDetailLines(lines: item.detailLines)
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                    }
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.secondary)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityHint(isOpen ? "Closes the item" : "Opens the item to edit it")
+    }
+
+    /// "Safety item · Records PSI · Weekly"
+    private func itemNotes(_ item: ChecklistItem) -> String {
+        var notes: [String] = []
+        if item.unsafeIfFailed { notes.append("Safety item") }
+        if item.requiresReading { notes.append(item.readingLabel.trimmed.isEmpty ? "Records a number" : "Records \(item.readingLabel.trimmed)") }
+        if !draft.isScheduled, let frequency = item.frequency { notes.append(frequency.label) }
+        return notes.joined(separator: " · ")
     }
 
     @ViewBuilder

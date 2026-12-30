@@ -11,6 +11,8 @@ struct DefectsTabView: View {
     var body: some View {
         NavigationStack {
             List {
+                // What only a manager can move along comes first.
+                if fleet.isManager { approvalSections }
                 let groups = defectGroups
                 if groups.isEmpty {
                     Section("Open Defects") {
@@ -41,55 +43,7 @@ struct DefectsTabView: View {
                     }
                 }
 
-                let ropeChanges = fleet.allPendingLengthChanges
-                if !ropeChanges.isEmpty {
-                    Section {
-                        ForEach(ropeChanges, id: \.change.id) { entry in
-                            NavigationLink {
-                                EquipmentDetailView(equipmentId: entry.equipment.id ?? "")
-                            } label: {
-                                LengthChangeRow(change: entry.change, ropeName: fleet.context(for: .equipment(entry.equipment.id ?? "")))
-                            }
-                        }
-                    } header: {
-                        Text(fleet.isManager ? "Rope Length Changes to Approve" : "Rope Length Changes Awaiting Approval")
-                    }
-                }
-
-                let receipts = fleet.receiptsToReview
-                if !receipts.isEmpty {
-                    Section("Receipts to Review") {
-                        ForEach(receipts, id: \.receipt.id) { entry in
-                            NavigationLink {
-                                ReceiptDetailView(vehicleId: entry.vehicle.id ?? "", receiptId: entry.receipt.id ?? "")
-                            } label: {
-                                ReceiptRow(receipt: entry.receipt, vehicleName: entry.vehicle.displayName)
-                            }
-                        }
-                    }
-                }
-
-                let pending = fleet.allPendingServices
-                if !pending.isEmpty {
-                    Section {
-                        ForEach(pending, id: \.record.id) { entry in
-                            Button {
-                                if fleet.isManager {
-                                    reviewing = entry
-                                    showingReview = true
-                                }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(entry.vehicle.displayName).font(.caption.weight(.semibold)).foregroundStyle(Color.secondary)
-                                    ServiceRecordRow(record: entry.record, cost: nil, showsReviewHint: fleet.isManager, unit: entry.vehicle.unit)
-                                }
-                            }
-                            .disabled(!fleet.isManager)
-                        }
-                    } header: {
-                        Text(fleet.isManager ? "Services Awaiting Your Sign-Off" : "Services Awaiting Sign-Off")
-                    }
-                }
+                if !fleet.isManager { approvalSections }
             }
             .readableWidth()
             .navigationTitle("Defects")
@@ -110,6 +64,60 @@ struct DefectsTabView: View {
 }
 
 extension DefectsTabView {
+    /// Rope length changes and driver-logged services waiting for a manager.
+    @ViewBuilder
+    private var approvalSections: some View {
+        let ropeChanges = fleet.allPendingLengthChanges
+        if !ropeChanges.isEmpty {
+            Section {
+                ForEach(ropeChanges, id: \.change.id) { entry in
+                    NavigationLink {
+                        EquipmentDetailView(equipmentId: entry.equipment.id ?? "")
+                    } label: {
+                        LengthChangeRow(change: entry.change, ropeName: fleet.context(for: .equipment(entry.equipment.id ?? "")))
+                    }
+                }
+            } header: {
+                Text(fleet.isManager ? "Needs Your Approval: Rope Lengths" : "Rope Length Changes Awaiting Approval")
+            }
+        }
+
+        let receipts = fleet.receiptsToReview
+        if !receipts.isEmpty {
+            Section("Needs Your Approval: Receipts") {
+                ForEach(receipts, id: \.receipt.id) { entry in
+                    NavigationLink {
+                        ReceiptDetailView(vehicleId: entry.vehicle.id ?? "", receiptId: entry.receipt.id ?? "")
+                    } label: {
+                        ReceiptRow(receipt: entry.receipt, vehicleName: entry.vehicle.displayName)
+                    }
+                }
+            }
+        }
+
+        let pending = fleet.allPendingServices
+        if !pending.isEmpty {
+            Section {
+                ForEach(pending, id: \.record.id) { entry in
+                    Button {
+                        if fleet.isManager {
+                            reviewing = entry
+                            showingReview = true
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.vehicle.displayName).font(.caption.weight(.semibold)).foregroundStyle(Color.secondary)
+                            ServiceRecordRow(record: entry.record, cost: nil, showsReviewHint: fleet.isManager, unit: entry.vehicle.unit)
+                        }
+                    }
+                    .disabled(!fleet.isManager)
+                }
+            } header: {
+                Text(fleet.isManager ? "Needs Your Approval: Services" : "Services Awaiting Sign-Off")
+            }
+        }
+    }
+
     /// Open defects grouped by truck. A saw's or rope's defects go with the truck it's on.
     struct DefectGroup: Identifiable {
         struct Entry: Identifiable {
@@ -188,7 +196,7 @@ struct DefectRow: View {
                 HStack(spacing: 6) {
                     Text("\(defect.reportedByName) · \(defect.reportedAt.formatted(.relative(presentation: .named)))")
                     if !defect.photos.isEmpty {
-                        Label("\(defect.photos.count)", systemImage: "camera")
+                        Label("\(defect.photos.count)", systemImage: "camera").labelStyle(.tight)
                     }
                 }
                 .font(.caption)
@@ -197,7 +205,7 @@ struct DefectRow: View {
                     InProgressLabel(progress: progress)
                 }
                 if unsynced {
-                    Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath")
+                    Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath").labelStyle(.tight)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.blue)
                 }

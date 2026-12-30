@@ -22,7 +22,7 @@ struct EquipmentRow: View {
                     Text(item.detailLine).font(.caption).foregroundStyle(Color.secondary)
                 }
                 if !pending.isEmpty {
-                    Label("−\(Formatting.feet(pending.reduce(0) { $0 + $1.amountFeet })) pending approval", systemImage: "hourglass")
+                    Label("−\(Formatting.feet(pending.reduce(0) { $0 + $1.amountFeet })) pending approval", systemImage: "hourglass").labelStyle(.tight)
                         .font(.caption.weight(.semibold)).foregroundStyle(.orange)
                 }
             }
@@ -47,7 +47,7 @@ struct EquipmentAlertBanner: View {
         let doNotUse = alerts.contains(where: \.isDoNotUse)
         VStack(alignment: .leading, spacing: 6) {
             Label(doNotUse ? "Equipment: do not use" : "Equipment needs attention",
-                  systemImage: doNotUse ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                  systemImage: doNotUse ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill").labelStyle(.tight)
                 .font(.headline)
             ForEach(alerts) { alert in
                 Text("• \(alert.equipment.displayName): \(alert.message)")
@@ -206,7 +206,7 @@ struct EquipmentDetailView: View {
             if let minimum = rope.minLengthFeet {
                 LabeledContent("Minimum", value: Formatting.feet(minimum))
                 if rope.isBelowMinimumLength {
-                    Label("Shorter than the minimum length", systemImage: "exclamationmark.triangle.fill")
+                    Label("Shorter than the minimum length", systemImage: "exclamationmark.triangle.fill").labelStyle(.tight)
                         .foregroundStyle(.orange)
                 }
             }
@@ -345,6 +345,7 @@ struct EquipmentFormView: View {
     @Environment(FleetModel.self) private var fleet
     @Environment(\.dismiss) private var dismiss
     let original: Equipment?
+    @State private var snapshot = EditSnapshot()
     @State private var draft: Equipment
     @State private var barText: String
     @State private var lengthText: String
@@ -358,6 +359,8 @@ struct EquipmentFormView: View {
         _lengthText = State(initialValue: item.lengthFeet.map { $0.formatted() } ?? "")
         _minLengthText = State(initialValue: item.minLengthFeet.map { $0.formatted() } ?? "")
     }
+
+    private var values: [AnyHashable] { [draft, barText, lengthText, minLengthText] }
 
     var body: some View {
         NavigationStack {
@@ -399,8 +402,11 @@ struct EquipmentFormView: View {
             .dismissesKeyboardOnScroll()
             .navigationTitle(original == nil ? "Add \(draft.type.displayName)" : "Edit \(draft.type.displayName)")
             .navigationBarTitleDisplayMode(.inline)
+            .protectsEdits(values, since: $snapshot)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    CancelEditButton(hasChanges: snapshot.differs(from: values)) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save).disabled(draft.name.trimmed.isEmpty)
                 }

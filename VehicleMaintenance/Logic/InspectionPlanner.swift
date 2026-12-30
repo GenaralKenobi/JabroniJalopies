@@ -51,6 +51,7 @@ enum InspectionValidationError: Equatable, LocalizedError {
     case unanswered([String])
     case missingReading([String])
     case missingFixNote([String])
+    case missingDescription([String])
     case nothingAnswered
 
     var errorDescription: String? {
@@ -59,6 +60,7 @@ enum InspectionValidationError: Equatable, LocalizedError {
         case .unanswered(let items): "Mark pass or fail for: \(items.joined(separator: ", "))."
         case .missingReading(let items): "Enter a number for: \(items.joined(separator: ", "))."
         case .missingFixNote(let items): "Add a note explaining why these look fixed: \(items.joined(separator: ", "))."
+        case .missingDescription(let items): "Describe the problem for: \(items.joined(separator: ", "))."
         }
     }
 }
@@ -69,7 +71,42 @@ enum InspectionPlanner {
         case missing
         /// Lower than the vehicle's last reading: usually a typo, so the driver confirms it.
         case lower(current: Int)
+        /// Far more than the vehicle could have covered since: probably an extra digit.
+        case high(current: Int)
         case ok(Int)
+
+        var isUnlikely: Bool {
+            switch self {
+            case .lower, .high: true
+            case .missing, .ok: false
+            }
+        }
+    }
+
+    /// The most a reading could reasonably have gone up since the last one, however hard the
+    /// vehicle was used. Anything past it is probably an extra digit.
+    static func believableIncrease(unit: DistanceUnit, lastReadingAt: Date?, now: Date = .now) -> Int {
+        let (least, perDay, most) = switch unit {
+        case .hours: (50, 24, 5_000)
+        case .kilometers: (3_000, 1_200, 80_000)
+        case .miles: (2_000, 750, 50_000)
+        }
+        guard let lastReadingAt else { return most }
+        let days = max(0, (now.timeIntervalSince(lastReadingAt) / 86_400).rounded(.up))
+        return Int(min(Double(most), max(Double(least), Double(perDay) * days)))
+    }
+
+    /// "5,290 mi is 47,610 mi less than the last reading (52,900 mi). Is this right?" for an
+    /// unlikely reading; nil for a fine one.
+    static func readingQuestion(_ text: String, check: ReadingCheck, unit: DistanceUnit) -> String? {
+        guard let value = NumberParsing.int(text) else { return nil }
+        let current: Int, word: String
+        switch check {
+        case .lower(let last): (current, word) = (last, "less")
+        case .high(let last): (current, word) = (last, "more")
+        case .missing, .ok: return nil
+        }
+        return "\(Formatting.distance(value, unit: unit)) is \(Formatting.distance(abs(value - current), unit: unit)) \(word) than the last reading (\(Formatting.distance(current, unit: unit))). Is this right?"
     }
 
     /// The reading is required on the first checklist each week (Monday to Sunday) for a truck,
@@ -79,9 +116,33 @@ enum InspectionPlanner {
         readingBasedChecklist || PeriodicSchedule.isDue(ItemFrequency.weekly, lastDone: lastReadingAt, now: now, calendar: calendar)
     }
 
-    static func checkReading(_ text: String, current: Int) -> ReadingCheck {
+    static func checkReading(_ text: String, current: Int, unit: DistanceUnit = .miles,
+                             lastReadingAt: Date? = nil, now: Date = .now) -> ReadingCheck {
         guard let value = NumberParsing.int(text) else { return .missing }
-        return value < current ? .lower(current: current) : .ok(value)
+        if value < current { return .lower(current: current) }
+        // A truck still at 0 has never had a real reading to compare with.
+        if current > 0, value - current > believableIncrease(unit: unit, lastReadingAt: lastReadingAt, now: now) {
+            return .high(current: current)
+        }
+        return .ok(value)
+    }
+
+    /// Failing a safety item (or tagging a problem unsafe) takes the truck off the road, so it
+    /// has to say what's wrong.
+    static func needsDescription(_ item: ChecklistItem, answer: ItemAnswer?, existing: Defect?) -> Bool {
+        guard existing == nil, let answer, answer.verdict == .fail else { return false }
+        return (item.unsafeIfFailed || answer.priority == .unsafe) && answer.details.trimmed.isEmpty
+    }
+
+    /// What an item still needs before the checklist can be submitted; nil when it's ready.
+    static func problem(with item: ChecklistItem, answer: ItemAnswer?, existing: Defect?) -> String? {
+        guard let answer, let verdict = answer.verdict else { return "Mark pass or fail." }
+        if item.requiresReading && NumberParsing.decimal(answer.reading) == nil { return "Enter a number." }
+        if existing != nil && verdict == .pass && answer.note.trimmed.isEmpty { return "Say why it looks fixed." }
+        if needsDescription(item, answer: answer, existing: existing) {
+            return "Describe the problem, so your manager knows why it isn't safe."
+        }
+        return nil
     }
 
     struct Person {
@@ -138,6 +199,11 @@ enum InspectionPlanner {
                 && (answers[item.id]?.note.trimmed.isEmpty ?? true)
         }.map(\.title)
         if !missingNote.isEmpty { return .missingFixNote(missingNote) }
+
+        let missingDescription = template.items.filter {
+            needsDescription($0, answer: answers[$0.id], existing: openDefectsByItem[$0.id])
+        }.map(\.title)
+        if !missingDescription.isEmpty { return .missingDescription(missingDescription) }
 
         return nil
     }

@@ -1,79 +1,104 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Banner, Empty, OfflineBanner, Page, Section, Spinner, useFleet } from '../ui/kit';
-import { ConditionBadge, DueBadge, OverdueBadge, VehicleThumb, vehicleCondition } from './common';
-import { relativeTime, sameDay, summaryReminderStatus } from '../logic/logic';
-import { moveNoticeTitle, vehicleName, yearMakeModel } from '../logic/model';
+import { Banner, Chevron, Empty, OfflineBanner, Page, Section, Spinner, useFleet } from '../ui/kit';
+import { Icon } from '../ui/icons';
+import { ConditionBadge, DueBadge, EquipmentBadge, OverdueBadge, VehicleThumb, vehicleCondition } from './common';
+import { formatDistance, relativeTime, sameDay, summaryReminderStatus } from '../logic/logic';
+import { moveNoticeTitle, vehicleName, yearMakeModel, type Vehicle } from '../logic/model';
 import { photoQueue } from '../data/photos';
-import { justReported } from '../data/justReported';
 import { useObservable } from '../data/store';
 
 export function FleetListPage() {
   const fleet = useFleet();
   useObservable(photoQueue);
   const vehicles = fleet.sortedVehicles;
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const found = vehicles.filter((v) => matches(v, query));
+  const yours = query ? [] : fleet.yourVehicles;
+  const others = found.filter((v) => !yours.includes(v));
   return (
     <Page title={fleet.fleet?.name ?? 'Fleet'}
-      actions={fleet.isManager ? <Link className="btn small secondary" to="/v/new">＋ Add Vehicle</Link> : undefined}>
+      actions={fleet.isManager ? <Link className="btn small secondary" to="/v/new"><Icon name="add" /> Add Vehicle</Link> : undefined}>
       <OfflineBanner />
       <MovedItemsBanner />
-      <JustReportedBanner />
-      {vehicles.length > 0 && (
-        <Section plain><Link className="btn" to="/report"><span aria-hidden>⚠︎ </span>Quick Defect</Link></Section>
+      {vehicles.length > 1 && (
+        <div className="search">
+          <Icon name="search" size={18} />
+          <input type="search" placeholder="Search vehicles" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search vehicles" />
+        </div>
       )}
       {photoQueue.pending.length > 0 && (
-        <div className="banner blue">📷 {photoQueue.pending.length} photo{photoQueue.pending.length === 1 ? '' : 's'} waiting to upload. {photoQueue.lastError ?? ''}</div>
+        <Banner color="blue" icon="camera">{photoQueue.pending.length} photo{photoQueue.pending.length === 1 ? '' : 's'} waiting to upload. {photoQueue.lastError ?? ''}</Banner>
       )}
       {!fleet.vehiclesLoaded ? <Spinner /> : vehicles.length === 0 ? (
-        <Empty icon="🚚" title="No Vehicles Yet">
+        <Empty icon="car" title="No Vehicles Yet">
           {fleet.isManager ? <p>Add your first vehicle to get started.</p> : <p>Your manager hasn't added any vehicles you can see yet.</p>}
         </Empty>
       ) : (
-        <Section>
-          {vehicles.map((v) => {
-            const condition = vehicleCondition(v, fleet.openDefects[v.id]);
-            const reminders = summaryReminderStatus(v.summary, v.odometer);
-            const overdue = fleet.overdueCount(v.id);
-            const lastAt = v.summary?.lastChecklistAt;
-            const subtitle = v.name ? yearMakeModel(v) : '';
-            return (
-              <Link key={v.id} to={`/v/${v.id}`} className="row link">
-                <VehicleThumb vehicle={v} />
-                <span className="grow stack">
-                  <span className="strong">{vehicleName(v)}</span>
-                  {subtitle && <span className="subtitle">{subtitle}</span>}
-                  <span className="badges">
-                    {condition !== 'ok' && <ConditionBadge condition={condition} />}
-                    {reminders != null && reminders > 0 && <DueBadge status={reminders} />}
-                    <OverdueBadge count={overdue} />
-                    {lastAt && sameDay(lastAt, new Date()) && <span className="caption green">✓ Checked today</span>}
-                  </span>
-                </span>
-                <span className="chevron">›</span>
-              </Link>
-            );
-          })}
-        </Section>
+        <>
+          {yours.length > 0 && <Section header={yours.length === 1 ? 'Your Truck' : 'Your Trucks'}>{yours.map((v) => <VehicleRow key={v.id} vehicle={v} />)}</Section>}
+          {others.length > 0 && <Section header={yours.length ? 'All Other Vehicles' : undefined}>{others.map((v) => <VehicleRow key={v.id} vehicle={v} />)}</Section>}
+          {query && !found.length && <Empty icon="search" title="No Matches">No vehicle has “{search.trim()}” in its name, make, model or plate.</Empty>}
+          {!query && <Link className="btn floating" to="/report"><Icon name="warning" size={18} />Quick Defect</Link>}
+        </>
       )}
     </Page>
   );
 }
 
-/** Confirms a Quick Defect report, with a link to the truck it went to. */
-function JustReportedBanner() {
+/** On a computer: the trucks beside the open one, to go from truck to truck without going back. */
+export function VehicleSideList({ openId }: { openId: string }) {
   const fleet = useFleet();
-  const { report } = useObservable(justReported);
-  const vehicle = report && fleet.vehicle(report.vehicleId);
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const yours = fleet.yourVehicles;
+  const found = [...yours, ...fleet.sortedVehicles.filter((v) => !yours.includes(v))].filter((v) => matches(v, query));
+  // Each truck opens at the top of its page, with its row in view here.
+  const list = useRef<HTMLElement>(null);
+  const shown = useRef(openId);
   useEffect(() => {
-    if (!report) return;
-    const timer = setTimeout(() => justReported.clear(), 9000);
-    return () => clearTimeout(timer);
-  }, [report]);
-  if (!vehicle) return null;
+    list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+    if (shown.current !== openId) window.scrollTo(0, 0);
+    shown.current = openId;
+  }, [openId]);
   return (
-    <div role="status">
-      <Banner color="green" action={<Link to={`/v/${vehicle.id}`}>View</Link>}>✓ Reported on {vehicleName(vehicle)}: {report.title}</Banner>
-    </div>
+    <nav ref={list} className="side-list" aria-label="Vehicles">
+      <div className="search">
+        <Icon name="search" size={18} />
+        <input type="search" placeholder="Search vehicles" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search vehicles" />
+      </div>
+      {found.map((v) => <VehicleRow key={v.id} vehicle={v} open={v.id === openId} />)}
+      {!found.length && <p className="caption" style={{ textAlign: 'center' }}>No matches</p>}
+    </nav>
+  );
+}
+
+const matches = (v: Vehicle, query: string) => [vehicleName(v), yearMakeModel(v), v.licensePlate].some((text) => text.toLowerCase().includes(query));
+
+function VehicleRow({ vehicle: v, open }: { vehicle: Vehicle; open?: boolean }) {
+  const fleet = useFleet();
+  const condition = vehicleCondition(v, fleet.openDefects[v.id]);
+  const reminders = summaryReminderStatus(v.summary, v.odometer);
+  const lastAt = v.summary?.lastChecklistAt;
+  return (
+    <Link to={`/v/${v.id}`} className="row link" aria-current={open ? 'page' : undefined}>
+      <VehicleThumb vehicle={v} />
+      <span className="grow stack">
+        <span className="strong">{vehicleName(v)}</span>
+        <span className="subtitle">{[v.name ? yearMakeModel(v) : '', formatDistance(v.odometer, fleet.unitOf(v)).replace(' ', '\u00a0')].filter(Boolean).join(' · ')}</span>
+        <span className="badges">
+          {condition !== 'ok' && <ConditionBadge condition={condition} />}
+          <EquipmentBadge alerts={fleet.equipmentAlerts(v.id)} />
+          {reminders != null && reminders > 0 && <DueBadge status={reminders} />}
+          <OverdueBadge count={fleet.overdueCount(v.id)} />
+        </span>
+        {fleet.checklistsFor(v.id).length > 0 && (lastAt && sameDay(lastAt, new Date())
+          ? <span className="caption green"><Icon name="checked" /> Checked today</span>
+          : <span className="caption"><Icon name="notChecked" /> Not checked today</span>)}
+      </span>
+      <Chevron />
+    </Link>
   );
 }
 
@@ -87,7 +112,7 @@ function MovedItemsBanner() {
   if (!moves.length) return null;
   return (
     <div className="banner orange" style={{ display: 'block' }} role="status" aria-label="Items moved">
-      <div className="strong" style={{ marginBottom: 6 }}>⇄ Items moved between trucks</div>
+      <div className="strong" style={{ marginBottom: 6 }}><Icon name="move" /> Items moved between trucks</div>
       {moves.map((m) => (
         <div key={m.id} style={{ marginBottom: 6 }}>
           <span className="strong">{moveNoticeTitle(m)}</span>: {m.fromVehicleName} → {m.toVehicleName}{m.toLocation ? ` (${m.toLocation})` : ''}

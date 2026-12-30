@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Banner, Empty, Field, Page, Row, Section, useFleet, useSafeNavigate } from '../ui/kit';
+import { Banner, Empty, Field, Page, Row, Section, useChanged, useFleet, useSafeNavigate, useUnsavedChanges } from '../ui/kit';
+import { Icon } from '../ui/icons';
+import { ReadingQuestion } from './common';
 import { addVehicle, updateVehicle } from '../data/actions';
 import { blobToBytes, processPhoto } from '../data/photos';
 import { newVehicle } from '../logic/defaults';
-import { parseIntLenient } from '../logic/logic';
+import { checkReading, parseIntLenient, readingQuestion } from '../logic/logic';
 import { readingName, type Vehicle } from '../logic/model';
 
 export function VehicleFormPage() {
@@ -14,6 +16,8 @@ export function VehicleFormPage() {
   const original = vehicleId ? fleet.vehicle(vehicleId) : undefined;
   const [draft, setDraft] = useState<Omit<Vehicle, 'id'>>(() => (original ? structuredClone(original) : newVehicle()));
   const [odometerText, setOdometerText] = useState(String(draft.odometer || ''));
+  const saving = useUnsavedChanges(useChanged([draft, odometerText]));
+  const [askedReading, setAskedReading] = useState<string>();
   const [photoUrl, setPhotoUrl] = useState<string>();
   const [error, setError] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -32,15 +36,20 @@ export function VehicleFormPage() {
   const set = (change: Partial<Vehicle>) => setDraft({ ...draft, ...change });
   const valid = !!(draft.name.trim() || draft.make.trim() || draft.model.trim());
 
+  const check = checkReading(odometerText, original?.odometer ?? 0, unit, original?.odometerUpdatedAt);
+  const odd = !!original && odometerText !== String(original.odometer) && (check.kind === 'lower' || check.kind === 'high');
+  const question = odd && askedReading === odometerText ? readingQuestion(check, unit) : undefined;
+
   function save() {
+    if (odd && !question) { setAskedReading(odometerText); return; }
     const vehicle = {
       ...draft, name: draft.name.trim(), make: draft.make.trim(), model: draft.model.trim(),
       vin: draft.vin.trim().toUpperCase(), licensePlate: draft.licensePlate.trim().toUpperCase(),
       odometer: parseIntLenient(odometerText) ?? 0,
     };
     try {
-      if (original) { updateVehicle(fleet, vehicle, original); navigate(-1); } else {
-        const id = addVehicle(fleet, vehicle);
+      if (original) { saving(); updateVehicle(fleet, vehicle, original); navigate(-1); } else {
+        saving(); const id = addVehicle(fleet, vehicle);
         navigate(`/v/${id}`, { replace: true });
       }
     } catch (e) { setError((e as Error).message); }
@@ -52,7 +61,7 @@ export function VehicleFormPage() {
       <h1 className="page-title" style={{ fontSize: 26 }}>{original ? 'Edit Vehicle' : 'New Vehicle'}</h1>
       <Section>
         <div className="row">
-          {photoUrl ? <img className="thumb" src={photoUrl} alt="" /> : <span className="thumb" aria-hidden>🚚</span>}
+          {photoUrl ? <img className="thumb" src={photoUrl} alt="" /> : <span className="thumb"><Icon name="carFill" size={28} /></span>}
           <span className="grow">
             <input ref={fileInput} className="hidden-file" type="file" accept="image/*" capture="environment"
               onChange={async (e) => {
@@ -61,7 +70,7 @@ export function VehicleFormPage() {
                 if (!file) return;
                 try { set({ photo: await blobToBytes(await processPhoto(file, 600, 0.6)) }); } catch (err) { setError((err as Error).message); }
               }} />
-            <button className="btn small secondary" onClick={() => fileInput.current?.click()}>📷 {draft.photo ? 'Change Photo' : 'Add Photo'}</button>
+            <button className="btn small secondary" onClick={() => fileInput.current?.click()}><Icon name="camera" /> {draft.photo ? 'Change Photo' : 'Add Photo'}</button>
             {draft.photo && <button className="btn plain" style={{ color: 'var(--red)' }} onClick={() => set({ photo: undefined })}>Remove</button>}
           </span>
         </div>
@@ -94,6 +103,7 @@ export function VehicleFormPage() {
           onChange={(e) => set({ serviceContact: { ...draft.serviceContact, address: e.target.value } })} aria-label="Shop address" /></Field>
       </Section>
       {!valid && <div className="section-footer" style={{ marginTop: -12, marginBottom: 16 }}>Enter a name, make or model.</div>}
+      {question && <ReadingQuestion question={question} onYes={save} />}
       {error && <Banner color="red">{error}</Banner>}
       {!original && <Section><Row><span className="caption">Fluids, tires and pressures can be filled in from the truck's page after saving.</span></Row></Section>}
     </Page>

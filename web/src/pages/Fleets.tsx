@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { session } from '../data/session';
 import { useObservable } from '../data/store';
 import { Banner, Field, Page, Row, Section } from '../ui/kit';
+import { Icon } from '../ui/icons';
 import { roleName, type Invite } from '../logic/model';
 
 /** Switch fleets, accept invites, or create a new fleet. */
@@ -44,14 +45,14 @@ export function FleetPickerPage({ initial = false }: { initial?: boolean }) {
       {session.memberships.length > 0 && (
         <Section header="Your Fleets" footer="Each fleet keeps its own profile, role and vehicles.">
           {session.memberships.map((m) => (
-            <Row key={m.id} icon="🚚" onClick={() => { session.select(m.id); navigate('/'); }}
-              value={m.id === session.fleet?.fleetId ? '✓' : undefined} chevron={false}>{m.fleetName}</Row>
+            <Row key={m.id} icon="car" onClick={() => { session.select(m.id); navigate('/'); }}
+              value={m.id === session.fleet?.fleetId ? <Icon name="check" /> : undefined} chevron={false}>{m.fleetName}</Row>
           ))}
         </Section>
       )}
       {session.canCreateFleets && (
         <Section>
-          <Row className="accent" icon="＋" onClick={() => setCreating(true)} chevron={false}>Create a New Fleet</Row>
+          <Row className="accent" icon="add" onClick={() => setCreating(true)} chevron={false}>Create a New Fleet</Row>
         </Section>
       )}
       {initial && (

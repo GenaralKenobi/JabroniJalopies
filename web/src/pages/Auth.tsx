@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { session } from '../data/session';
 import { Banner, Field, Section } from '../ui/kit';
+import { Icon } from '../ui/icons';
 
 export function SignInPage() {
   const [mode, setMode] = useState<'signIn' | 'create'>('signIn');
@@ -40,7 +41,7 @@ export function SignInPage() {
   return (
     <form onSubmit={submit} style={{ paddingTop: 'calc(40px + env(safe-area-inset-top))' }}>
       <div style={{ textAlign: 'center', margin: '0 24px 24px' }}>
-        <div style={{ fontSize: 48 }} aria-hidden>🛠️</div>
+        <img src="/icon-192.png" alt="" width={72} height={72} style={{ borderRadius: 16 }} />
         <h1 style={{ margin: '6px 0 6px', fontSize: 26 }}>Jabroni Jalopies</h1>
         <div className="muted">Checklists, defects and maintenance for your vehicles.</div>
       </div>
@@ -95,7 +96,7 @@ export function VerifyEmailPage() {
 
   return (
     <div className="empty" style={{ paddingTop: 'calc(60px + env(safe-area-inset-top))' }}>
-      <div className="big">✉️</div>
+      <div className="big"><Icon name="email" size={52} /></div>
       <h2>Confirm Your Email</h2>
       <p>We sent a link to {session.email || 'your email'}. Tap it, then come back here.</p>
       <p>Confirming your email lets your manager's invite find you.</p>

@@ -17,6 +17,14 @@ final class FleetModel {
     /// needs it (Members) is open.
     private(set) var allMembers: [Member]?
     private(set) var vehicles: [Vehicle] = []
+    /// Vehicles deleted in the last 30 days, newest first (managers can restore them).
+    private(set) var deletedVehicles: [Vehicle] = []
+    /// Vehicles whose 30 days are up, waiting to be erased.
+    private(set) var expiredVehicles: [Vehicle] = []
+    @ObservationIgnored var isErasing = false
+    @ObservationIgnored var eraseTried: Set<String> = []
+    /// The truck last checked on this phone, shown first in the fleet list.
+    private(set) var lastCheckedVehicleId: String?
     private(set) var vehiclesLoaded = false
     private(set) var checklists: [ChecklistTemplate] = []
     /// Items moved between trucks in the last few days (see `unseenMoves`).
@@ -80,7 +88,13 @@ final class FleetModel {
         self.uid = uid
         self.email = email
         self.onLostAccess = onLostAccess
+        lastCheckedVehicleId = UserDefaults.standard.string(forKey: "lastTruck.\(fleetId).\(uid)")
         start()
+    }
+
+    func rememberTruck(_ vehicleId: String) {
+        lastCheckedVehicleId = vehicleId
+        UserDefaults.standard.set(vehicleId, forKey: "lastTruck.\(fleetId).\(uid)")
     }
 
     // MARK: Derived state
@@ -97,6 +111,11 @@ final class FleetModel {
 
     var sortedVehicles: [Vehicle] {
         vehicles.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+    }
+
+    /// The trucks this person uses: only worth pulling out of the list when there are several.
+    var yourVehicles: [Vehicle] {
+        vehicles.count < 3 ? [] : FleetOrder.yourVehicles(sortedVehicles, lastCheckedId: lastCheckedVehicleId, uid: uid)
     }
 
     var managers: [Member] { members.filter { $0.role == .manager } }
@@ -357,9 +376,14 @@ final class FleetModel {
             vehicleListener = firestoreListen(query, onError: { [weak self] in self?.handleListenerError($0) }) {
                 [weak self] (items: [Vehicle], _) in
                 guard let self else { return }
-                vehicles = items
+                vehicles = items.filter { $0.deletedBy == nil }
+                let deleted = items.filter { $0.deletedBy != nil }
+                deletedVehicles = deleted.filter { $0.eraseStartedAt == nil }
+                    .sorted { ($0.deletedAt ?? .distantFuture) > ($1.deletedAt ?? .distantFuture) }
+                expiredVehicles = deleted.filter { $0.deletedAt.map { RecentlyDeleted.daysLeft(deletedAt: $0) == 0 } ?? false }
+                eraseExpiredVehicles()
                 var states: [String: ChecklistState] = [:]
-                for vehicle in items { if let id = vehicle.id { states[id] = vehicle.checklistState ?? ChecklistState() } }
+                for vehicle in vehicles { if let id = vehicle.id { states[id] = vehicle.checklistState ?? ChecklistState() } }
                 checklistStates = states
                 vehiclesLoaded = true
                 updatePerVehicleListeners()

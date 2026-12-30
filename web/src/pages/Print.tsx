@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Empty, Page, useFleet, useSafeNavigate } from '../ui/kit';
+import { Icon } from '../ui/icons';
 import { useContents } from '../data/records';
 import { layoutPrintColumns, printChecklist, printContents, type PrintBlock, type PrintDoc, type PrintEntry } from '../logic/logic';
 import { vehicleName } from '../logic/model';
@@ -16,8 +17,8 @@ export function PrintView({ doc, onBack }: { doc: PrintDoc; onBack?: () => void 
   return (
     <div className={`print-page ${doc.columns === 2 ? 'two-col' : ''}`}>
       <div className="print-toolbar">
-        <button className="btn plain" onClick={() => (onBack ? onBack() : navigate(-1))}>‹ Back</button>
-        <button className="btn small" onClick={() => window.print()}>🖨 Print</button>
+        <button className="btn plain" onClick={() => (onBack ? onBack() : navigate(-1))}><Icon name="back" /> Back</button>
+        <button className="btn small" onClick={() => window.print()}><Icon name="print" /> Print</button>
       </div>
       {doc.columns === 2 ? <ColumnPages doc={doc} /> : <>
       <h1 className={doc.largeUnderlinedTitle ? 'print-title-large' : undefined}>{doc.title}</h1>

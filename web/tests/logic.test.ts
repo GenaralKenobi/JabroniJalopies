@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   addMonths, bulkPassable, chainCount, chainSize, dueReading, dueStatus, groupContents, missingContents,
   parseChainSizes, parseDecimal, normalizeChainInventory, parseIntLenient, periodicIsDue, periodicNextDue, planInspection,
+  believableIncrease, daysToRestore, everydayChecklist, itemProblem, readingQuestion,
   readingStatus, scheduleDueDate, checkReading, readingRequired, scheduleStatus, validateChecklist, type ItemAnswer, emptyAnswer,
 } from '../src/logic/logic';
 import { defectTag, urgencyRank, type ChainInventory, type ChecklistItem, type ChecklistTemplate, type Defect, type TruckItem } from '../src/logic/model';
@@ -361,5 +362,52 @@ describe('items that now belong to another truck', () => {
     const { unseenMoves } = await import('../src/logic/logic');
     const loan = { ...out, id: 'm0', permanent: undefined, movedAt: new Date(Date.now() - 3_600_000) };
     expect(unseenMoves([out, loan], undefined, 'dan', () => true).map((m) => m.id)).toEqual(['m1']);
+  });
+});
+
+describe('unlikely readings', () => {
+  const now = day(2026, 12, 28, 9);
+  test('an ordinary day passes; a drop or an extra digit is asked about', () => {
+    expect(checkReading('53,010', 52_900, 'mi', day(2026, 12, 27), now).kind).toBe('ok');
+    expect(checkReading('5,290', 52_900, 'mi', day(2026, 12, 27), now).kind).toBe('lower');
+    expect(checkReading('529,000', 52_900, 'mi', day(2026, 12, 27), now).kind).toBe('high');
+    expect(checkReading('', 52_900, 'mi', undefined, now).kind).toBe('missing');
+  });
+  test('a truck with no reading yet accepts any', () => {
+    expect(checkReading('180,000', 0, 'mi', undefined, now).kind).toBe('ok');
+  });
+  test('hour meters allow far less than odometers', () => {
+    expect(checkReading('1,300', 1_200, 'hr', day(2026, 12, 27), now).kind).toBe('high');
+    expect(checkReading('1,208', 1_200, 'hr', day(2026, 12, 27), now).kind).toBe('ok');
+  });
+  test('the longer since the last reading, the more it may have grown', () => {
+    expect(believableIncrease('mi', day(2026, 11, 28), now)).toBeGreaterThan(believableIncrease('mi', day(2026, 12, 27), now));
+  });
+  test('the question names the reading', () => {
+    expect(readingQuestion(checkReading('529,000', 52_900, 'mi', undefined, now), 'mi')).toMatch(/529,000/);
+    expect(readingQuestion(checkReading('52,950', 52_900, 'mi', undefined, now), 'mi')).toBeUndefined();
+  });
+});
+
+describe('describing safety problems', () => {
+  const fail = (extra: Partial<ItemAnswer> = {}): ItemAnswer => ({ ...emptyAnswer(), verdict: 'fail', ...extra });
+  test('required for safety items and problems marked unsafe', () => {
+    expect(itemProblem(item('Brakes', { unsafeIfFailed: true }), fail(), undefined)).toBeTruthy();
+    expect(itemProblem(item('Brakes', { unsafeIfFailed: true }), fail({ details: 'Pedal soft' }), undefined)).toBeUndefined();
+    expect(itemProblem(item('Mirror'), fail({ priority: 'unsafe' }), undefined)).toBeTruthy();
+    expect(itemProblem(item('Mirror'), fail(), undefined)).toBeUndefined();
+  });
+});
+
+describe('choosing the checklist and truck', () => {
+  const list = (id: string, extra: Partial<ChecklistTemplate> = {}): ChecklistTemplate => ({ id, name: id, items: [], vehicleIds: [], ...extra });
+  test('the everyday checklist skips scheduled ones and prefers one made for the truck', () => {
+    expect(everydayChecklist([list('monthly', { schedule: { kind: 'monthly' } }), list('morning')])?.id).toBe('morning');
+    expect(everydayChecklist([list('morning'), list('chipper', { vehicleIds: ['t1'] })])?.id).toBe('chipper');
+    expect(everydayChecklist([])).toBeUndefined();
+  });
+  test('Recently Deleted counts down 30 days', () => {
+    expect(daysToRestore(day(2026, 12, 28), day(2026, 12, 28))).toBe(30);
+    expect(daysToRestore(day(2026, 11, 1), day(2026, 12, 28))).toBe(0);
   });
 });

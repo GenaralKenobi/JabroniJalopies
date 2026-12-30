@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { Badge, Banner, Empty, Field, Page, Row, Section, confirmAction, useFleet, useSafeNavigate } from '../ui/kit';
+import { Badge, Banner, Empty, Field, Page, Row, Section, confirmAction, useChanged, useFleet, useSafeNavigate, useUnsavedChanges } from '../ui/kit';
+import { Icon } from '../ui/icons';
 import { DefectRowContent, EquipmentProblemBadge } from './common';
 import { useEquipmentRecords } from '../data/records';
 import {
@@ -15,9 +16,9 @@ export function EquipmentListPage() {
   const byTruck = fleet.sortedVehicles.map((v) => ({ vehicle: v, items: fleet.equipmentOn(v.id) })).filter((g) => g.items.length);
   const unassigned = fleet.unassignedEquipment;
   return (
-    <Page back title="Chainsaws & Ropes" inlineTitle actions={fleet.isManager ? <Link className="btn plain" to="/equipment/new">＋ Add</Link> : undefined}>
+    <Page back title="Chainsaws & Ropes" inlineTitle actions={fleet.isManager ? <Link className="btn plain" to="/equipment/new"><Icon name="add" /> Add</Link> : undefined}>
       <h1 className="page-title" style={{ fontSize: 26 }}>Chainsaws &amp; Ropes</h1>
-      {fleet.equipment.length === 0 && <Empty icon="🪚" title="None Yet">Add chainsaws and ropes to track problems and rope length.</Empty>}
+      {fleet.equipment.length === 0 && <Empty icon="chainsaw" title="None Yet">Add chainsaws and ropes to track problems and rope length.</Empty>}
       {byTruck.map(({ vehicle, items }) => (
         <Section key={vehicle.id} header={vehicleName(vehicle)}>
           {items.map((item) => <EquipmentRow key={item.id} item={item} />)}
@@ -36,7 +37,7 @@ function EquipmentRow({ item }: { item: Equipment }) {
   const fleet = useFleet();
   const pending = fleet.pendingLengthChanges[item.id]?.length ?? item.summary?.pendingLengthChanges ?? 0;
   return (
-    <Row to={`/equipment/${item.id}`} icon={item.type === 'chainsaw' ? '🪚' : '🪢'}>
+    <Row to={`/equipment/${item.id}`} icon={item.type === 'chainsaw' ? 'chainsaw' : 'rope'}>
       {equipmentName(item)}
       <div className="caption">{detailLine(item)}</div>
       <div className="badges">
@@ -73,7 +74,7 @@ export function EquipmentPage() {
     <Page back title={equipmentName(item)} inlineTitle actions={fleet.isManager ? <Link className="btn plain" to={`/equipment/${item.id}/edit`}>Edit</Link> : undefined}>
       <h1 className="page-title" style={{ fontSize: 26 }}>{equipmentName(item)}</h1>
       <div className="page-subtitle">{equipmentTypeName(item.type)}{truck ? ` on ${vehicleName(truck)}` : ' · not on a truck'}</div>
-      {below && <Banner color="red">⚠︎ Shorter than the minimum length ({formatFeet(item.minLengthFeet!)}).</Banner>}
+      {below && <Banner color="red" icon="warning">Shorter than the minimum length ({formatFeet(item.minLengthFeet!)}).</Banner>}
       <Section>
         {item.type === 'chainsaw' ? (
           <>
@@ -91,16 +92,16 @@ export function EquipmentPage() {
         {item.notes && <div className="row"><span className="wrap subtitle">{item.notes}</span></div>}
       </Section>
       <Section header="Problems">
-        {openDefects.length === 0 && <Row icon="✓"><span className="muted">No open problems</span></Row>}
+        {openDefects.length === 0 && <Row icon="ok"><span className="muted">No open problems</span></Row>}
         {openDefects.map((d) => (
           <Link key={d.id} className="row link" to={`/defect/equipment/${item.id}/${d.id}`}><span className="grow"><DefectRowContent defect={d} /></span></Link>
         ))}
-        <Row to={`/equipment/${item.id}/report`} icon="💬">Report a Problem</Row>
+        <Row to={`/equipment/${item.id}/report`} icon="problem">Report a Problem</Row>
       </Section>
       {item.type === 'rope' && (
         <Section header="Cut Off a Section" footer="A manager approves length changes before they're applied.">
           <Field label="Feet removed"><input inputMode="decimal" className="right" placeholder="e.g. 12" value={feet} onChange={(e) => setFeet(e.target.value)} /></Field>
-          <Field><textarea rows={2} placeholder="Why? (e.g. flat spot from a pinch)" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          <Field><textarea rows={2} placeholder="Why? (e.g. flat spot from a pinch)" aria-label="Why? (e.g. flat spot from a pinch)" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
           <Row className="accent" chevron={false} disabled={!parseDecimal(feet)} onClick={() => {
             try {
               requestLengthReduction(fleet, item, parseDecimal(feet) ?? 0, reason);
@@ -158,6 +159,7 @@ export function EquipmentFormPage() {
     serialNumber: '', notes: '', diameter: '',
   });
   const [numbers, setNumbers] = useState({ bar: String(original?.barLengthInches ?? ''), length: String(original?.lengthFeet ?? ''), min: String(original?.minLengthFeet ?? '') });
+  const saving = useUnsavedChanges(useChanged([draft, numbers]));
   if (!fleet.isManager) return <Page back title="Equipment"><Empty title="Managers only" /></Page>;
   if (equipmentId && !original) return <Page back title="Equipment"><Empty title="Not found" /></Page>;
   const set = (change: Partial<Equipment>) => setDraft({ ...draft, ...change });
@@ -171,8 +173,8 @@ export function EquipmentFormPage() {
       lengthFeet: draft.type === 'rope' ? parseDecimal(numbers.length) : undefined,
       minLengthFeet: draft.type === 'rope' ? parseDecimal(numbers.min) : undefined,
     };
-    if (original) { updateEquipment(fleet, item, original); navigate(-1); } else {
-      const id = addEquipment(fleet, item);
+    if (original) { saving(); updateEquipment(fleet, item, original); navigate(-1); } else {
+      saving(); const id = addEquipment(fleet, item);
       navigate(`/equipment/${id}`, { replace: true });
     }
   }
@@ -207,7 +209,7 @@ export function EquipmentFormPage() {
           <Field label="Minimum"><input inputMode="decimal" className="right" placeholder="Warn below" value={numbers.min} onChange={(e) => setNumbers({ ...numbers, min: e.target.value })} /><span className="unit">ft</span></Field>
         </Section>
       )}
-      <Section><Field><textarea rows={2} placeholder="Notes (optional)" value={draft.notes} onChange={(e) => set({ notes: e.target.value })} /></Field></Section>
+      <Section><Field><textarea rows={2} placeholder="Notes (optional)" aria-label="Notes (optional)" value={draft.notes} onChange={(e) => set({ notes: e.target.value })} /></Field></Section>
       {fleet.vehicles.length === 0 && <Banner color="orange">Add a truck first; every chainsaw and rope belongs to a truck.</Banner>}
     </Page>
   );

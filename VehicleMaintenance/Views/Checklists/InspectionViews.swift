@@ -16,7 +16,7 @@ struct InspectionRow: View {
                     .font(.caption)
                     .foregroundStyle(Color.secondary)
                 if unsynced {
-                    Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath")
+                    Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath").labelStyle(.tight)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.blue)
                 }

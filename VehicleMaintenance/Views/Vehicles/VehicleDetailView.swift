@@ -8,7 +8,7 @@ struct VehicleDetailView: View {
 
     @State private var records: VehicleRecordsModel?
     @State private var showingEdit = false
-    @State private var showingChecklistPicker = false
+    @State private var showingOtherChecklists = false
     @State private var activeChecklist: ChecklistTemplate?
     @State private var confirmingUnsafeStart: ChecklistTemplate?
     @State private var showingReportProblem = false
@@ -22,6 +22,9 @@ struct VehicleDetailView: View {
     @State private var calendarReminder: ReminderCalendarItem?
     @State private var showingOdometerPrompt = false
     @State private var odometerText = ""
+    /// "Is this right?" for a reading that dropped or jumped too far.
+    @State private var odometerQuestion: String?
+    @AppStorage("showTruckHistory") private var showingHistory = false
     @State private var confirmingDelete = false
     @State private var didOpenDemoScreen = false
     @State private var demoSpecs = false
@@ -61,6 +64,7 @@ struct VehicleDetailView: View {
                 } label: {
                     Label("What's on the Truck", systemImage: "shippingbox")
                 }
+                if fleet.isManager { truckLeadPicker(vehicle) }
             } footer: {
                 if let leadName = fleet.truckLeadName(of: vehicle) {
                     Text(fleet.isTruckLead(of: vehicle)
@@ -74,16 +78,19 @@ struct VehicleDetailView: View {
             chainsSection
             equipmentSection
             remindersSection(vehicle)
-            inspectionsSection
-            servicesSection(vehicle)
             ReceiptsSection(vehicleId: vehicleId) { showingScanReceipt = true }
-            if fleet.isManager, let records, !records.approvedServices.isEmpty {
-                costSection(records)
-            }
             if let contact = vehicle.serviceContact, !contact.isEmpty {
                 serviceContactSection(contact)
             }
-            detailsSection(vehicle)
+            historyToggle
+            if showingHistory {
+                inspectionsSection
+                servicesSection(vehicle)
+                if fleet.isManager, let records, !records.approvedServices.isEmpty {
+                    costSection(records)
+                }
+                detailsSection(vehicle)
+            }
         }
         .readableWidth()
         .navigationTitle(vehicle.displayName)
@@ -117,11 +124,6 @@ struct VehicleDetailView: View {
         .fullScreenCover(item: $activeChecklist) { checklist in
             InspectionFormView(vehicle: vehicle, checklist: checklist)
         }
-        .confirmationDialog("Choose a Checklist", isPresented: $showingChecklistPicker, titleVisibility: .visible) {
-            ForEach(checklists) { checklist in
-                Button(pickerLabel(checklist)) { start(checklist, condition: condition) }
-            }
-        }
         .alert("This Vehicle Is Marked Unsafe to Drive", isPresented: Binding(
             get: { confirmingUnsafeStart != nil },
             set: { if !$0 { confirmingUnsafeStart = nil } }
@@ -137,29 +139,22 @@ struct VehicleDetailView: View {
         .alert("Update \(unit.readingName)", isPresented: $showingOdometerPrompt) {
             TextField("Odometer", text: $odometerText).keyboardType(.numberPad)
             Button("Save") {
-                if let value = NumberParsing.int(odometerText) { fleet.updateOdometer(of: vehicle, to: value) }
+                saveOdometer(of: vehicle)
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Enter the current reading in \(unit.displayName.lowercased()).")
         }
+        .checksReading($odometerQuestion) {
+            if let value = NumberParsing.int(odometerText) { fleet.updateOdometer(of: vehicle, to: value) }
+        }
         .confirmationDialog("Delete \(vehicle.displayName)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete Vehicle and All Records", role: .destructive) {
-                guard ConnectivityMonitor.shared.isOnline else {
-                    ErrorCenter.shared.message = "Deleting a vehicle needs a connection. Try again when you have signal."
-                    return
-                }
-                Task {
-                    do {
-                        try await fleet.delete(vehicle)
-                        dismiss()
-                    } catch {
-                        ErrorCenter.shared.report(error, "Deleting vehicle (needs a connection)")
-                    }
-                }
+            Button("Delete Vehicle", role: .destructive) {
+                fleet.delete(vehicle)
+                dismiss()
             }
         } message: {
-            Text("This permanently deletes its checklists, defects, photos, chain records, receipts and service history. Chainsaws and ropes on it are kept; move them to another truck from Settings → Chainsaws & Ropes.")
+            Text("It moves to Recently Deleted with all its records. A manager can restore it for \(RecentlyDeleted.days) days from Settings → Recently Deleted; after that it's erased for good.")
         }
     }
 
@@ -205,32 +200,37 @@ struct VehicleDetailView: View {
                 Label(fleet.isManager ? "Create a checklist in Settings → Checklists" : "No checklist assigned to this vehicle",
                       systemImage: "checklist")
                     .foregroundStyle(Color.secondary)
-            } else {
+            } else if let primary = primaryChecklist(checklists) {
                 Button {
-                    if checklists.count == 1, let only = checklists.first {
-                        start(only, condition: condition)
-                    } else {
-                        showingChecklistPicker = true
-                    }
+                    start(primary, condition: condition)
                 } label: {
                     VStack(spacing: 2) {
-                        let saved = checklists.compactMap { checklist in draft(checklist).map { (checklist, $0) } }
-                        Label(saved.isEmpty ? "Start Checklist" : "Continue Checklist", systemImage: "checklist.checked")
-                            .font(.headline)
-                        let due = fleet.dueRepeatingItems(on: vehicleId)
-                        if let first = saved.first {
-                            Text("\(first.0.name): \(first.1.checkedIds.count) checked, saved \(Formatting.dayAndTime(first.1.savedAt))")
-                                .font(.caption)
-                        } else if !due.isEmpty {
-                            Text(due.count == 1 ? "Includes 1 weekly item" : "Includes \(due.count) weekly items")
-                                .font(.caption)
+                        let saved = draft(primary)
+                        // An HStack rather than a Label: in a list, labels line up with the rows' icons.
+                        HStack(spacing: 8) {
+                            Image(systemName: "checklist.checked")
+                            Text(saved == nil ? "Start Checklist" : "Continue Checklist")
                         }
+                        .font(.headline)
+                        Text(startCaption(primary, saved: saved)).font(.caption)
                     }
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
                 .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                let others = checklists.filter { $0.id != primary.id }
+                if !others.isEmpty {
+                    DisclosureGroup(isExpanded: $showingOtherChecklists) {
+                        ForEach(others) { checklist in
+                            Button(pickerLabel(checklist)) { start(checklist, condition: condition) }
+                                .buttonStyle(.borderless)
+                        }
+                    } label: {
+                        Label("Other Checklists", systemImage: "list.bullet")
+                    }
+                }
                 if let lastAt = vehicle.summary?.lastChecklistAt {
                     Label("Last checklist \(Formatting.dayAndTime(lastAt))" + (vehicle.summary?.lastChecklistBy.map { " by \($0)" } ?? ""),
                           systemImage: Calendar.current.isDateInToday(lastAt) ? "checkmark.circle.fill" : "clock")
@@ -246,6 +246,11 @@ struct VehicleDetailView: View {
                 showingReportProblem = true
             } label: {
                 Label("Report a Problem", systemImage: "exclamationmark.bubble")
+            }
+            Button {
+                showingLogService = true
+            } label: {
+                Label("Log a Service", systemImage: "wrench.and.screwdriver")
             }
             Button(action: promptForOdometer) {
                 LabeledContent {
@@ -319,6 +324,59 @@ struct VehicleDetailView: View {
     private func draft(_ checklist: ChecklistTemplate) -> ChecklistDraft? {
         ChecklistDraftStore.shared.summary(
             ChecklistDraftStore.key(fleetId: fleet.fleetId, vehicleId: vehicleId, checklistId: checklist.id ?? ""))
+    }
+
+    /// A checklist already under way comes first, then the truck's everyday one.
+    private func primaryChecklist(_ checklists: [ChecklistTemplate]) -> ChecklistTemplate? {
+        let everyday = FleetOrder.everydayChecklist(checklists)
+        if let everyday, draft(everyday) != nil { return everyday }
+        return checklists.first { draft($0) != nil } ?? everyday
+    }
+
+    private func startCaption(_ checklist: ChecklistTemplate, saved: ChecklistDraft?) -> String {
+        if let saved {
+            return "\(checklist.name): \(saved.checkedIds.count) checked, saved \(Formatting.dayAndTime(saved.savedAt))"
+        }
+        let itemIds = Set(checklist.items.map(\.id))
+        let weekly = fleet.dueRepeatingItems(on: vehicleId).filter { itemIds.contains($0.id) }.count
+        guard weekly > 0 else { return checklist.name }
+        return "\(checklist.name) · includes \(weekly) weekly item\(weekly == 1 ? "" : "s")"
+    }
+
+    /// Past records and details, one tap away so today's work stays at the top. Remembered on this phone.
+    private var historyToggle: some View {
+        let pending = fleet.pendingServices[vehicleId]?.count ?? 0
+        return Section {
+            Button {
+                withAnimation { showingHistory.toggle() }
+            } label: {
+                HStack {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(fleet.isManager ? "History, Costs & Details" : "History & Details")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Color.primary)
+                            if pending > 0 {
+                                Text("\(pending) service\(pending == 1 ? "" : "s") waiting for sign-off")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.orange)
+                            }
+                        }
+                    } icon: {
+                        Image(systemName: "clock.arrow.circlepath")
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.secondary)
+                        .rotationEffect(.degrees(showingHistory ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityValue(showingHistory ? "Expanded" : "Collapsed")
+        } footer: {
+            if !showingHistory { Text("Past checklists, service records, plate and VIN.") }
+        }
     }
 
     private func pickerLabel(_ checklist: ChecklistTemplate) -> String {
@@ -493,8 +551,8 @@ struct VehicleDetailView: View {
                     }
                 }
             }
-            Button { showingLogService = true } label: {
-                Label("Log a Service", systemImage: "wrench.and.screwdriver")
+            if let records, records.services.isEmpty, pending.isEmpty {
+                Text("No services logged").foregroundStyle(Color.secondary)
             }
         } header: {
             Text("Service History")
@@ -556,18 +614,22 @@ struct VehicleDetailView: View {
                 let assigned = fleet.members.filter { vehicle.assignedUids.contains($0.id ?? "") }
                 LabeledContent("Assigned Drivers",
                                value: assigned.isEmpty ? "None" : assigned.map(\.displayName).joined(separator: ", "))
-                if let vehicleId = vehicle.id {
-                    Picker("Truck Lead", selection: Binding(
-                        get: { fleet.truckLead(of: vehicle)?.id ?? "" },
-                        set: { fleet.setTruckLead($0.isEmpty ? nil : $0, vehicle: vehicleId) }
-                    )) {
-                        Text("None").tag("")
-                        ForEach(fleet.leadOptions(for: vehicle)) { member in
-                            Text(member.displayName).tag(member.id ?? "")
-                        }
-                    }
-                }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func truckLeadPicker(_ vehicle: Vehicle) -> some View {
+        Picker(selection: Binding(
+            get: { fleet.truckLead(of: vehicle)?.id ?? "" },
+            set: { fleet.setTruckLead($0.isEmpty ? nil : $0, vehicle: vehicleId) }
+        )) {
+            Text("None").tag("")
+            ForEach(fleet.leadOptions(for: vehicle)) { member in
+                Text(member.displayName).tag(member.id ?? "")
+            }
+        } label: {
+            Label("Truck Lead", systemImage: "key")
         }
     }
 
@@ -609,13 +671,28 @@ struct VehicleDetailView: View {
         showingOdometerPrompt = true
     }
 
+    private func saveOdometer(of vehicle: Vehicle) {
+        guard let value = NumberParsing.int(odometerText) else { return }
+        let check = InspectionPlanner.checkReading(odometerText, current: vehicle.odometer, unit: unit,
+                                                   lastReadingAt: vehicle.odometerUpdatedAt)
+        guard let question = InspectionPlanner.readingQuestion(odometerText, check: check, unit: unit) else {
+            fleet.updateOdometer(of: vehicle, to: value)
+            return
+        }
+        Task {
+            // One alert can't open while the other is still closing.
+            try? await Task.sleep(for: .milliseconds(400))
+            odometerQuestion = question
+        }
+    }
+
     private func openDemoScreenIfNeeded(checklists: [ChecklistTemplate]) {
         guard !didOpenDemoScreen, let screen = DemoConfig.screen else { return }
         didOpenDemoScreen = true
         switch screen {
         case "specs": demoSpecs = true
         case "contents": demoContents = true
-        case "checklist": activeChecklist = checklists.first
+        case "checklist": activeChecklist = primaryChecklist(checklists)
         case "receipt": demoReceipt = true
         case "truckchains": demoChains = true
         case "equipment-detail":

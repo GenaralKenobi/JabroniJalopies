@@ -9,11 +9,13 @@ struct VehicleFormView: View {
     /// `nil` when adding a new vehicle.
     let original: Vehicle?
 
+    @State private var snapshot = EditSnapshot()
     @State private var draft: Vehicle
     @State private var odometerText: String
     @State private var photoItem: PhotosPickerItem?
     @State private var showingCamera = false
     @State private var showingLibrary = false
+    @State private var readingQuestion: String?
     @State private var errorMessage: String?
     @State private var shopName: String
     @State private var shopPhone: String
@@ -37,6 +39,8 @@ struct VehicleFormView: View {
     }
 
     private var isValid: Bool { !draft.make.trimmed.isEmpty || !draft.name.trimmed.isEmpty }
+
+    private var values: [AnyHashable] { [draft, odometerText, shopName, shopPhone, shopWebsite, shopAddress] }
 
     var body: some View {
         NavigationStack {
@@ -133,12 +137,16 @@ struct VehicleFormView: View {
             .dismissesKeyboardOnScroll()
             .navigationTitle(original == nil ? "New Vehicle" : "Edit Vehicle")
             .navigationBarTitleDisplayMode(.inline)
+            .protectsEdits(values, since: $snapshot)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    CancelEditButton(hasChanges: snapshot.differs(from: values)) { dismiss() }
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).disabled(!isValid)
+                    Button("Save") { save() }.disabled(!isValid)
                 }
             }
+            .checksReading($readingQuestion) { save(readingConfirmed: true) }
             .fullScreenCover(isPresented: $showingCamera) {
                 CameraPicker { image in
                     if let data = image.jpegData(compressionQuality: 1) {
@@ -160,7 +168,15 @@ struct VehicleFormView: View {
         }
     }
 
-    private func save() {
+    private func save(readingConfirmed: Bool = false) {
+        if let original, !readingConfirmed, odometerText != String(original.odometer) {
+            let check = InspectionPlanner.checkReading(odometerText, current: original.odometer, unit: unit,
+                                                       lastReadingAt: original.odometerUpdatedAt)
+            if let question = InspectionPlanner.readingQuestion(odometerText, check: check, unit: unit) {
+                readingQuestion = question
+                return
+            }
+        }
         var vehicle = draft
         vehicle.name = vehicle.name.trimmed
         vehicle.make = vehicle.make.trimmed

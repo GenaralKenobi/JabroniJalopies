@@ -43,7 +43,7 @@ struct UnsafeBanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("UNSAFE TO DRIVE", systemImage: "exclamationmark.octagon.fill")
+            Label("UNSAFE TO DRIVE", systemImage: "exclamationmark.octagon.fill").labelStyle(.tight)
                 .font(.headline.weight(.heavy))
             Text("Do not drive this vehicle until a manager clears it.")
                 .font(.subheadline.weight(.semibold))
@@ -115,6 +115,7 @@ struct InProgressLabel: View {
         } icon: {
             Image(systemName: "hammer.fill")
         }
+        .labelStyle(.tight)
         .font(.caption.weight(.semibold))
         .foregroundStyle(.blue)
     }

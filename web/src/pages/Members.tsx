@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Banner, Empty, Field, Page, Row, Section, ToggleRow, confirmAction, useFleet, useSafeNavigate } from '../ui/kit';
+import { Icon } from '../ui/icons';
 import { invite, removeMember, revokeInvite, setAssigned, setRole, setSeesAllVehicles, setTruckLead } from '../data/actions';
 import { roleName, vehicleName, type Role } from '../logic/model';
 
 export function MembersPage() {
   const fleet = useFleet();
   return (
-    <Page back title="Members" inlineTitle actions={fleet.isManager ? <Link className="btn plain" to="/settings/invite">＋ Invite</Link> : undefined}>
+    <Page back title="Members" inlineTitle actions={fleet.isManager ? <Link className="btn plain" to="/settings/invite"><Icon name="add" /> Invite</Link> : undefined}>
       <h1 className="page-title" style={{ fontSize: 26 }}>Members</h1>
       <Section footer={fleet.isManager ? 'Phone numbers and emails are only visible to managers.' : undefined}>
         {fleet.members.map((m) => {
@@ -46,7 +47,7 @@ export function InvitePage() {
     <Page back title="Invite" inlineTitle>
       <h1 className="page-title" style={{ fontSize: 26 }}>Invite Someone</h1>
       <Section footer="They create an account in the app (or on this website) with this exact email, confirm it, and the invite appears for them to accept.">
-        <Field><input type="email" autoCapitalize="none" placeholder="Email address" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        <Field><input type="email" autoCapitalize="none" placeholder="Email address" aria-label="Email address" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         <Field label="Role">
           <select value={role} onChange={(e) => setRoleValue(e.target.value as Role)}><option value="driver">Driver</option><option value="manager">Manager</option></select>
         </Field>

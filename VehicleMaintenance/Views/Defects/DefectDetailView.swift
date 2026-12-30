@@ -46,7 +46,7 @@ struct DefectDetailView: View {
                     }
                     Text(fleet.context(for: owner)).foregroundStyle(Color.secondary)
                     if defect.unsafe && defect.isOpen {
-                        Label(isEquipment ? "Do not use" : "Unsafe to drive", systemImage: "exclamationmark.octagon.fill")
+                        Label(isEquipment ? "Do not use" : "Unsafe to drive", systemImage: "exclamationmark.octagon.fill").labelStyle(.tight)
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.red)
                     }
@@ -76,7 +76,7 @@ struct DefectDetailView: View {
                         .font(.caption).foregroundStyle(Color.secondary)
                 }
                 if document?.hasPendingWrites == true {
-                    Label("Changes waiting to sync", systemImage: "arrow.triangle.2.circlepath")
+                    Label("Changes waiting to sync", systemImage: "arrow.triangle.2.circlepath").labelStyle(.tight)
                         .font(.caption).foregroundStyle(.blue)
                 }
             }
@@ -321,8 +321,6 @@ struct ReportDefectView: View {
     /// Whether this person may mark it unsafe / do not use.
     var allowUnsafe = true
     var unsafeLabel = "Unsafe to drive"
-    /// Called after a report is saved, with the truck or equipment it went to and its title.
-    var onReported: (DefectOwner, String) -> Void = { _, _ in }
 
     @Environment(FleetModel.self) private var fleet
     @Environment(\.dismiss) private var dismiss
@@ -340,6 +338,8 @@ struct ReportDefectView: View {
         if ids.count == 1 { return ids[0] }
         return ids.contains(pickedVehicleId) ? pickedVehicleId : ""
     }
+
+    private var hasChanges: Bool { !title.trimmed.isEmpty || !details.trimmed.isEmpty || !photoIds.isEmpty }
 
     private var reportOwner: DefectOwner? {
         owner ?? (quickVehicleId.isEmpty ? nil : .vehicle(quickVehicleId))
@@ -415,12 +415,14 @@ struct ReportDefectView: View {
                     Text(errorMessage).foregroundStyle(.red)
                 }
             }
+            .tint(Color.brand)
+            .listItemTint(Color.brand)
             .navigationTitle(owner == nil ? "Quick Defect" : "Report a Problem")
             .navigationBarTitleDisplayMode(.inline)
             // A swipe down mustn't throw away what's been typed.
-            .interactiveDismissDisabled(!title.trimmed.isEmpty || !details.trimmed.isEmpty || !photoIds.isEmpty)
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CancelEditButton(hasChanges: hasChanges) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Report") {
                         guard let reportOwner else { return }
@@ -428,7 +430,11 @@ struct ReportDefectView: View {
                             try fleet.reportDefect(owner: reportOwner, title: title, details: details,
                                                    priority: allowUnsafe || priority != .unsafe ? priority : .immediately,
                                                    photos: photos.filter { photoIds.contains($0.key) })
-                            onReported(reportOwner, title.trimmed)
+                            if owner == nil {
+                                NoticeCenter.shared.show("Reported on \(fleet.context(for: reportOwner)): \(title.trimmed)")
+                            } else {
+                                NoticeCenter.shared.show("\(fleet.isManager ? "Reported" : "Reported to your manager"): \(title.trimmed)")
+                            }
                             dismiss()
                         } catch {
                             errorMessage = error.localizedDescription

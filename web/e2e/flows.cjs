@@ -23,11 +23,16 @@ async function emulatorUser(email, password) {
   const browser = await chromium.launch();
   const failures = []; global.__failures = failures;
   let step = '';
-  async function session(email, password, run) {
-    const context = await browser.newContext({ ...devices['iPhone 15'] });
+  async function session(email, password, run, device = devices['iPhone 15']) {
+    const context = await browser.newContext({ ...device });
     const page = await context.newPage();
+    page.setDefaultTimeout(12_000);
     page.on('pageerror', (e) => failures.push(`[${step}] pageerror: ${e.message}`));
-    page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? (page.__promptAnswer ?? '') : undefined));
+    page.dialogs = [];
+    page.on('dialog', (d) => {
+      page.dialogs.push(d.message());
+      if (page.keepEditing) d.dismiss(); else d.accept();
+    });
     page.on('console', (m) => { if (m.type() === 'error' && !/favicon|apis.google/.test(m.text())) failures.push(`[${step}] console: ${m.text().slice(0, 200)}`); });
     const check = async (name) => {
       step = name;
@@ -57,6 +62,13 @@ async function emulatorUser(email, password) {
     // Fail the tire pressure (with a reading and description), pass everything else.
     const card = (title) => page.locator('div.pad', { has: page.locator('span.strong', { hasText: title }) }).first();
     await page.waitForSelector('.verdicts');
+    // A double tap passes one item, not the one that slides up under the finger.
+    const itemsLeft = () => page.locator('.verdicts').count();
+    const before = await itemsLeft();
+    const spot = await page.locator('.verdicts button.pass').first().boundingBox();
+    for (let i = 0; i < 2; i++) { await page.touchscreen.tap(spot.x + 30, spot.y + 15); await page.waitForTimeout(150); }
+    if ((await itemsLeft()) !== before - 1) failures.push(`[double-tap] ${before - (await itemsLeft())} items were answered by one double tap.`);
+    await page.waitForTimeout(400);
     const pressure = card('Lowest tire pressure');
     await pressure.getByPlaceholder('Enter number').fill('20');
     await pressure.getByRole('button', { name: /Fail/ }).click();
@@ -65,15 +77,26 @@ async function emulatorUser(email, password) {
       const pass = page.locator('.verdicts button.pass:not(.on)').first();
       if (!(await pass.count())) break;
       await pass.click();
-      await page.waitForTimeout(100);
+      await page.waitForTimeout(450); // quicker taps are ignored as double taps
     }
     await page.screenshot({ path: `${OUT}/flow-checklist-filled.png`, fullPage: true });
+    // Undo one answer: Submit has to jump to it and say what's missing.
+    if (!(await page.locator('.verdicts').count())) await page.getByText(/Checked Items \(/).click();
     // The reading is needed once a week per truck: if it's required here, submitting without it must be refused.
     if ((await page.locator('input[aria-label="Reading"]').getAttribute('placeholder')) === 'Required') {
       await page.getByRole('button', { name: /Submit Checklist/ }).click();
       if (!(await page.getByText(/Enter today's odometer reading/).count())) failures.push('[reading] Submitting without a required reading was not refused.');
     }
     await page.locator('input[aria-label="Reading"]').fill('53,010');
+    await pressure.getByPlaceholder('Enter number').fill('');
+    await page.getByRole('button', { name: /Submit Checklist/ }).click();
+    const missing = page.locator('.needs-attention', { hasText: 'Lowest tire pressure' });
+    await missing.getByText('Enter a number.').waitFor();
+    await page.waitForTimeout(700);
+    const box = await missing.boundingBox();
+    if (box.y < 0 || box.y > page.viewportSize().height - 100) failures.push(`[missing] The item that needs a number is off screen (y ${Math.round(box.y)}).`);
+    await page.screenshot({ path: `${OUT}/flow-checklist-missing.png` });
+    await pressure.getByPlaceholder('Enter number').fill('20');
     await page.getByRole('button', { name: /Submit Checklist/ }).click();
     await check('checklist-submitted');
     await page.getByRole('button', { name: 'OK' }).click();
@@ -85,6 +108,7 @@ async function emulatorUser(email, password) {
     await page.getByLabel('Problem').fill('Check engine light');
     await page.getByRole('radio', { name: 'Fix immediately' }).check();
     await page.getByRole('button', { name: 'Report Problem' }).click();
+    await page.getByText('Reported: Check engine light').waitFor();
     await check('report-problem');
     await page.getByText('Check engine light').first().click();
     await page.getByLabel('Being worked on note').fill('Parts ordered');
@@ -109,8 +133,68 @@ async function emulatorUser(email, password) {
     await carGroup.click();
     await check('defects-minor');
     await page.goto(defectUrl);
+    // Closing asks for a note first, and can be undone for a few seconds.
     await page.getByText('Mark Repaired').click();
+    await page.getByRole('dialog').getByLabel('Note').fill('New sensor');
+    await check('close-defect-sheet');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await page.getByText('Closed', { exact: false }).first().waitFor();
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await page.getByText('Mark Repaired').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('button', { name: 'Reopen' }).waitFor();
     await check('close-defect');
+
+    // A mistyped odometer is asked about before it's saved.
+    await page.goto(BASE + '/v/car-2');
+    await page.getByText('Update Odometer').click();
+    await page.getByRole('dialog').getByLabel('Reading now').fill('530,200');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('dialog').getByText(/530,200/).waitFor();
+    await check('odometer-question');
+    await page.getByRole('dialog').getByLabel('Reading now').fill('53,020');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await page.getByText('53,020 mi').first().waitFor();
+
+    // Leaving a form with unsaved changes asks first; saying no keeps them.
+    await page.getByRole('link', { name: 'Edit', exact: true }).click();
+    await page.getByLabel('Make', { exact: true }).fill('Changed');
+    page.keepEditing = true; page.dialogs.length = 0;
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.waitForTimeout(500);
+    if (page.dialogs.length !== 1 || (await page.getByLabel('Make', { exact: true }).inputValue()) !== 'Changed') failures.push(`[unsaved] Back lost the changes or asked ${page.dialogs.length} times.`);
+    page.keepEditing = false;
+    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByText('Update Odometer').waitFor();
+    if (await page.getByText('Changed').count()) failures.push('[unsaved] Discarded changes were saved.');
+
+    // Delete a truck, undo it, delete it again, and restore it from Recently Deleted with its records.
+    for (const undo of [true, false]) {
+      await page.goto(BASE + '/v/car-2');
+      await page.getByText('Delete Vehicle').click();
+      await page.getByText('Car 2 moved to Recently Deleted').waitFor();
+      await page.locator('a[href="/v/van-12"]').first().waitFor();
+      await page.locator('a[href="/v/car-2"]').waitFor({ state: 'detached' });
+      await page.waitForTimeout(500);
+      if (undo) { await page.getByRole('button', { name: 'Undo' }).click(); await page.locator('a[href="/v/car-2"]').first().waitFor(); }
+    }
+    await page.goto(BASE + '/settings/deleted');
+    await page.getByText('30 days left').waitFor();
+    await check('recently-deleted');
+    await page.getByRole('button', { name: 'Restore Car 2' }).click();
+    await page.getByText('Nothing Deleted').waitFor();
+    await page.goto(BASE + '/v/car-2');
+    await page.getByText('History, Costs & Details').click();
+    await page.getByText('Recent Checklists').waitFor();
+    await page.locator('a[href^="/v/car-2/inspections/"]').first().waitFor();
+    await check('restored');
+
+    // Find a truck by typing
+    await page.goto(BASE + '/');
+    await page.getByRole('searchbox').fill('van 1');
+    await page.getByText('Car 2').first().waitFor({ state: 'detached' });
+    await page.getByText('Van 12').first().waitFor();
+    await check('search');
 
     // The truck's service shop: fill in some of the fields, then call it from the truck's page
     await page.goto(BASE + '/');
@@ -151,13 +235,15 @@ async function emulatorUser(email, password) {
     // Edit a checklist template
     await page.goto(BASE + '/settings/checklists');
     await page.getByText('Belts & Filters').click();
-    await page.getByText('＋ Add Item').click();
+    await page.getByRole('button', { name: 'Add Item', exact: true }).click();
     await page.locator('input[aria-label="Item 4"]').fill('Hoses');
     await page.getByRole('button', { name: 'Save' }).click();
     await check('edit-checklist');
     // Details under a checklist item, then print the checklist (saved as a PDF to check page breaks)
     await page.goto(BASE + '/settings/checklists/morning');
+    await check('edit-checklist-collapsed');
     for (const [item, lines] of [[1, ['Not cracked', 'Adjusted correctly', 'Clear to see through']], [3, ['Pedal firm', 'Parking brake holds on a slope']]]) {
+      await page.getByRole('button', { name: new RegExp(`^Edit item ${item}:`) }).click();
       for (const [d, text] of lines.entries()) {
         await page.getByLabel(`Add detail to item ${item}`, { exact: true }).click();
         await page.getByLabel(`Item ${item} detail ${d + 1}`, { exact: true }).fill(text);
@@ -168,7 +254,7 @@ async function emulatorUser(email, password) {
     await page.emulateMedia({ media: 'print' });
     await page.pdf({ path: `${OUT}/print-checklist.pdf`, format: 'Letter' });
     await page.emulateMedia({ media: 'screen' });
-    await page.getByRole('button', { name: '‹ Back' }).click();
+    await page.getByRole('button', { name: 'Back' }).click();
     await page.getByRole('button', { name: 'Save' }).click();
     await check('checklist-details');
     await page.goto(BASE + '/v/van-12/contents');
@@ -181,9 +267,10 @@ async function emulatorUser(email, password) {
     await page.goto(BASE + '/settings/checklists');
     await page.getByText('New from Morning Template').click();
     await page.getByLabel('Checklist name').fill('Chipper Truck Daily');
-    await page.getByLabel('Delete item').first().click();
+    await page.getByRole('button', { name: /^Edit item 1:/ }).click();
+    await page.getByRole('button', { name: 'Remove Item' }).click();
     await page.getByLabel('Add common item').selectOption('Tires — inflation and tread');
-    await page.getByLabel('Move up').last().click();
+    await page.getByRole('button', { name: /^Move .* up$/ }).last().click();
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByText('Chipper Truck Daily').waitFor();
     await check('checklist-from-template');
@@ -209,20 +296,20 @@ async function emulatorUser(email, password) {
     // Truck contents
     await page.goBack();
     await page.getByText("What's on the Truck").click();
-    await page.getByRole('button', { name: '＋ Add' }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
     await page.getByLabel('Item').fill('Fire blanket');
     await page.getByRole('button', { name: 'Save' }).click();
     await check('contents-add');
     // A kit: a first-aid kit with what's inside, saved for other trucks, then added from the kit
-    await page.getByRole('button', { name: '＋ Add' }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
     await page.getByLabel('Item', { exact: true }).fill('First aid kit');
-    await page.getByText('＋ Add Item Inside').click();
+    await page.getByText('Add Item Inside').click();
     await page.getByLabel('Inside item').nth(0).fill('Gauze pads');
     await page.getByLabel('Inside quantity').nth(0).fill('4');
-    await page.getByText('＋ Add Item Inside').click();
+    await page.getByText('Add Item Inside').click();
     await page.getByLabel('Inside item').nth(1).fill('Eyewash');
     await page.getByText('Save as a Kit for Other Trucks').click();
-    await page.getByText('✓ Saved as a Kit').waitFor();
+    await page.getByText('Saved as a Kit').waitFor();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByText('Gauze pads ×4 · Eyewash').first().waitFor();
     await page.getByLabel('Add from kit').selectOption({ label: 'First aid kit' });
@@ -242,6 +329,9 @@ async function emulatorUser(email, password) {
     await check('truck-lead');
     // The vehicle page loads only the newest checklists; the full list and one checklist load on their own pages
     await page.goBack();
+    // The group remembers whether it was open.
+    const history = page.getByRole('button', { name: /History, Costs & Details/ });
+    if ((await history.getAttribute('aria-expanded')) === 'false') await history.click();
     await page.getByText('All Checklists').click();
     await page.waitForFunction(() => document.querySelectorAll('a[href*="/inspections/"]').length >= 6);
     await page.locator('a[href*="/inspections/"]').last().click();
@@ -252,14 +342,14 @@ async function emulatorUser(email, password) {
     await page.getByText('Spill kit').first().click();
     await page.getByLabel('Move to truck').selectOption({ label: 'Car 2' });
     await page.getByLabel('Where on that truck').fill('Cab');
-    await page.getByText('⇄ Move Spill kit').click();
+    await page.getByText('Move Spill kit').click();
     await page.getByText('Spill kit').waitFor({ state: 'detached' });
     await page.goto(BASE + '/v/car-2/contents');
     await page.getByText(/On loan from Van 12/).waitFor();
     await check('item-moved');
     // A manager says it now belongs to Car 2: no longer on loan, and the crew is told
     await page.getByText('Spill kit').first().click();
-    await page.getByText('✓ It Now Belongs to Car 2').click();
+    await page.getByText('It Now Belongs to Car 2').click();
     await page.getByText(/On loan from Van 12/).waitFor({ state: 'detached' });
     await page.waitForTimeout(1500);
     await check('item-belongs');
@@ -267,7 +357,7 @@ async function emulatorUser(email, password) {
     await page.goto(BASE + '/v/van-12/contents');
     await page.getByText('Rain gear').first().click();
     await page.getByLabel('Move to truck').selectOption({ label: 'Car 2' });
-    await page.getByText('⇄ Move Rain gear').click();
+    await page.getByText('Move Rain gear').click();
     await page.getByText('Rain gear').waitFor({ state: 'detached' });
     await page.waitForTimeout(1500);
     await page.goto(BASE + '/v/car-2/contents');
@@ -412,30 +502,33 @@ async function emulatorUser(email, password) {
     await page.getByRole('button', { name: 'Got It' }).click();
     await page.getByText('Items moved between trucks').waitFor({ state: 'detached' });
     await page.getByText('Van 7').first().click();
-    await page.getByRole('button', { name: /Start Checklist/ }).click();
-    await page.waitForTimeout(500);
-    if (!page.url().includes('/checklist/')) await page.getByRole('button', { name: /Morning Checklist/ }).first().click();
+    // Van 7 has a checklist of its own, so Start Checklist opens that one. The morning one is under Other Checklists.
+    await page.getByText('Other Checklists').click();
+    await page.getByText('Morning Checklist', { exact: true }).last().click();
     await page.waitForSelector('.verdicts');
-    // Details stay hidden until the item is expanded
-    if (await page.getByText('Clear to see through').count()) failures.push('[details] shown before expanding');
-    await page.getByText(/What to Check \(3\)/).click();
+    // The lines under an item are always in view, and nothing can hide them
     await page.getByText('Clear to see through').waitFor();
+    if (await page.getByRole('button', { name: /What to Check/ }).count()) failures.push('[details] can still be hidden');
     await check('driver-details');
     for (const input of await page.getByPlaceholder('Enter number').all()) await input.fill('35');
     for (let i = 0; i < 30; i++) {
       const pass = page.locator('.verdicts button.pass:not(.on)').first();
       if (!(await pass.count())) break;
       await pass.click();
-      await page.waitForTimeout(100);
+      await page.waitForTimeout(450); // quicker taps are ignored as double taps
     }
     for (const why of await page.getByPlaceholder(/Why does it look fixed/).all()) await why.fill('Replaced');
     await page.locator('input[aria-label="Reading"]').fill('999,999');
     await page.getByRole('button', { name: /Submit Checklist/ }).click();
+    await page.getByRole('button', { name: /Yes, It's Right/ }).waitFor();
+    await check('driver-reading-question');
+    await page.getByRole('button', { name: /Yes, It's Right/ }).click();
     await check('driver-checklist');
     await page.getByRole('button', { name: 'OK' }).click();
     await page.getByText('Report a Problem').click();
     await page.getByLabel('Problem').fill('Door won\'t lock');
     await page.getByRole('button', { name: 'Report Problem' }).click();
+    await page.getByText("Reported to your manager: Door won't lock").waitFor();
     await check('driver-report');
     // Quick Defect from the home screen: the problem first, then the truck, which is never guessed.
     await page.goto(BASE + '/');
@@ -460,6 +553,36 @@ async function emulatorUser(email, password) {
     await page.getByRole('button', { name: 'Save' }).click();
     await check('driver-profile');
   });
+
+  // ---------- On a computer: side menu, and the truck list beside the open truck ----------
+  await session('mia.manager@demo.test', 'demo-password', async (page, check) => {
+    const list = page.getByRole('navigation', { name: 'Vehicles' });
+    if (await list.count()) failures.push('[computer] the side list shows with no truck open');
+    await page.getByRole('main').getByText('Van 12').click();
+    await list.getByText('Truck 3').waitFor();
+    await page.getByRole('button', { name: 'Other Checklists' }).click();
+    await page.mouse.move(900, 500); await page.mouse.wheel(0, 900);
+    await list.getByText('Truck 3').click();
+    await page.getByRole('heading', { name: 'Truck 3', level: 1 }).waitFor();
+    if (await page.locator('[aria-expanded="true"]').count()) failures.push('[computer] what was open on one truck stayed open on the next');
+    await page.waitForTimeout(300);
+    if (await page.evaluate(() => scrollY) > 0) failures.push('[computer] the next truck opened part way down');
+    await check('computer-truck');
+    await page.getByRole('link', { name: 'Edit', exact: true }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Changed');
+    page.keepEditing = true; page.dialogs.length = 0;
+    await list.getByText('Van 7').click();
+    await page.waitForTimeout(300);
+    if (!page.dialogs.some((m) => m.includes('Discard')) || !page.url().endsWith('/edit')) failures.push('[computer] unsaved edits were lost by choosing another truck');
+    page.keepEditing = false;
+    await list.getByLabel('Search vehicles').fill('chip');
+    if (await list.getByRole('link').count() !== 1) failures.push('[computer] side list search');
+    await list.getByText('Chipper 1').click();
+    await page.getByRole('heading', { name: 'Chipper 1', level: 1 }).waitFor();
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await page.waitForTimeout(300);
+    if (await list.count()) failures.push('[computer] the side list shows in a narrow window');
+  }, { viewport: { width: 1440, height: 900 } });
 
   await browser.close();
   console.log(failures.length ? 'FAILURES:\n' + failures.join('\n') : 'ALL FLOWS OK');
