@@ -8,6 +8,7 @@ import {
   approveService, deleteReminder, deleteService, logService, rejectService, saveReminder,
 } from '../data/actions';
 import { reminderCalendar } from './Upcoming';
+import { useKeptForm } from '../ui/useKeptForm';
 import { dayAndTime, formatCurrency, formatDistance, mediumDate, parseDecimal, parseIntLenient } from '../logic/logic';
 import {
   SERVICE_TYPES, isOpen, readingName, serviceTitle, suggestedInterval, vehicleName, type Reminder, type ServiceType,
@@ -123,6 +124,16 @@ function ServiceForm({ vehicleId, original, cost, onDone }: {
   const [notes, setNotes] = useState(original?.notes ?? '');
   const [costText, setCostText] = useState(cost != null ? String(cost) : '');
   const valid = type !== 'other' || title.trim();
+  const sent = useKeptForm(fleet, { type, title, date: toDateInput(date), odometer, shop, notes, costText }, (saved) => {
+    if (saved.type != null) setType(saved.type as ServiceType);
+    if (saved.title != null) setTitle(saved.title);
+    const savedDate = saved.date && fromDateInput(saved.date);
+    if (savedDate) setDate(savedDate);
+    if (saved.odometer != null) setOdometer(saved.odometer);
+    if (saved.shop != null) setShop(saved.shop);
+    if (saved.notes != null) setNotes(saved.notes);
+    if (saved.costText != null) setCostText(saved.costText);
+  });
   const canDelete = original && (fleet.isManager || (original.createdBy === fleet.uid && original.status === 'pending'));
 
   function save() {
@@ -130,6 +141,7 @@ function ServiceForm({ vehicleId, original, cost, onDone }: {
       ...(original ?? {}), id: original?.id, serviceType: type, title: title.trim(), date, odometer: parseIntLenient(odometer) ?? vehicle.odometer,
       shop: shop.trim(), notes: notes.trim(),
     }, fleet.isManager ? parseDecimal(costText.replace(/[$\s]/g, '')) : undefined);
+    sent();
     onDone();
   }
 

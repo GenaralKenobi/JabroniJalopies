@@ -8,6 +8,7 @@ If something isn't right, reply with its number.
 
 ## 🆕 New decisions
 
+126. 🆕 **The website keeps a half-typed problem report or service entry** (your request). If the iPhone closes or reloads the website part way through, the text, choices and photos come back, with or without signal. Opened from the Home Screen, the website goes straight back to that form. It's kept for 12 hours. Going back or to another page discards it. It stays on that phone until it's sent, and signing out erases it.
 118. 🆕 **Receipt scanning** (your request). On a truck's page, tap **Scan a Receipt**: scan the paper pages, add a PDF you already have, or choose photos. Each receipt is saved as one PDF of up to 20 pages. Claude Sonnet 5.5, the model you chose, reads it on the server, and a manager checks it under **Defects → Receipts to Review**. Nothing counts toward history or reminders until a manager approves it. Approving adds one service per kind of work, resets those reminders, and records the total once.
 119. 🆕 **Receipts work without signal.** Scanning saves the PDF on the phone and sends it when there's signal, even after the app closes or the phone restarts. It leaves the phone's queue only once the server confirms it has it. Reading needs signal, but approving doesn't, once a receipt has been read: managers' phones download receipts to review ahead of time.
 120. 🆕 **A hard-to-read receipt is never lost.** The PDF is kept whether or not it can be read. Details that weren't clear are marked to check, and all of them can be typed in by hand.
