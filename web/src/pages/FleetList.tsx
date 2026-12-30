@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Banner, Chevron, Empty, OfflineBanner, Page, Section, Spinner, useFleet } from '../ui/kit';
 import { Icon } from '../ui/icons';
@@ -14,7 +14,7 @@ export function FleetListPage() {
   const vehicles = fleet.sortedVehicles;
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
-  const found = vehicles.filter((v) => [vehicleName(v), yearMakeModel(v), v.licensePlate].some((text) => text.toLowerCase().includes(query)));
+  const found = vehicles.filter((v) => matches(v, query));
   const yours = query ? [] : fleet.yourVehicles;
   const others = found.filter((v) => !yours.includes(v));
   return (
@@ -47,17 +47,46 @@ export function FleetListPage() {
   );
 }
 
-function VehicleRow({ vehicle: v }: { vehicle: Vehicle }) {
+/** On a computer: the trucks beside the open one, to go from truck to truck without going back. */
+export function VehicleSideList({ openId }: { openId: string }) {
+  const fleet = useFleet();
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const yours = fleet.yourVehicles;
+  const found = [...yours, ...fleet.sortedVehicles.filter((v) => !yours.includes(v))].filter((v) => matches(v, query));
+  // Each truck opens at the top of its page, with its row in view here.
+  const list = useRef<HTMLElement>(null);
+  const shown = useRef(openId);
+  useEffect(() => {
+    list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+    if (shown.current !== openId) window.scrollTo(0, 0);
+    shown.current = openId;
+  }, [openId]);
+  return (
+    <nav ref={list} className="side-list" aria-label="Vehicles">
+      <div className="search">
+        <Icon name="search" size={18} />
+        <input type="search" placeholder="Search vehicles" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search vehicles" />
+      </div>
+      {found.map((v) => <VehicleRow key={v.id} vehicle={v} open={v.id === openId} />)}
+      {!found.length && <p className="caption" style={{ textAlign: 'center' }}>No matches</p>}
+    </nav>
+  );
+}
+
+const matches = (v: Vehicle, query: string) => [vehicleName(v), yearMakeModel(v), v.licensePlate].some((text) => text.toLowerCase().includes(query));
+
+function VehicleRow({ vehicle: v, open }: { vehicle: Vehicle; open?: boolean }) {
   const fleet = useFleet();
   const condition = vehicleCondition(v, fleet.openDefects[v.id]);
   const reminders = summaryReminderStatus(v.summary, v.odometer);
   const lastAt = v.summary?.lastChecklistAt;
   return (
-    <Link to={`/v/${v.id}`} className="row link">
+    <Link to={`/v/${v.id}`} className="row link" aria-current={open ? 'page' : undefined}>
       <VehicleThumb vehicle={v} />
       <span className="grow stack">
         <span className="strong">{vehicleName(v)}</span>
-        <span className="subtitle">{[v.name ? yearMakeModel(v) : '', formatDistance(v.odometer, fleet.unitOf(v))].filter(Boolean).join(' · ')}</span>
+        <span className="subtitle">{[v.name ? yearMakeModel(v) : '', formatDistance(v.odometer, fleet.unitOf(v)).replace(' ', '\u00a0')].filter(Boolean).join(' · ')}</span>
         <span className="badges">
           {condition !== 'ok' && <ConditionBadge condition={condition} />}
           <EquipmentBadge alerts={fleet.equipmentAlerts(v.id)} />

@@ -107,6 +107,7 @@ export function VehiclePage() {
         </div>
       )}
 
+      <div className="columns"><div>
       <Section footer={leadName ? `Truck lead: ${leadName}` : undefined}>
         {!primary ? (
           <Row className="muted" icon="checklist">{fleet.isManager ? 'Create a checklist in Settings → Checklists' : 'No checklist assigned to this vehicle'}</Row>
@@ -190,6 +191,7 @@ export function VehiclePage() {
         {records.defects.items.some((d) => !isOpen(d)) && <Row to={`/v/${vehicleId}/history?tab=defects`} icon="archive">Closed Defects</Row>}
       </Section>
 
+      </div><div>
       <Section header="Chains">
         {chains.inventory && chains.inventory.sizes.length > 0 ? (
           <>
@@ -323,6 +325,7 @@ export function VehiclePage() {
           <Row className="destructive" onClick={deleteIt} chevron={false} icon="trash">Delete Vehicle</Row>
         </Section>
       )}
+      </div></div>
       {odometerOpen && <OdometerSheet vehicle={vehicle} onClose={() => setOdometerOpen(false)} />}
     </Page>
   );

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Badge, Banner, Empty, Field, Page, Row, Section, ToggleRow, confirmAction, fromDateInput, toDateInput, useChanged, useFleet, useSafeNavigate, useUnsavedChanges } from '../ui/kit';
+import { deviceName } from '../ui/wide';
 import { Icon } from '../ui/icons';
 import { DefectRowContent, ReadingQuestion } from './common';
 import { signal } from '../data/signal';
@@ -265,7 +266,7 @@ export function InspectionPage() {
   const { vehicleId = '', inspectionId = '' } = useParams();
   const fleet = useFleet();
   const { inspection, loaded } = useInspection(fleet.fleetId, vehicleId, inspectionId);
-  if (!inspection) return <Page back title="Checklist">{!loaded ? null : signal.online ? <Empty title="Checklist not found" /> : <Empty title="Not saved on this phone">Open it when you have signal.</Empty>}</Page>;
+  if (!inspection) return <Page back title="Checklist">{!loaded ? null : signal.online ? <Empty title="Checklist not found" /> : <Empty title={`Not saved on this ${deviceName()}`}>Open it when you have signal.</Empty>}</Page>;
   const vehicle = fleet.vehicle(vehicleId);
   const unit = vehicle ? fleet.unitOf(vehicle) : 'mi';
   return (

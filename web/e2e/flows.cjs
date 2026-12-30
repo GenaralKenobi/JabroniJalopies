@@ -23,8 +23,8 @@ async function emulatorUser(email, password) {
   const browser = await chromium.launch();
   const failures = []; global.__failures = failures;
   let step = '';
-  async function session(email, password, run) {
-    const context = await browser.newContext({ ...devices['iPhone 15'] });
+  async function session(email, password, run, device = devices['iPhone 15']) {
+    const context = await browser.newContext({ ...device });
     const page = await context.newPage();
     page.setDefaultTimeout(12_000);
     page.on('pageerror', (e) => failures.push(`[${step}] pageerror: ${e.message}`));
@@ -553,6 +553,36 @@ async function emulatorUser(email, password) {
     await page.getByRole('button', { name: 'Save' }).click();
     await check('driver-profile');
   });
+
+  // ---------- On a computer: side menu, and the truck list beside the open truck ----------
+  await session('mia.manager@demo.test', 'demo-password', async (page, check) => {
+    const list = page.getByRole('navigation', { name: 'Vehicles' });
+    if (await list.count()) failures.push('[computer] the side list shows with no truck open');
+    await page.getByRole('main').getByText('Van 12').click();
+    await list.getByText('Truck 3').waitFor();
+    await page.getByRole('button', { name: 'Other Checklists' }).click();
+    await page.mouse.move(900, 500); await page.mouse.wheel(0, 900);
+    await list.getByText('Truck 3').click();
+    await page.getByRole('heading', { name: 'Truck 3', level: 1 }).waitFor();
+    if (await page.locator('[aria-expanded="true"]').count()) failures.push('[computer] what was open on one truck stayed open on the next');
+    await page.waitForTimeout(300);
+    if (await page.evaluate(() => scrollY) > 0) failures.push('[computer] the next truck opened part way down');
+    await check('computer-truck');
+    await page.getByRole('link', { name: 'Edit', exact: true }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Changed');
+    page.keepEditing = true; page.dialogs.length = 0;
+    await list.getByText('Van 7').click();
+    await page.waitForTimeout(300);
+    if (!page.dialogs.some((m) => m.includes('Discard')) || !page.url().endsWith('/edit')) failures.push('[computer] unsaved edits were lost by choosing another truck');
+    page.keepEditing = false;
+    await list.getByLabel('Search vehicles').fill('chip');
+    if (await list.getByRole('link').count() !== 1) failures.push('[computer] side list search');
+    await list.getByText('Chipper 1').click();
+    await page.getByRole('heading', { name: 'Chipper 1', level: 1 }).waitFor();
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await page.waitForTimeout(300);
+    if (await list.count()) failures.push('[computer] the side list shows in a narrow window');
+  }, { viewport: { width: 1440, height: 900 } });
 
   await browser.close();
   console.log(failures.length ? 'FAILURES:\n' + failures.join('\n') : 'ALL FLOWS OK');
