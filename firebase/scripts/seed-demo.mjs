@@ -23,6 +23,25 @@ async function createUser(email, password) {
   return body.localId;
 }
 
+/** A one-page PDF with these lines of text. */
+function textPdf(lines) {
+  const drawing = `BT /F1 14 Tf 60 730 Td 22 TL ${lines.map((line) => `(${line.replace(/[()\\]/g, '\\$&')}) Tj T*`).join(' ')} ET`;
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let text = '%PDF-1.4\n';
+  const offsets = objects.map((body, i) => { const at = text.length; text += `${i + 1} 0 obj\n${body}\nendobj\n`; return at; });
+  const start = text.length;
+  text += `xref\n0 6\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  return `${text}trailer << /Size 6 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF`;
+}
+
+async function upload(path, body, type) {
+  const url = `http://127.0.0.1:9199/v0/b/${PROJECT}.appspot.com/o?uploadType=media&name=${encodeURIComponent(path)}`;
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': type, Authorization: 'Bearer owner' }, body });
+  if (!res.ok) throw new Error(`Uploading ${path} failed: ${res.status} ${await res.text()}`);
+}
+
 const now = new Date();
 const daysAgo = (days, hour = 7) => {
   const d = new Date(now);
@@ -96,7 +115,7 @@ async function main() {
     const mia = 'Mia Rodriguez';
 
     await set(F, {
-      name: 'Acme Delivery', createdBy: uid, createdAt: daysAgo(400), photosEnabled: true,
+      name: 'Acme Delivery', createdBy: uid, createdAt: daysAgo(400), photosEnabled: true, receiptScanning: true,
       // No checklistReminderTime here: it would put a notification prompt over the CI screenshots.
       distanceUnit: 'mi',
       usage: { photoBytes: 1_350_000_000, photoCount: 2900, recordCount: 18400 },
@@ -276,6 +295,36 @@ async function main() {
       if (dist) r.intervalDistance = dist;
       await set(`${F}/vehicles/${vid}/reminders/${id('rem')}`, r);
     }
+
+    // A scanned receipt that's been read and is waiting for a manager. All made up.
+    const visit = daysAgo(1).toDate();
+    await set(`${F}/vehicles/van-12/receipts/demo-receipt`, {
+      createdBy: 'driver-ana', createdByName: 'Ana Lima', createdAt: daysAgo(1), requestedAt: daysAgo(1), readAt: daysAgo(1),
+      status: 'needsReview', fileId: 'demo', pageCount: 1, expireAt: yearsFromNow(5), flagsChecked: true,
+      result: {
+        shopName: 'Main Street Truck & Auto', invoiceNumber: '48213', odometer: 64790, vehicle: '2021 Ford Transit 250',
+        date: `${visit.getFullYear()}-${String(visit.getMonth() + 1).padStart(2, '0')}-${String(visit.getDate()).padStart(2, '0')}`,
+        lineItems: [
+          { description: 'Oil and filter change', category: 'labor', partNumber: null, quantity: 1, unitPrice: 89.95, amount: 89.95 },
+          { description: 'Engine oil 15W-40', category: 'part', partNumber: 'EO-1540', quantity: 12, unitPrice: 6.5, amount: 78 },
+          { description: 'Oil filter', category: 'part', partNumber: 'FL-2051', quantity: 1, unitPrice: 24.5, amount: 24.5 },
+          { description: 'Tire rotation', category: 'labor', partNumber: null, quantity: 1, unitPrice: 40, amount: 40 },
+          { description: 'Rotate tires, set pressures', category: 'labor', partNumber: null, quantity: 1, unitPrice: 40, amount: 40 },
+          { description: 'Shop supplies', category: 'fee', partNumber: null, quantity: null, unitPrice: null, amount: 12 },
+        ],
+        subtotal: 284.45, tax: 5.43, total: 289.88, services: ['oilChange', 'tireRotation'],
+      },
+      flags: [
+        { what: 'Tire rotation may be charged twice', lines: [3, 4], amounts: [40, 40], verdict: 'worthAsking',
+          reason: 'Two separate labor lines describe the same job at the same price.', evidence: 'Rotate tires, set pressures' },
+        { what: 'Oil filter alongside the oil change', lines: [0, 2], amounts: [89.95, 24.5], verdict: 'probablyFine',
+          reason: 'The oil change price is labor, and parts are listed separately.', evidence: 'Oil and filter change' },
+      ],
+    });
+
+    await upload(`${F}/vehicles/van-12/receipts/demo-receipt/demo.pdf`, textPdf(['MAIN STREET TRUCK & AUTO', 'Invoice 48213', '',
+      'Oil and filter change 89.95', 'Engine oil 15W-40 x12 78.00', 'Oil filter 24.50', 'Tire rotation 40.00',
+      'Rotate tires, set pressures 40.00', 'Shop supplies 12.00', 'Tax 5.43', 'TOTAL 289.88']), 'application/pdf');
 
     const services = [
       ['van-12', 'oilChange', 160, 58200, 'Quick Lube', 'approved', mia, uid, 89.99],

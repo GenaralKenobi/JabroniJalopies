@@ -21,6 +21,7 @@ enum FleetDeleter {
     /// Deletes a vehicle with all of its records and photos.
     static func deleteVehicle(fleetId: String, vehicleId: String) async throws {
         try await deletePhotos(defects: FS.defects(fleetId, vehicleId))
+        try await deleteReceiptFiles(fleetId: fleetId, vehicleId: vehicleId)
         for name in FS.vehicleSubcollections {
             try await deleteAll(FS.vehicle(fleetId, vehicleId).collection(name))
         }
@@ -78,6 +79,15 @@ enum FleetDeleter {
         try await deleteAll(FS.contacts(fleetId))
         try await deleteAll(FS.invites.whereField("fleetId", isEqualTo: fleetId))
         try await FS.fleet(fleetId).delete()
+    }
+
+    private static func deleteReceiptFiles(fleetId: String, vehicleId: String) async throws {
+        let snapshot = try await FS.receipts(fleetId, vehicleId).getDocuments()
+        for document in snapshot.documents {
+            guard let fileId = document.get("fileId") as? String else { continue }
+            let path = ScannedReceipt.path(fleetId: fleetId, vehicleId: vehicleId, receiptId: document.documentID, fileId: fileId)
+            try? await Storage.storage().reference(withPath: path).delete()
+        }
     }
 
     /// Deletes the uploaded photos for the defects in a query.

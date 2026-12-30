@@ -82,6 +82,19 @@ extension DefectsTabView {
             }
         }
 
+        let receipts = fleet.receiptsToReview
+        if !receipts.isEmpty {
+            Section("Needs Your Approval: Receipts") {
+                ForEach(receipts, id: \.receipt.id) { entry in
+                    NavigationLink {
+                        ReceiptDetailView(vehicleId: entry.vehicle.id ?? "", receiptId: entry.receipt.id ?? "")
+                    } label: {
+                        ReceiptRow(receipt: entry.receipt, vehicleName: entry.vehicle.displayName)
+                    }
+                }
+            }
+        }
+
         let pending = fleet.allPendingServices
         if !pending.isEmpty {
             Section {

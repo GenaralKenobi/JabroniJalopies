@@ -4,6 +4,7 @@ import {
 import { fb } from './firebase';
 import { P } from './paths';
 import { savedPhotos } from './savedPhotos';
+import { signal } from './signal';
 import type { FleetStore } from './fleet';
 
 // Makes the website usable with no signal:
@@ -58,7 +59,7 @@ export async function saveOfflineCopy(s: FleetStore, stopped: () => boolean) {
   const f = s.fleetId;
   const isDue = (id: string) => Date.now() - savedAt(f, id) > REFRESH_MS;
   const done = (id: string) => { try { localStorage.setItem(key(f, id), String(Date.now())); } catch { /* storage full */ } };
-  const canGoOn = () => !stopped() && navigator.onLine;
+  const canGoOn = () => !stopped() && signal.online;
 
   for (const { id: v } of s.sortedVehicles) {
     if (!canGoOn()) return;

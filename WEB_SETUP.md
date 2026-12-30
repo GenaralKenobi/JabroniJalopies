@@ -20,6 +20,29 @@ The website republishes itself whenever its code changes (the **website** job in
 - **Add it to the Home Screen** (Share → Add to Home Screen) so it opens full screen like an app, with the Jalopies icon.
 - Managers have everything they have in the app: vehicles, checklists, members and invites, reminders, service sign-off, defects, equipment, chains and storage clean-up.
 
+## Keeping your own copy of the data
+
+Managers can go to **Settings → Data & Storage → Your Own Copy** and tap **Make a Copy**, then **Save Copy**. On iPhone, choose **Save to Files** or **Dropbox** in the share sheet. On a computer it goes to Downloads. The zip has spreadsheets of every record, the photos of problems, and a `Read Me.txt` that explains the rest.
+
+### Automatic copies to Dropbox
+
+**One-time setup, in a browser:**
+
+1. **Make the Dropbox app.** Go to [dropbox.com/developers/apps](https://www.dropbox.com/developers/apps) → **Create app** → **Scoped access** → **App folder** → name it (for example `Jabroni Jalopies Copies`; this becomes the folder's name in Dropbox).
+2. On its **Permissions** tab, tick **files.metadata.read** and **files.content.write**, then **Submit**.
+3. On its **Settings** tab, copy the **App key** and send it to Claude to put in `web/src/data/dropbox.ts`. It isn't a secret. Never share the **App secret**; it isn't used.
+4. **Let GitHub set up the nightly run.** In Google Cloud console → **IAM**, give the `github-deploy` service account the **Cloud Scheduler Admin** role.
+
+**Then, in the website:** Settings → Data & Storage → **Connect Dropbox**, allow it, and paste the code Dropbox shows. The first copy starts right away. A lot of photos can take several rounds, which run one after another.
+
+The **Checklists** folder has a printable PDF of each checklist, with Pass and Fail boxes, for days when the app can't be used. Keep the folder available offline in Dropbox to open it without a signal.
+
+The copying is done by the `onDropboxConnection` and `nightlyDropboxCopies` functions. If a copy fails, the reason shows on the same page.
+
+### Photos
+
+Photos in **Your Own Copy** need the storage bucket to allow the website to download them (`firebase/storage-cors.json`). **Deploy Firebase Rules** sets that up. If you use your own web address, add it to that file.
+
 ## What's different from the app
 
 - **No notifications.** Instant defect alerts, reminders and the daily checklist reminder come through the iPhone app only.

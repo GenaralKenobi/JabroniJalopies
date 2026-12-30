@@ -4,6 +4,7 @@ import { Badge, Banner, useFleet } from '../ui/kit';
 import { Icon, type IconName } from '../ui/icons';
 import type { EquipmentAlert } from '../data/fleet';
 import { photoQueue, photoUrl } from '../data/photos';
+import { signal } from '../data/signal';
 import { useObservable } from '../data/store';
 import {
   conditionFromSummary, conditionOf, defectCounts, dueLabel, relativeTime, scheduleStatusText, type Condition, type DueStatus,
@@ -155,7 +156,7 @@ export function DefectPhotoView({ photoId, photo, onOpen }: { photoId: string; p
     const stale = Date.now() - photo.addedAt.getTime() > 24 * 3600_000;
     return <div className="photo">{stale ? `Photo never arrived — ask ${photo.addedByName}` : `Photo pending from ${photo.addedByName}'s phone`}</div>;
   }
-  return <div className="photo">{!failed ? 'Loading…' : navigator.onLine ? "Can't load photo" : 'Not saved on this phone yet. Needs signal.'}</div>;
+  return <div className="photo">{!failed ? 'Loading…' : signal.online ? "Can't load photo" : 'Not saved on this phone yet. Needs signal.'}</div>;
 }
 
 export function Lightbox({ url, onClose }: { url?: string; onClose: () => void }) {

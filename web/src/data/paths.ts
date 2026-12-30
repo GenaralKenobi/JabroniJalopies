@@ -14,6 +14,8 @@ export const P = {
   members: (f: string) => collection(db(), 'fleets', f, 'members'),
   contacts: (f: string) => collection(db(), 'fleets', f, 'contacts'),
   checklists: (f: string) => collection(db(), 'fleets', f, 'checklists'),
+  dropboxConnection: (f: string) => doc(db(), 'fleets', f, 'integrations', 'dropbox'),
+  dropboxStatus: (f: string) => doc(db(), 'fleets', f, 'backups', 'dropbox'),
   itemMoves: (f: string) => collection(db(), 'fleets', f, 'itemMoves'),
   vehicles: (f: string) => collection(db(), 'fleets', f, 'vehicles'),
   vehicle: (f: string, v: string) => doc(db(), 'fleets', f, 'vehicles', v),
@@ -32,7 +34,7 @@ export const P = {
 };
 
 export const VEHICLE_SUBCOLLECTIONS =
-  ['reminders', 'services', 'costs', 'inspections', 'defects', 'chains', 'chainLogs', 'checklistState', 'contents'];
+  ['reminders', 'services', 'costs', 'inspections', 'defects', 'chains', 'chainLogs', 'checklistState', 'contents', 'receipts'];
 export const EQUIPMENT_SUBCOLLECTIONS = ['defects', 'lengthChanges'];
 
 /** A new random document id, the same kind Firestore makes. */
