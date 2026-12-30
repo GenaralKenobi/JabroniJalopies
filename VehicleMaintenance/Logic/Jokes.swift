@@ -1,0 +1,62 @@
+import Foundation
+
+/// The jokes shown when there's nothing wrong: after a checklist passes and on an empty Defects tab.
+/// Never next to a problem or a safety warning. They're built in, so they work without signal.
+/// The website has the same list in `web/src/logic/jokes.ts` (a website test compares the two).
+enum Jokes {
+    static let all = [
+        // Well-known ones
+        "Chuck Norris doesn't do push-ups. He pushes the Earth down.",
+        "Chuck Norris counted to infinity. Twice.",
+        "Chuck Norris can divide by zero.",
+        "Chuck Norris doesn't turn the lights on. He turns the dark off.",
+        "Chuck Norris doesn't wear a watch. He decides what time it is.",
+        "Chuck Norris can slam a revolving door.",
+        "Chuck Norris can hear sign language.",
+        "Chuck Norris can unscramble an egg.",
+        "Chuck Norris can start a fire by rubbing two ice cubes together.",
+        "The boogeyman checks his closet for Chuck Norris.",
+        "Chuck Norris won a staring contest with the sun.",
+        "Chuck Norris won Connect Four in three moves.",
+        "Chuck Norris can build a snowman out of rain.",
+        "Chuck Norris makes onions cry.",
+        "Chuck Norris's keyboard has no Ctrl key. He's always in control.",
+        // Written for the crew
+        "Chuck Norris doesn't check the oil. The oil checks in with him.",
+        "Chuck Norris's truck has no check engine light. It wouldn't dare.",
+        "Chuck Norris doesn't rotate his tires. He holds the tires still and rotates the truck.",
+        "Chuck Norris has never needed a jump start. Batteries charge when he walks by.",
+        "Potholes fill themselves in when they hear Chuck Norris coming.",
+        "Chuck Norris's spare tire retired. It had nothing to do.",
+        "Chuck Norris doesn't sharpen his chainsaw. He shows it his beard.",
+        "Chuck Norris doesn't cut down trees. He asks them to lie down.",
+        "Chuck Norris still has every 10 mm socket he ever bought.",
+        "Bolts ask Chuck Norris how tight he'd like them.",
+        "Traffic cones stand up straighter when Chuck Norris drives by.",
+        "Chuck Norris's odometer doesn't count miles. It counts victories.",
+        "Chuck Norris backs up a trailer by telling it where to go.",
+        "Chuck Norris doesn't use GPS. Roads go where he's going.",
+        "When Chuck Norris changes the oil, it comes out cleaner.",
+    ]
+
+    /// `@AppStorage` key: whether this phone shows jokes (on by default).
+    static let preferenceKey = "showJokes"
+    private static let positionKey = "jokePosition"
+
+    static func isOn(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: preferenceKey) as? Bool ?? true
+    }
+
+    /// The same joke all day, a different one tomorrow.
+    static func ofTheDay(_ date: Date = .now, calendar: Calendar = .current) -> String {
+        let day = calendar.dateComponents([.day], from: Date(timeIntervalSinceReferenceDate: 0), to: date).day ?? 0
+        return all[abs(day) % all.count]
+    }
+
+    /// Goes through the whole list before repeating. Each phone starts at a random place.
+    static func next(_ defaults: UserDefaults = .standard) -> String {
+        let position = defaults.object(forKey: positionKey) as? Int ?? Int.random(in: all.indices)
+        defaults.set((position + 1) % all.count, forKey: positionKey)
+        return all[abs(position) % all.count]
+    }
+}

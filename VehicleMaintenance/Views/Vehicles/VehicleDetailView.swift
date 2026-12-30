@@ -692,7 +692,7 @@ struct VehicleDetailView: View {
         switch screen {
         case "specs": demoSpecs = true
         case "contents": demoContents = true
-        case "checklist": activeChecklist = primaryChecklist(checklists)
+        case "checklist", "checklistdone": activeChecklist = primaryChecklist(checklists)
         case "receipt": demoReceipt = true
         case "truckchains": demoChains = true
         case "equipment-detail":

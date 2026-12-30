@@ -21,6 +21,7 @@ import type { Invite, Member, Membership, Role } from '../logic/model';
 import { deleteFleetData } from './deleter';
 import { collection as _collection, doc as _doc } from 'firebase/firestore';
 import { morningChecklist } from '../logic/defaults';
+import { jokesOn, setJokesOn } from '../logic/jokes';
 
 /** Sign-in state, the person's fleets and invites, and which fleet is open. Mirrors AuthModel + SessionModel. */
 class Session extends Observable {
@@ -313,7 +314,9 @@ async function clearBrowserCopy() {
   } catch { /* not fatal */ }
   await savedPhotos.clear();
   await clearDraftPhotos().catch(() => undefined);
+  const jokes = jokesOn();
   try { localStorage.clear(); } catch { /* ignore */ }
+  setJokesOn(jokes);
   window.location.replace(window.location.pathname.startsWith('/') ? '/' : window.location.pathname);
 }
 

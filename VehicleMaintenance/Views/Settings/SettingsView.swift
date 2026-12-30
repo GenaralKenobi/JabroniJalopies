@@ -20,6 +20,7 @@ struct SettingsView: View {
     @State private var confirmingSignOut = false
     @State private var signOutWarning: String?
     @AppStorage(PushRegistration.preferenceKey) private var pushAlerts = true
+    @AppStorage(Jokes.preferenceKey) private var showsJokes = true
     @AppStorage(PushRegistration.problemKey) private var pushProblem: String?
     @Environment(ConnectivityMonitor.self) private var connectivity
     @Environment(PhotoUploadQueue.self) private var photoQueue
@@ -72,6 +73,12 @@ struct SettingsView: View {
                             }
                         }
                     }
+                }
+
+                Section {
+                    Toggle("Jokes", isOn: $showsJokes)
+                } footer: {
+                    Text("Shows a joke when a checklist passes with nothing wrong, and when there are no open defects. This phone only.")
                 }
 
                 Section {

@@ -4,6 +4,7 @@ import { Badge, Banner, Disclosure, Empty, Field, OfflineBanner, Page, Section, 
 import { Icon } from '../ui/icons';
 import { processPhoto } from '../data/photos';
 import { newId } from '../data/paths';
+import { jokesOn, nextJoke } from '../logic/jokes';
 import { submitChecklist } from '../data/actions';
 import { deleteDraftPhotos, getDraftPhoto, putDraftPhoto } from '../data/draftPhotos';
 import {
@@ -213,7 +214,9 @@ export function ChecklistPage() {
       const n = plan.inspection.failedCount;
       setOutcome({ title: 'Checklist Saved', message: `${n} problem${n === 1 ? '' : 's'} reported to your manager.${offlineNote}${photoNote}` });
     } else {
-      setOutcome({ title: 'All Good', message: `Checklist saved.${offlineNote}${photoNote}` });
+      // Only when there's nothing at all to act on.
+      const joke = jokesOn() && !skipped.length && fleet.hasNoOpenDefectsOn(vehicle!) ? `\n\n${nextJoke()}` : '';
+      setOutcome({ title: 'All Good', message: `Checklist saved.${offlineNote}${photoNote}${joke}` });
     }
   }
 

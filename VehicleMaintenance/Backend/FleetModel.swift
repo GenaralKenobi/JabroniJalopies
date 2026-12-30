@@ -175,6 +175,22 @@ final class FleetModel {
         }
     }
 
+    /// Nothing open on this truck or the saws and ropes on it, including problems that haven't loaded yet.
+    func hasNoOpenDefects(on vehicle: Vehicle) -> Bool {
+        let id = vehicle.id ?? ""
+        return (openDefects[id] ?? []).isEmpty && (vehicle.summary?.openDefects ?? 0) <= 0
+            && equipment.allSatisfy { $0.vehicleId != id || hasNoOpenDefects(on: $0) }
+    }
+
+    private func hasNoOpenDefects(on item: Equipment) -> Bool {
+        (equipmentDefects[item.id ?? ""] ?? []).isEmpty && (item.summary?.openDefects ?? 0) <= 0
+    }
+
+    /// Nothing open anywhere this person can see.
+    var hasNoOpenDefects: Bool {
+        !sortedVehicles.isEmpty && sortedVehicles.allSatisfy { hasNoOpenDefects(on: $0) } && equipment.allSatisfy { hasNoOpenDefects(on: $0) }
+    }
+
     var allPendingServices: [(vehicle: Vehicle, record: ServiceRecord)] {
         sortedVehicles.flatMap { vehicle in
             (pendingServices[vehicle.id ?? ""] ?? []).map { (vehicle: vehicle, record: $0) }

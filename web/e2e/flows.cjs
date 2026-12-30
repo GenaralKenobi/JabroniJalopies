@@ -99,6 +99,7 @@ async function emulatorUser(email, password) {
     await pressure.getByPlaceholder('Enter number').fill('20');
     await page.getByRole('button', { name: /Submit Checklist/ }).click();
     await check('checklist-submitted');
+    if (!(await page.getByText(/Checklist saved\.[^]*Chuck Norris/).count())) failures.push('[jokes] no joke after a clean checklist');
     await page.getByRole('button', { name: 'OK' }).click();
 
     // Report and close a problem
@@ -524,7 +525,19 @@ async function emulatorUser(email, password) {
     await check('driver-reading-question');
     await page.getByRole('button', { name: /Yes, It's Right/ }).click();
     await check('driver-checklist');
+    // No jokes while something is open: Van 7 still has its dent, and the Defects tab lists it.
+    if (await page.getByText(/Chuck Norris/).count()) failures.push('[jokes] shown on a truck with an open problem');
     await page.getByRole('button', { name: 'OK' }).click();
+    await page.goto(BASE + '/defects');
+    await page.locator('button.row', { hasText: 'Van 7' }).waitFor();
+    if (await page.getByText('Joke of the Day').count()) failures.push('[jokes] shown next to open defects');
+    await page.goto(BASE + '/settings');
+    await page.getByLabel('Jokes').uncheck();
+    await page.reload();
+    await page.getByLabel('Jokes').waitFor();
+    if (await page.getByLabel('Jokes').isChecked()) failures.push('[jokes] turning them off was not remembered');
+    await check('jokes-off');
+    await page.goto(BASE + '/v/van-7');
     await page.getByText('Report a Problem').click();
     await page.getByLabel('Problem').fill('Door won\'t lock');
     await page.getByRole('button', { name: 'Report Problem' }).click();

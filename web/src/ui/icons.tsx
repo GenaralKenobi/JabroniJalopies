@@ -5,7 +5,7 @@ import {
   CalendarBlank, CalendarCheck, CalendarPlus, CalendarX, Camera, Car, CaretDown, CaretLeft, CaretRight, CaretUp, ChatCircleDots, Check,
   CheckCircle, Circle, CircleDashed, ClipboardText, Clock, ClockCounterClockwise, Compass, EnvelopeSimple, Flag, FloppyDisk, Gauge, GearSix,
   Hammer, Hand, Hourglass, Key, Lasso, LinkSimple, ListBullets, ListChecks, MagnifyingGlass, MapTrifold, MinusCircle, Package,
-  PencilSimple, Phone, Plus, Printer, Question, SealCheck, SealWarning, ThumbsUp, Trash, WarningCircle, Warning, WarningOctagon, WifiSlash,
+  PencilSimple, Phone, Plus, Printer, Question, SealCheck, SealWarning, Smiley, ThumbsUp, Trash, WarningCircle, Warning, WarningOctagon, WifiSlash,
   Wrench, X, XCircle,
 } from '@phosphor-icons/react';
 
@@ -66,6 +66,7 @@ const ICONS = {
   save: [FloppyDisk, 'regular'],
   search: [MagnifyingGlass, 'regular'],
   settings: [GearSix, 'regular'],
+  smile: [Smiley, 'regular'],
   sync: [ArrowsClockwise, 'regular'],
   thumbsUp: [ThumbsUp, 'regular'],
   trash: [Trash, 'regular'],
