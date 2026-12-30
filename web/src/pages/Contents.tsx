@@ -123,9 +123,9 @@ export function ContentsPage() {
       <h1 className="page-title" style={{ fontSize: 26 }}>{vehicleName(vehicle)}</h1>
       <div className="page-subtitle">What's on the truck{lead ? ` · Lead: ${lead}` : ''}</div>
       {contents.items.length > 6 && (
-        <div style={{ margin: '0 16px 16px' }}>
-          <input className="input" style={{ background: 'var(--field)', borderRadius: 10, padding: '9px 12px', width: '100%' }} type="search"
-            placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search" />
+        <div className="search">
+          <Icon name="search" size={18} />
+          <input type="search" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search" />
         </div>
       )}
       {contents.loaded && contents.items.length === 0 && (

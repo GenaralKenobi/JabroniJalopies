@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Badge, Banner, Disclosure, Empty, Field, OfflineBanner, Page, Section, useFleet, useOnline, useSafeNavigate } from '../ui/kit';
+import { deviceName } from '../ui/wide';
 import { Icon } from '../ui/icons';
 import { processPhoto } from '../data/photos';
 import { newId } from '../data/paths';
@@ -204,7 +205,7 @@ export function ChecklistPage() {
     submitted.current = true;
     saveDraftSummary(key, undefined);
     deleteDraftPhotos(Object.keys(photos));
-    const offlineNote = online ? '' : '\n\nSaved on this phone. Open the website again when you have signal to send it.';
+    const offlineNote = online ? '' : `\n\nSaved on this ${deviceName()}. Open the website again when you have signal to send it.`;
     const photoNote = (Object.keys(usedPhotos).length ? '\n\nPhotos will upload in the background.' : '')
       + (skipped.length ? `\n\nNot done yet (still due): ${skipped.map((i) => i.title).join(', ')}.` : '');
     if (plan.unsafeItems.length) {

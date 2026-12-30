@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Banner, useFleet } from '../ui/kit';
+import { deviceName } from '../ui/wide';
 import { Icon, type IconName } from '../ui/icons';
 import type { EquipmentAlert } from '../data/fleet';
 import { photoQueue, photoUrl } from '../data/photos';
@@ -156,7 +157,7 @@ export function DefectPhotoView({ photoId, photo, onOpen }: { photoId: string; p
     const stale = Date.now() - photo.addedAt.getTime() > 24 * 3600_000;
     return <div className="photo">{stale ? `Photo never arrived — ask ${photo.addedByName}` : `Photo pending from ${photo.addedByName}'s phone`}</div>;
   }
-  return <div className="photo">{!failed ? 'Loading…' : signal.online ? "Can't load photo" : 'Not saved on this phone yet. Needs signal.'}</div>;
+  return <div className="photo">{!failed ? 'Loading…' : signal.online ? "Can't load photo" : `Not saved on this ${deviceName()} yet. Needs signal.`}</div>;
 }
 
 export function Lightbox({ url, onClose }: { url?: string; onClose: () => void }) {

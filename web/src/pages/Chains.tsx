@@ -1,3 +1,4 @@
+import { deviceName } from '../ui/wide';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { getDocs, query, where } from 'firebase/firestore';
@@ -98,7 +99,7 @@ export function ChainsPage() {
             if (!parsed.length) { setMessage({ color: 'red', text: 'Enter at least one size.' }); return; }
             if (!signal.online && !hasOfflineCopy(fleet.fleetId, vehicleId)) {
               // The sizes it already has aren't on this phone, so saving could drop some.
-              errors.show("This truck's sizes aren't saved on this phone yet. Try again when you have signal.");
+              errors.show(`This truck's sizes aren't saved on this ${deviceName()} yet. Try again when you have signal.`);
               return;
             }
             setChainSizes(fleet, vehicleId, parsed);

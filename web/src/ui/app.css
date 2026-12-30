@@ -134,7 +134,7 @@ button { font: inherit; }
 .field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible { outline: none; } /* the whole row is outlined instead */
 .field:focus-within { box-shadow: inset 0 0 0 2px var(--accent-text); border-radius: 12px; }
 .field input, .field select, .field textarea, .input {
-  flex: 1; min-width: 0; width: 100%; font: inherit; color: inherit; background: transparent; border: 0; padding: 8px 0;
+  flex: 1; min-width: 0; width: 100%; font: inherit; color: inherit; background-color: transparent; border: 0; padding: 8px 0;
 }
 .field input[type="number"], .field .right { text-align: right; }
 .field textarea { resize: vertical; min-height: 64px; }
@@ -149,6 +149,7 @@ option { color: initial; }
 @media (prefers-color-scheme: dark) { option { color: #f2f2f7; background: #1c1c1e; } }
 .field .unit { color: var(--secondary); }
 input::placeholder, textarea::placeholder { color: var(--secondary); opacity: 1; }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .toggle { appearance: none; width: 51px; height: 31px; border-radius: 31px; background: var(--field); position: relative; flex: none; cursor: pointer; transition: background 0.2s; border: 0.5px solid var(--separator); }
 .toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,0.2); transition: transform 0.2s; }
 .toggle:checked { background: var(--green); }
@@ -293,7 +294,7 @@ input::placeholder, textarea::placeholder { color: var(--secondary); opacity: 1;
 @media print {
   @page { margin: 0.75in; }
   html, body { background: #fff !important; }
-  .print-toolbar, .tabbar, .btn.floating { display: none !important; }
+  .print-toolbar, .tabbar, .btn.floating, .side-list { display: none !important; }
   .print-page { padding: 0; max-width: none; min-height: 0; }
   .print-sheet { break-after: page; page-break-after: always; }
   .print-sheet:last-child { break-after: auto; page-break-after: auto; }
@@ -315,3 +316,56 @@ input::placeholder, textarea::placeholder { color: var(--secondary); opacity: 1;
 .spec-edit { display: flex; align-items: center; gap: 6px; padding: 8px 6px 8px 16px; }
 .spec-edit .input { padding: 2px 0; }
 .spec-edit .input.caption { font-size: 14px; color: var(--secondary); }
+
+/* ---------- Computer layout ----------
+   A side menu, and the truck list beside the open truck. Phones and tablets keep the app's screens.
+   The width is also in ui/wide.ts. */
+@media screen and (min-width: 1024px) {
+  .app:not(.no-tabs) { --side: 232px; --list: 0px; max-width: none; margin: 0; padding: 0 0 40px calc(var(--side) + var(--list)); }
+  .app.with-list { --list: 316px; }
+  .app:not(.no-tabs) > main { max-width: 760px; margin: 0 auto; padding: 8px 12px 0; }
+  .app.fleet-home > main, .app.with-list > main { max-width: 1120px; }
+
+  .tabbar {
+    left: 0; top: 0; bottom: 0; transform: none; width: var(--side); padding: 18px 12px; border-radius: 0; box-shadow: none;
+    flex-direction: column; justify-content: flex-start; gap: 4px; overflow-y: auto;
+    background: var(--card); border-right: 1px solid var(--separator); backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  .tabbar a:not(.btn) { flex: none; flex-direction: row; gap: 12px; padding: 10px 12px; border-radius: 10px; font-size: 16px; }
+  .tabbar a:not(.btn):hover { background: var(--field); }
+  .tabbar a.active:not(.btn) { background: var(--accent-soft); font-weight: 600; }
+  .tabbar .tab-badge { position: static; margin-left: auto; min-width: 22px; height: 22px; font-size: 12px; }
+  .side-brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 16px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+  .side-brand img { width: 36px; height: 36px; border-radius: 9px; flex: none; }
+  .tabbar .side-report { flex: none; flex-direction: row; gap: 8px; background: var(--accent-soft); color: var(--accent-text); font-size: 16px; font-weight: 600; padding: 11px; border-radius: 10px; margin-bottom: 12px; }
+  .btn.floating { display: none; } /* it's in the side menu */
+
+  .side-list { position: fixed; left: var(--side); top: 0; bottom: 0; width: var(--list); overflow-y: auto; padding: 16px 12px; border-right: 1px solid var(--separator); }
+  .side-list .search { margin: 0 0 12px; }
+  .side-list .row { border-radius: 12px; padding: 10px; align-items: flex-start; margin-bottom: 2px; }
+  .side-list .row::before, .side-list .chevron { display: none; }
+  .side-list .row:hover { background: color-mix(in srgb, var(--card) 60%, transparent); }
+  .side-list .row[aria-current] { background: var(--card); box-shadow: inset 0 0 0 2px var(--accent); }
+  .side-list .thumb { width: 44px; height: 44px; }
+
+  /* The fleet as cards */
+  .fleet-home .section > .card { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; background: none; box-shadow: none; overflow: visible; }
+  .fleet-home .card > .row { background: var(--card); border-radius: 14px; box-shadow: var(--shadow); padding: 14px 16px; align-items: flex-start; }
+  .fleet-home .card > .row > .chevron { align-self: center; }
+  .fleet-home .card > .row::before { display: none; }
+  .fleet-home .card > .row:hover { box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1); }
+
+  .search input { background: var(--card); box-shadow: inset 0 0 0 1px var(--separator); }
+  .fleet-home .search { max-width: 420px; }
+
+  .row.link:hover { background: color-mix(in srgb, var(--field) 55%, var(--card)); }
+  .btn:not(.plain):not(:disabled):hover { filter: brightness(0.95); }
+  .notice-area, .toast { left: calc(50% + (var(--side, 0px) + var(--list, 0px)) / 2); }
+  .notice-area { bottom: 24px; }
+}
+/* Room for two columns on the truck's page */
+@media screen and (min-width: 1280px) {
+  .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .columns > div:first-child .section, .columns > div:first-child .section-footer { margin-right: 8px; }
+  .columns > div:last-child .section, .columns > div:last-child .section-header { margin-left: 8px; }
+}
