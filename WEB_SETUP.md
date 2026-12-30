@@ -58,7 +58,7 @@ Photos in **Your Own Copy** need the storage bucket to allow the website to down
 - **What needs signal:** signing in, deleting a truck or equipment, clearing out old records, leaving a fleet and deleting an account.
 - **Updates:** a new version downloads in the background and appears once the website has been fully closed and opened again.
 - **Someone who leaves:** remove them under Settings → Members. Their phone's saved copy is wiped the next time they open the website with signal.
-- **How it works:** `web/sw/sw.js` (the website), `web/src/data/offline.ts` (records) and `web/src/data/savedPhotos.ts` (photos). Saving photos needs `firebase/storage-cors.json` on the storage bucket, which **Deploy Firebase Rules** applies.
+- **How it works:** `web/sw/sw.js` (the website), `web/src/data/offline.ts` (records), `web/src/data/savedPhotos.ts` (photos) and `web/src/ui/useKeptForm.ts` (half-typed problem reports and service entries). Saving photos needs `firebase/storage-cors.json` on the storage bucket, which **Deploy Firebase Rules** applies.
 
 ## Optional
 
