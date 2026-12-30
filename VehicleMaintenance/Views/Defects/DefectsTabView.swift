@@ -7,17 +7,24 @@ struct DefectsTabView: View {
     @State private var reviewing: (vehicle: Vehicle, record: ServiceRecord)?
     @State private var showingReview = false
     @State private var expanded = ExpandedGroups()
+    @AppStorage(Jokes.preferenceKey) private var showsJokes = true
 
     var body: some View {
         NavigationStack {
             List {
                 // What only a manager can move along comes first.
                 if fleet.isManager { approvalSections }
-                let groups = defectGroups
+                let demoEmpty = DemoConfig.screen == "nodefects"
+                let groups = demoEmpty ? [] : defectGroups
                 if groups.isEmpty {
                     Section("Open Defects") {
                         Label("No open defects", systemImage: "checkmark.circle")
                             .foregroundStyle(Color.secondary)
+                    }
+                    if showsJokes, fleet.hasNoOpenDefects || demoEmpty {
+                        Section("Joke of the Day") {
+                            Label(Jokes.ofTheDay(), systemImage: "face.smiling")
+                        }
                     }
                 }
                 ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in

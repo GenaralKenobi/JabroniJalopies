@@ -8,6 +8,7 @@ import { photoQueue } from '../data/photos';
 import { onSnapshot } from 'firebase/firestore';
 import { connectDropbox, copyToDropboxNow, disconnectDropbox, dropboxLink, type DropboxStatus } from '../data/dropbox';
 import { docData } from '../data/convert';
+import { jokesOn, setJokesOn } from '../logic/jokes';
 import { P } from '../data/paths';
 import { makeFleetCopy, saveFile, type FleetCopy } from '../data/fleetCopy';
 import { useObservable } from '../data/store';
@@ -23,6 +24,7 @@ export function SettingsPage() {
   const fleet = useFleet();
   const navigate = useSafeNavigate();
   useObservable(photoQueue);
+  const [jokes, setJokes] = useState(jokesOn);
   const contact = fleet.contacts[fleet.uid];
   const usage = fleet.fleet?.usage ?? {};
   const usageLevel = Math.max((usage.photoBytes ?? 0) / PHOTO_ALLOWANCE, ((usage.recordCount ?? 0) * BYTES_PER_RECORD) / DATABASE_ALLOWANCE);
@@ -94,6 +96,10 @@ export function SettingsPage() {
           )}
         </Section>
       )}
+
+      <Section footer="Shows a joke when a checklist passes with nothing wrong, and when there are no open defects. This device only.">
+        <ToggleRow label="Jokes" checked={jokes} onChange={(on) => { setJokesOn(on); setJokes(on); }} />
+      </Section>
 
       <Section header="Account">
         <Row value={session.email}>Signed in as</Row>

@@ -9,6 +9,7 @@ import {
   addDefectEvent, addDefectPhotos, closeDefect, reopenDefect, reportDefect, setDefectInProgress, setDefectInProgressNote, setDefectPriority,
 } from '../data/actions';
 import { docData } from '../data/convert';
+import { jokeOfTheDay, jokesOn } from '../logic/jokes';
 import { P } from '../data/paths';
 import { processPhoto } from '../data/photos';
 import { notices } from '../data/store';
@@ -97,6 +98,7 @@ export function DefectsPage() {
       <OfflineBanner />
       {fleet.isManager && approvals}
       {sorted.length === 0 && <Section header="Open Defects"><Row className="muted" icon="ok">No open defects</Row></Section>}
+      {fleet.hasNoOpenDefects && jokesOn() && <Section header="Joke of the Day"><Row icon="smile">{jokeOfTheDay()}</Row></Section>}
       {sorted.map((group, index) => {
         const { flagged, unsafe, summary } = counts(group);
         const isOpenGroup = open.has(group.id);
