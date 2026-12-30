@@ -4,3 +4,4 @@ export { countRecords, dropboxReadme, photosToCopy, receiptsToCopy, recordsJson,
 export { printChecklist } from './logic';
 export { vehicleName } from './model';
 export { ZipBuilder } from './zip';
+export { compare, fileTag, missingFiles, moveToFleet, parseCopy, restorable, restoredData, RestoreError } from './restore';

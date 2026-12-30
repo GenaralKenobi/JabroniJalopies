@@ -16,6 +16,7 @@ import { ChecklistPage } from './pages/Checklist';
 import { DefectsPage, DefectDetailPage, ReportDefectPage } from './pages/Defects';
 import { UpcomingPage, PlanChecklistPage } from './pages/Upcoming';
 import { SettingsPage, ProfilePage, DeleteAccountPage, DataStoragePage } from './pages/Settings';
+import { RestorePage, RestoreReviewPage } from './pages/Restore';
 import { SpecsPage, SpecsEditPage } from './pages/Specs';
 import { ContentsPage } from './pages/Contents';
 import { VehicleFormPage } from './pages/VehicleForm';
@@ -88,6 +89,8 @@ function Main() {
         <Route path="/settings/fleets" element={<FleetPickerPage />} />
         <Route path="/settings/delete-account" element={<DeleteAccountPage />} />
         <Route path="/settings/storage" element={<DataStoragePage />} />
+        <Route path="/settings/restore" element={<RestorePage />} />
+        <Route path="/settings/restore/:restoreId" element={<RestoreReviewPage />} />
         <Route path="/settings/members" element={<MembersPage />} />
         <Route path="/settings/members/:memberId" element={<MemberPage />} />
         <Route path="/settings/invite" element={<InvitePage />} />

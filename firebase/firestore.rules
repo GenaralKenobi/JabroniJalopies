@@ -13,6 +13,7 @@ rules_version = '2';
 //   fleets/{fleetId}/checklists/{checklistId}    checklist templates
 //   fleets/{fleetId}/integrations/dropbox        the Dropbox connection (nobody can read it)
 //   fleets/{fleetId}/backups/dropbox             how the last Dropbox copy went (managers)
+//   fleets/{fleetId}/restores/{id}               records put back from a copy, and by whom (managers)
 //   fleets/{fleetId}/vehicles/{vehicleId}        vehicle, specs, assignments, truck lead,
 //                                                summary (badge counts), checklist schedule state
 //     .../reminders/{id}                         maintenance schedule
@@ -263,6 +264,28 @@ service cloud.firestore {
       match /backups/dropbox {
         allow read: if isManager(fleetId);
         allow write: if false;
+      }
+
+      // ----- putting records back from a copy -----
+      // A manager starts one and confirms it; the server does the work with admin access
+      // (firebase/functions/restore.js). Kept as a log, so nobody can change or delete one.
+      match /restores/{restoreId} {
+        allow read: if isManager(fleetId);
+        allow create: if isManager(fleetId)
+          && request.resource.data.keys().hasOnly(['status', 'fileName', 'undoOf', 'requestedBy', 'requestedByName', 'requestedAt'])
+          && request.resource.data.status == 'checking'
+          && request.resource.data.fileName is string
+          && request.resource.data.fileName.size() <= 200
+          && request.resource.data.get('undoOf', 'x').matches('[A-Za-z0-9]{1,64}')
+          && request.resource.data.requestedBy == request.auth.uid
+          && request.resource.data.requestedAt == request.time;
+        allow update: if isManager(fleetId)
+          && resource.data.status == 'ready'
+          && onlyChanges(['status', 'confirmedBy', 'confirmedAt'])
+          && request.resource.data.status == 'confirmed'
+          && request.resource.data.confirmedBy == request.auth.uid
+          && request.resource.data.confirmedAt == request.time;
+        allow delete: if false;
       }
 
       // ----- checklist templates -----

@@ -354,14 +354,48 @@ async function emulatorUser(email, password) {
     if (!/^Acme Delivery copy \d{4}-\d\d-\d\d\.zip$/.test(download.suggestedFilename())) failures.push(`[fleet-copy] named ${download.suggestedFilename()}`);
     expectIn('Spreadsheets/Trucks.csv', 'Truck 99');
     expectIn('Spreadsheets/Service History.csv', '412.5');
-    expectIn('Spreadsheets/Problems.csv', 'Dent in rear door.jpg');
+    expectIn('Spreadsheets/Problems.csv', 'Dent in rear door (');
     expectIn('Spreadsheets/Truck Contents.csv', 'Gauze pads x4; Eyewash');
     expectIn('Spreadsheets/Members.csv', 'dan@demo.test');
     expectIn('All Records.json', 'new.driver@demo.test');
-    const jpg = unzip('-p', zip, 'Photos/Van 7/*Dent in rear door.jpg');
+    const jpg = unzip('-p', zip, 'Photos/Van 7/*Dent in rear door (*.jpg');
     if (jpg[0] !== 0xff || jpg[1] !== 0xd8) failures.push('[fleet-copy] the photo in the copy is not a JPEG.');
-    const receipt = unzip('-p', zip, 'Receipts/Van 12/*Main Street Truck*Van 12.pdf');
+    const receipt = unzip('-p', zip, 'Receipts/Van 12/*Main Street Truck*Van 12 (*.pdf');
     if (!receipt.toString('latin1').startsWith('%PDF')) failures.push('[fleet-copy] the scanned receipt is missing from the copy.');
+
+    // Someone deletes that problem with its photo, and spoils a truck's plate. The copy puts them back.
+    const owner = { headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' } };
+    const van7 = async () => (await (await fetch(`${FIRESTORE}/vehicles/van-7`, owner)).json()).fields;
+    const dent = async () => ((await (await fetch(`${FIRESTORE}/vehicles/van-7/defects`, owner)).json()).documents ?? []).find((d) => d.fields.title.stringValue === 'Dent in rear door');
+    const plate = (await van7()).licensePlate;
+    const lost = await dent();
+    const photoPath = Object.values(lost.fields.photos.mapValue.fields)[0].mapValue.fields.path.stringValue;
+    const photoUrl = `http://127.0.0.1:9199/v0/b/demo-maintenance.appspot.com/o/${encodeURIComponent(photoPath)}`;
+    await fetch(photoUrl, { method: 'DELETE', ...owner });
+    await fetch(`http://127.0.0.1:8080/v1/${lost.name}`, { method: 'DELETE', ...owner });
+    await fetch(`${FIRESTORE}/vehicles/van-7?updateMask.fieldPaths=licensePlate`, { method: 'PATCH', ...owner, body: JSON.stringify({ fields: { licensePlate: { stringValue: 'SPOILED' } } }) });
+    // The functions aren't running here, so take the server's next step by hand.
+    const serverStep = () => require('child_process').execFileSync('node', ['test/restoreStep.js', page.url().split('/').pop()], { cwd: `${__dirname}/../../firebase/functions` });
+    await page.getByRole('link', { name: 'Restore From a Copy' }).click();
+    await check('restore');
+    await page.getByLabel('Copy', { exact: true }).setInputFiles(zip);
+    await page.getByText('Comparing the copy').waitFor({ timeout: 30000 });
+    serverStep();
+    await page.getByText(/^Missing from the app \(1\)/).waitFor();
+    await page.getByText('License plate: now “SPOILED”').waitFor();
+    if (await page.getByLabel(/The truck and its specs/).isChecked()) failures.push('[restore] a changed record was chosen without asking.');
+    await page.getByLabel(/The truck and its specs/).check();
+    await check('restore-choose');
+    await page.screenshot({ path: `${OUT}/flow-restore-choose-full.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Put Back 2 Records' }).click();
+    await page.getByText('Putting records back').waitFor();
+    serverStep();
+    await page.getByText('All photos and receipts are back.').waitFor({ timeout: 30000 });
+    await check('restore-done');
+    if (!(await dent())) failures.push('[restore] the deleted problem did not come back.');
+    if (!(await fetch(photoUrl, owner)).ok) failures.push('[restore] its photo did not come back.');
+    if ((await van7()).licensePlate.stringValue !== plate.stringValue) failures.push('[restore] the license plate did not go back.');
+    await page.goto(BASE + '/settings/storage');
     require('fs').unlinkSync(zip);
 
     // Connect Dropbox (its sign-in is faked): the connection is saved where nobody can read it back, and the status shows.

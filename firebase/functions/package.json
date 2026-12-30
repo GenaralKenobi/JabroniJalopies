@@ -11,7 +11,7 @@
     "pretest": "npm run bundle",
     "test": "node --test \"test/*.test.js\"",
     "pretest:copy": "npm run bundle",
-    "test:copy": "node --test test/dropboxCopy.emulator.js"
+    "test:copy": "node --test --test-concurrency=1 test/dropboxCopy.emulator.js test/restore.emulator.js"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "1.1.1",

@@ -39,6 +39,20 @@ The **Checklists** folder has a printable PDF of each checklist, laid out like t
 
 The copying is done by the `onDropboxConnection` and `nightlyDropboxCopies` functions. If a copy fails, the reason shows on the same page.
 
+### Putting something back from a copy
+
+Managers, on the website, with signal: **Settings → Data & Storage → Restore From a Copy**.
+
+1. In Dropbox, open **Daily Copies** (or **Monthly Copies** for older ones) and download the zip from the last day everything was right. The file's date in Dropbox says which night it's from. A zip from **Your Own Copy** works too.
+2. Choose it. The website lists what's **missing** from the app (already picked) and what has **changed** since the copy (not picked, because most of that is everyday work). Pick one record, one truck or everything, then **Put Back**.
+3. If photos or receipts are gone too, it says which. In Dropbox, download the truck's folder from **Photos** or **Receipts** and choose the zip it makes.
+
+It never deletes anything. Replaced records can be put back to the newer version for 29 days (open the restore, **Undo Replaced Records**). Every restore stays listed with who did it, and managers get an alert. People aren't put back by a copy: invite them again.
+
+**If the fleet itself is gone**, or the app has moved to a new Firebase project: make a new fleet, then restore the zip into it before adding any trucks. Everyone has to be invited again, and drivers given their trucks again.
+
+The `onRestore` function does the work (`firebase/functions/restore.js`). The files it uses are deleted after 30 days.
+
 ### Photos
 
 Photos in **Your Own Copy** need the storage bucket to allow the website to download them (`firebase/storage-cors.json`). **Deploy Firebase Rules** sets that up. If you use your own web address, add it to that file.
