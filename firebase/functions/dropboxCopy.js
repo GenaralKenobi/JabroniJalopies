@@ -146,7 +146,7 @@ async function sendChecklists({ client, folder, data }) {
     used.add(file.toLowerCase());
     const only = (checklist.vehicleIds ?? []).map((id) => trucks.get(id)).filter(Boolean);
     if (checklist.vehicleIds?.length && !only.length) continue; // only for trucks that are gone
-    await client.upload(`${folder}/Checklists/${file}.pdf`, await checklistPdf(checklist, only));
+    await client.upload(`${folder}/Checklists/${file}.pdf`, await checklistPdf(checklist));
   }
 }
 

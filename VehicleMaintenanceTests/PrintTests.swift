@@ -78,4 +78,35 @@ struct PrintTests {
         let singlePages = try #require(PDFDocument(data: single.pdfData())).pageCount
         #expect(pdf.pageCount < singlePages)
     }
+
+    /// Saves the PDF the app prints for a sample checklist in build/, so the one the server puts in
+    /// Dropbox (firebase/functions/checklistPdf.js) can be compared with it side by side.
+    @Test func savesASampleToCompareWithTheDropboxCopy() throws {
+        func item(_ title: String, _ details: [String] = [], reading: String? = nil, weekly: Bool = false) -> ChecklistItem {
+            var item = ChecklistItem.new(title, reading: reading, frequency: weekly ? .weekly : nil)
+            item.details = details
+            return item
+        }
+        let checklist = ChecklistTemplate(name: "Morning Checklist", items: [
+            item("Tires — inflation and tread", ["No cuts or bulges", "Tread deeper than 4/32\""]),
+            item("Lowest tire pressure", reading: "PSI"),
+            item("Brakes and parking brake", ["Pedal firm", "Parking brake holds on a slope"]),
+            item("Headlights, brake lights and turn signals"),
+            item("Windshield, wipers and washer fluid"),
+            item("Mirrors", ["Not cracked", "Adjusted correctly", "Clear to see through"]),
+            item("Horn"),
+            item("Seat belts"),
+            item("Fluid leaks under vehicle"),
+            item("Engine oil level"),
+            item("Fire extinguisher gauge in green", weekly: true),
+            item("Grease fittings, pins and bushings on the boom, turntable and outriggers",
+                 ["A long line underneath to show how the text wraps when what to check does not fit on one line of the page"],
+                 reading: "Hours", weekly: true),
+        ], vehicleIds: [])
+        let data = PrintDocument.checklist(checklist).pdfData()
+        #expect(PDFDocument(data: data)?.pageCount == 2)
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("build")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try data.write(to: folder.appendingPathComponent("print-sample.pdf"))
+    }
 }

@@ -1,20 +1,34 @@
-// A checklist as a PDF to print and fill in by hand, for when the app can't be used.
-// The nightly Dropbox copy (dropboxCopy.js) puts one per checklist in {Fleet}/Checklists/.
-// It follows the app's Print Checklist (PrintDocument.swift): the same title, numbering, text sizes
-// and margins, plus Pass and Fail boxes, lines to write on and what makes a truck unsafe.
+// A checklist as a PDF to print. The nightly Dropbox copy (dropboxCopy.js) puts one per checklist
+// in {Fleet}/Checklists/. The layout is the app's Print Checklist, number for number
+// (PrintDocument.swift): if that changes, change this too, and compare it with the PDF the app makes
+// (the "Print sample" workflow puts it in its log).
 
-const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
-const { detailLines, frequencyLabel } = require('./generated/fleetCopy');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const fontkit = require('@pdf-lib/fontkit');
+const { PDFDocument, rgb, setCharacterSpacing } = require('pdf-lib');
+const { printChecklist } = require('./generated/fleetCopy');
 
-const PAGE = [612, 792]; // US Letter, in points
+const PAGE = { width: 612, height: 792 }; // US Letter, in points
 const MARGIN = 54;
-const WIDTH = PAGE[0] - MARGIN * 2;
-const BOTTOM = MARGIN; // the page number goes below this
-const BOXES = 104; // the Pass and Fail boxes, left of each item
-const BLACK = rgb(0, 0, 0);
-const GRAY = rgb(0.35, 0.35, 0.35);
+const WIDTH = PAGE.width - MARGIN * 2;
+const TITLE = 30;
+const ENTRY = 14;
+const BULLET = 12;
+const FOOTER = 9;
+const DOT = 8; // Inter's bullet is bigger than the iPhone's
+const ENTRY_GAP = 36;
+const BULLET_INDENT = 18;
+const BULLET_TEXT_INDENT = 32;
+// The iPhone's system font: how tall a line is, and how far its baseline is from the top.
+const LINE = 1.193;
+const ASCENT = 0.952;
 
-/** The built-in fonts only cover Western European text. Swap what they can't show instead of failing. */
+// Inter, the closest free font to the iPhone's, which Apple doesn't allow on a server.
+// Cut down to Latin, Greek and Cyrillic letters and symbols (fonts/OFL.txt is its license).
+const FONTS = ['Regular', 'Bold'].map((weight) => readFileSync(join(__dirname, 'fonts', `Inter-${weight}.ttf`)));
+
+/** The font doesn't have every character. Swap what they can't show instead of failing. */
 function printable(font, text) {
   const known = new Set(font.getCharacterSet());
   const swaps = { '\u2264': '<=', '\u2265': '>=', '\u2033': '"', '\u2032': "'", '\u2192': '->' };
@@ -25,108 +39,96 @@ function printable(font, text) {
   }).join('');
 }
 
-/** Splits text into lines that fit, breaking very long words. */
-function wrap(font, text, size, width) {
-  const lines = [];
-  let line = '';
-  for (let word of printable(font, text).split(' ')) {
-    while (font.widthOfTextAtSize(word, size) > width) {
-      let fits = word.length - 1;
-      while (fits > 1 && font.widthOfTextAtSize(word.slice(0, fits), size) > width) fits--;
-      if (line) { lines.push(line); line = ''; }
-      lines.push(word.slice(0, fits));
-      word = word.slice(fits);
-    }
-    const longer = line ? `${line} ${word}` : word;
-    if (font.widthOfTextAtSize(longer, size) <= width) line = longer;
-    else { lines.push(line); line = word; }
-  }
-  if (line) lines.push(line);
-  return lines;
+// Extra space per letter, so lines are as long as they are in the iPhone's font (measured from a PDF
+// the app made: the "Print sample" workflow).
+const SPACING = { [TITLE]: -0.79, [ENTRY]: 0.05, [BULLET]: -0.04, [FOOTER]: 0.17, [DOT]: 0 };
+const widthOf = (font, text, size) => font.widthOfTextAtSize(text, size) + text.length * SPACING[size];
+
+/** Splits runs of [text, font] into lines of { text, font, x } that fit, breaking very long words. */
+function layOut(runs, size, width) {
+  const lines = [[]];
+  let x = 0;
+  const newLine = () => { lines.push([]); x = 0; };
+  runs.forEach(([text, font], r) => {
+    printable(font, text).split(' ').filter(Boolean).forEach((word, w) => {
+      const gap = x ? widthOf(font, r && !w ? '   ' : ' ', size) : 0;
+      if (x && x + gap + widthOf(font, word, size) > width) newLine();
+      else x += gap;
+      while (widthOf(font, word, size) > width) {
+        let fits = word.length - 1;
+        while (fits > 1 && widthOf(font, word.slice(0, fits), size) > width) fits--;
+        lines.at(-1).push({ text: word.slice(0, fits), font, x });
+        word = word.slice(fits);
+        newLine();
+      }
+      const before = lines.at(-1).at(-1);
+      if (w && before) before.text += ` ${word}`; // drawn together, so the spacing is even
+      else lines.at(-1).push({ text: word, font, x });
+      x += widthOf(font, word, size);
+    });
+  });
+  return { lines, size, height: Math.ceil(lines.length * size * LINE) };
 }
 
-/** `truckNames` is which trucks it's for, or empty for all of them. */
-async function checklistPdf(checklist, truckNames = []) {
+async function checklistPdf(checklist) {
+  const doc = printChecklist({ name: checklist.name ?? '', items: (checklist.items ?? []).map((i) => ({ ...i, title: i.title ?? '', readingLabel: i.readingLabel ?? '' })) });
   const pdf = await PDFDocument.create();
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  pdf.setTitle(checklist.name || 'Checklist');
-  let page = pdf.addPage(PAGE);
-  let y = PAGE[1] - MARGIN;
+  pdf.registerFontkit(fontkit);
+  const [regular, bold] = await Promise.all(FONTS.map((font) => pdf.embedFont(font, { subset: true })));
+  pdf.setTitle(doc.title);
 
-  const text = (value, x, at, size, font = regular, color = BLACK) => page.drawText(value, { x, y: at, size, font, color });
-  const line = (x1, x2, at) => page.drawLine({ start: { x: x1, y: at }, end: { x: x2, y: at }, thickness: 0.75, color: BLACK });
-  /** A label followed by a line to write on. */
-  const blank = (label, x, width, at, size = 11) => {
-    text(label, x, at, size);
-    line(x + regular.widthOfTextAtSize(label, size) + 5, x + width, at - 2);
+  let page;
+  let y; // down from the top of the page, as in the app
+  const newPage = () => {
+    page = pdf.addPage([PAGE.width, PAGE.height]);
+    y = MARGIN;
+    write(printable(regular, `${doc.title} \u00b7 Page ${pdf.getPageCount()}`),
+      MARGIN, MARGIN / 2 + 6 - FOOTER * ASCENT, FOOTER, regular, rgb(0.5, 0.5, 0.5));
+  };
+  const write = (text, x, at, size, font, color) => {
+    page.pushOperators(setCharacterSpacing(SPACING[size]));
+    page.drawText(text, { x, y: at, size, font, color });
+  };
+  /** A line under the text that stops around letters that hang below it, as on the iPhone. */
+  const underline = ({ text, font }, x, at, size) => {
+    const line = (from, to) => { if (to > from) page.drawLine({ start: { x: from, y: at }, end: { x: to, y: at }, thickness: size * 0.095 }); };
+    let from = x;
+    for (let i = 0; i < text.length; i++) {
+      if (!'gjpqyQ,;()[]{}|'.includes(text[i])) continue;
+      line(from, x + widthOf(font, text.slice(0, i), size));
+      from = x + widthOf(font, text.slice(0, i + 1), size);
+    }
+    line(from, x + widthOf(font, text, size));
+  };
+  const draw = ({ lines, size, height }, x, underlined = false) => {
+    lines.forEach((words, i) => {
+      const baseline = PAGE.height - y - i * size * LINE - size * ASCENT;
+      for (const word of words) write(word.text, x + word.x, baseline, size, word.font);
+      if (underlined) for (const word of words) underline(word, x + word.x, baseline - size * 0.145, size);
+    });
+    y += height;
   };
 
-  const title = checklist.name?.trim() || 'Checklist';
-  for (const part of wrap(bold, title, 30, WIDTH)) {
-    y -= 28;
-    text(part, MARGIN, y, 30, bold);
-    page.drawLine({ start: { x: MARGIN, y: y - 5 }, end: { x: MARGIN + bold.widthOfTextAtSize(part, 30), y: y - 5 }, thickness: 2, color: BLACK });
-    y -= 8;
-  }
-  const repeats = [checklist.schedule && frequencyLabel(checklist.schedule), checklist.readingInterval && `Every ${checklist.readingInterval} on the meter`];
-  const about = [...repeats.filter(Boolean), `For ${truckNames.length ? truckNames.join(', ') : 'all trucks'}`].join('  |  ');
-  y -= 4;
-  for (const part of wrap(regular, about, 10, WIDTH)) { y -= 13; text(part, MARGIN, y, 10, regular, GRAY); }
-  const half = (WIDTH - 24) / 2;
-  y -= 30;
-  blank('Truck', MARGIN, half, y);
-  blank('Date and time', MARGIN + half + 24, half, y);
-  y -= 26;
-  blank('Done by', MARGIN, half, y);
-  blank('Odometer or hours', MARGIN + half + 24, half, y);
-  y -= 20;
+  newPage();
+  draw(layOut([[doc.title, bold]], TITLE, WIDTH), MARGIN, true);
+  y += 24;
+  const top = y;
 
-  const left = MARGIN + BOXES;
-  const width = WIDTH - BOXES;
-  const items = (checklist.items ?? []).filter((i) => i.title?.trim());
-  items.forEach((item, n) => {
-    const repeats = item.frequency ? ` (${frequencyLabel(item.frequency)})` : '';
-    const heading = wrap(bold, `${n + 1}. ${item.title.trim()}${repeats}`, 14, width);
-    const unsafe = item.unsafeIfFailed ? wrap(regular, 'If this fails, the truck is unsafe to drive.', 10, width) : [];
-    const bullets = detailLines(item).map((d) => wrap(regular, d, 12, width - 14));
-    const reading = item.requiresReading ? wrap(regular, `${item.readingLabel?.trim() || 'Reading'}:`, 14, width - 120) : [];
-    const height = heading.length * 17 + unsafe.length * 13 + bullets.flat().length * 15 + reading.length * 17 + (reading.length ? 7 : 0) + 24;
-    if (y - height < BOTTOM) { page = pdf.addPage(PAGE); y = PAGE[1] - MARGIN; }
-
-    ['Pass', 'Fail'].forEach((label, i) => {
-      const x = MARGIN + i * 48;
-      page.drawRectangle({ x, y: y - 14, width: 12, height: 12, borderWidth: 1, borderColor: BLACK });
-      text(label, x + 16, y - 12, 10);
-    });
-    for (const part of heading) { text(part, left, y - 13, 14, bold); y -= 17; }
-    for (const part of unsafe) { text(part, left, y - 10, 10, regular, GRAY); y -= 13; }
+  for (const entry of doc.sections.flatMap((section) => section.entries)) {
+    // One more underscore, because Inter's are narrower than the iPhone's.
+    const title = layOut([[entry.title, bold], ...(entry.suffix ?? '').replace('________', '_________').split('   ').map((part) => [part, regular])], ENTRY, WIDTH);
+    const bullets = entry.bullets.map((bullet) => layOut([[bullet, regular]], BULLET, WIDTH - BULLET_TEXT_INDENT));
+    const needed = title.height + bullets.reduce((sum, bullet) => sum + 3 + bullet.height, 0);
+    // Never split an item across pages.
+    if (y + needed > PAGE.height - MARGIN && y > (pdf.getPageCount() === 1 ? top : MARGIN)) newPage();
+    draw(title, MARGIN);
     for (const bullet of bullets) {
-      bullet.forEach((part, i) => {
-        if (i === 0) text('\u2022', left, y - 12, 12);
-        text(part, left + 14, y - 12, 12);
-        y -= 15;
-      });
+      y += 3;
+      write('\u2022', MARGIN + BULLET_INDENT + 1.1, PAGE.height - y - BULLET * ASCENT + 1.3, DOT, regular);
+      draw(bullet, MARGIN + BULLET_TEXT_INDENT);
     }
-    if (reading.length) y -= 7;
-    reading.forEach((part, i) => {
-      y -= 17;
-      if (i === reading.length - 1) blank(part, left, regular.widthOfTextAtSize(part, 14) + 100, y, 14);
-      else text(part, left, y, 14);
-    });
-    y -= 22;
-    blank('Notes', left, width, y, 10);
-    y -= 20;
-  });
-
-  const pages = pdf.getPages();
-  const changed = checklist.updatedAt instanceof Date
-    ? `Checklist last changed ${checklist.updatedAt.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}. ` : '';
-  pages.forEach((p, i) => {
-    p.drawText(`${changed}Enter this in the app when you can.`, { x: MARGIN, y: MARGIN - 8, size: 8.5, font: regular, color: GRAY });
-    const number = `Page ${i + 1} of ${pages.length}`;
-    p.drawText(number, { x: PAGE[0] - MARGIN - regular.widthOfTextAtSize(number, 8.5), y: MARGIN - 8, size: 8.5, font: regular, color: GRAY });
-  });
+    y += ENTRY_GAP;
+  }
   return Buffer.from(await pdf.save());
 }
 
