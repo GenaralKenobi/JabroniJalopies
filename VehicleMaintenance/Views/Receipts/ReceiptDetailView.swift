@@ -175,7 +175,7 @@ private struct ReceiptReviewView: View {
             ForEach(Array((receipt.flags ?? []).enumerated()), id: \.offset) { _, flag in
                 VStack(alignment: .leading, spacing: 4) {
                     Label(flag.isWorthAsking ? "Worth asking" : "Probably fine",
-                          systemImage: flag.isWorthAsking ? "exclamationmark.triangle.fill" : "checkmark.circle")
+                          systemImage: flag.isWorthAsking ? "exclamationmark.triangle.fill" : "checkmark.circle").labelStyle(.tight)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(flag.isWorthAsking ? Color.orange : Color.green)
                     Text(flag.what)
@@ -222,7 +222,7 @@ private struct ReceiptReviewView: View {
             }
             checkNote(.total, "The total wasn't clear.")
             ForEach(warnings, id: \.self) { warning in
-                Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+                Label(warning, systemImage: "exclamationmark.triangle").labelStyle(.tight).font(.footnote).foregroundStyle(.orange)
             }
         } header: {
             Text(receipt.result == nil ? "Type In the Details" : "Check the Details")
@@ -242,7 +242,7 @@ private struct ReceiptReviewView: View {
     @ViewBuilder
     private func checkNote(_ field: ReceiptDraft.Field, _ text: String) -> some View {
         if draft.unclear.contains(field) {
-            Label(text, systemImage: "eye").font(.footnote).foregroundStyle(.orange)
+            Label(text, systemImage: "eye").labelStyle(.tight).font(.footnote).foregroundStyle(.orange)
         }
     }
 
@@ -299,14 +299,14 @@ private struct ReceiptReviewView: View {
                     errorMessage = error.localizedDescription
                 }
             } label: {
-                Label("Approve", systemImage: "checkmark.seal.fill").frame(maxWidth: .infinity)
+                Label("Approve", systemImage: "checkmark.seal.fill").labelStyle(.tight).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .tint(.green)
             .disabled(!canApprove)
             if receipt.status != .setAside {
                 Button { confirmingSetAside = true } label: {
-                    Label("Set Aside", systemImage: "archivebox").frame(maxWidth: .infinity)
+                    Label("Set Aside", systemImage: "archivebox").labelStyle(.tight).frame(maxWidth: .infinity)
                 }
             }
         } footer: {

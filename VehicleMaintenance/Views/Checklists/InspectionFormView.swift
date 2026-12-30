@@ -360,13 +360,13 @@ struct InspectionFormView: View {
             .id(Self.readingRow)
             .listRowBackground(missing || readingQuestion != nil ? Color.red.opacity(0.12) : nil)
             if missing {
-                Label("Enter today's reading.", systemImage: "exclamationmark.circle.fill")
+                Label("Enter today's reading.", systemImage: "exclamationmark.circle.fill").labelStyle(.tight)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.red)
             }
             if let readingQuestion {
                 VStack(alignment: .leading, spacing: 10) {
-                    Label(readingQuestion, systemImage: "exclamationmark.circle.fill")
+                    Label(readingQuestion, systemImage: "exclamationmark.circle.fill").labelStyle(.tight)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.red)
                     Button("Yes, It's Right: Submit") { submit(readingConfirmed: true) }
@@ -402,7 +402,7 @@ struct InspectionFormView: View {
                     for item in bulk { answers[item.id, default: ItemAnswer()].verdict = .pass }
                     bulkPassCount += 1
                 } label: {
-                    Label("Pass \(bulk.count) Routine Items", systemImage: "checkmark.circle")
+                    Label("Pass \(bulk.count) Routine Items", systemImage: "checkmark.circle").labelStyle(.tight)
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                 }
@@ -444,7 +444,7 @@ struct InspectionFormView: View {
                     Button {
                         withAnimation(.snappy) { _ = checkedIds.insert(item.id) }
                     } label: {
-                        Label("Done: Move to Checked Items", systemImage: "checkmark.circle")
+                        Label("Done: Move to Checked Items", systemImage: "checkmark.circle").labelStyle(.tight)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -668,7 +668,7 @@ private struct ItemCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let problem {
-                Label(problem, systemImage: "exclamationmark.circle.fill")
+                Label(problem, systemImage: "exclamationmark.circle.fill").labelStyle(.tight)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.red)
             }
@@ -756,7 +756,7 @@ private struct ItemCard: View {
     private var failureDetails: some View {
         if existingDefect == nil, answer.verdict == .fail {
             if item.unsafeIfFailed {
-                Label("This will mark the vehicle UNSAFE TO DRIVE.", systemImage: "exclamationmark.octagon.fill")
+                Label("This will mark the vehicle UNSAFE TO DRIVE.", systemImage: "exclamationmark.octagon.fill").labelStyle(.tight)
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.red)
             } else {
@@ -773,7 +773,7 @@ private struct ItemCard: View {
                 }
                 .pickerStyle(.menu)
                 if answer.priority == .unsafe {
-                    Label("This will mark the vehicle UNSAFE TO DRIVE.", systemImage: "exclamationmark.octagon.fill")
+                    Label("This will mark the vehicle UNSAFE TO DRIVE.", systemImage: "exclamationmark.octagon.fill").labelStyle(.tight)
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.red)
                 }
@@ -803,7 +803,7 @@ private struct ItemCard: View {
         let color: Color = defect.unsafe ? .red : defect.isMinor ? .secondary : .orange
         return VStack(alignment: .leading, spacing: 4) {
             Label(defect.status == .reportedFixed ? "Defect reported fixed — awaiting manager" : "Open defect",
-                  systemImage: "exclamationmark.triangle.fill")
+                  systemImage: "exclamationmark.triangle.fill").labelStyle(.tight)
                 .font(.subheadline.weight(.semibold))
             if !defect.details.isEmpty {
                 Text(defect.details).font(.subheadline)
@@ -835,7 +835,7 @@ private struct ItemCard: View {
                 onFail()
             }
         } label: {
-            Label(title, systemImage: symbol)
+            Label(title, systemImage: symbol).labelStyle(.tight)
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)

@@ -58,7 +58,7 @@ struct DefectPhotoView: View {
                 .resizable()
                 .scaledToFill()
                 .overlay(alignment: .bottomLeading) {
-                    Label("Uploading", systemImage: "arrow.up.circle.fill")
+                    Label("Uploading", systemImage: "arrow.up.circle.fill").labelStyle(.tight)
                         .font(.caption2.weight(.semibold))
                         .padding(4)
                         .background(.ultraThinMaterial, in: Capsule())

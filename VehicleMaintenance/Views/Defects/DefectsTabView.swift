@@ -196,7 +196,7 @@ struct DefectRow: View {
                 HStack(spacing: 6) {
                     Text("\(defect.reportedByName) · \(defect.reportedAt.formatted(.relative(presentation: .named)))")
                     if !defect.photos.isEmpty {
-                        Label("\(defect.photos.count)", systemImage: "camera")
+                        Label("\(defect.photos.count)", systemImage: "camera").labelStyle(.tight)
                     }
                 }
                 .font(.caption)
@@ -205,7 +205,7 @@ struct DefectRow: View {
                     InProgressLabel(progress: progress)
                 }
                 if unsynced {
-                    Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath")
+                    Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath").labelStyle(.tight)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.blue)
                 }

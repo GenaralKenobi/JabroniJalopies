@@ -96,7 +96,7 @@ struct ChainsView: View {
                                 Text("\(log.loggedByName) · \(log.loggedAt.formatted(date: .abbreviated, time: .shortened))")
                                     .font(.caption).foregroundStyle(Color.secondary)
                                 if unsyncedLogIds.contains(log.id ?? "") {
-                                    Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath")
+                                    Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath").labelStyle(.tight)
                                         .font(.caption2.weight(.semibold)).foregroundStyle(.blue)
                                 }
                             }
