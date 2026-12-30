@@ -105,7 +105,7 @@ struct VehicleListView: View {
         Button {
             showingQuickDefect = true
         } label: {
-            Label("Quick Defect", systemImage: "exclamationmark.triangle.fill")
+            Label("Quick Defect", systemImage: "exclamationmark.triangle.fill").labelStyle(.tight)
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 4)
         }
@@ -199,11 +199,11 @@ struct VehicleRow: View {
 
                 if !fleet.checklists(for: vehicleId).isEmpty {
                     if let lastAt = vehicle.summary?.lastChecklistAt, Calendar.current.isDateInToday(lastAt) {
-                        Label("Checked today", systemImage: "checkmark.circle.fill")
+                        Label("Checked today", systemImage: "checkmark.circle.fill").labelStyle(.tight)
                             .font(.caption)
                             .foregroundStyle(Color.green)
                     } else {
-                        Label("Not checked today", systemImage: "circle.dashed")
+                        Label("Not checked today", systemImage: "circle.dashed").labelStyle(.tight)
                             .font(.caption)
                             .foregroundStyle(Color.secondary)
                     }

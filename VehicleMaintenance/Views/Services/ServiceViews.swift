@@ -21,11 +21,11 @@ struct ServiceRecordRow: View {
                 switch record.status {
                 case .pending:
                     Label(showsReviewHint ? "Logged by \(record.createdByName) — tap to review" : "Awaiting manager sign-off",
-                          systemImage: "hourglass")
+                          systemImage: "hourglass").labelStyle(.tight)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.orange)
                 case .rejected:
-                    Label("Rejected\(record.reviewNote.map { ": \($0)" } ?? "")", systemImage: "xmark.circle")
+                    Label("Rejected\(record.reviewNote.map { ": \($0)" } ?? "")", systemImage: "xmark.circle").labelStyle(.tight)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.red)
                 case .approved:
@@ -228,7 +228,7 @@ struct ServiceReviewView: View {
                             errorMessage = error.localizedDescription
                         }
                     } label: {
-                        Label("Approve", systemImage: "checkmark.seal.fill").frame(maxWidth: .infinity)
+                        Label("Approve", systemImage: "checkmark.seal.fill").labelStyle(.tight).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.green)
@@ -237,7 +237,7 @@ struct ServiceReviewView: View {
                         if let vehicleId = vehicle.id { fleet.reject(record, vehicleId: vehicleId, note: note) }
                         dismiss()
                     } label: {
-                        Label("Reject", systemImage: "xmark").frame(maxWidth: .infinity)
+                        Label("Reject", systemImage: "xmark").labelStyle(.tight).frame(maxWidth: .infinity)
                     }
                 }
             }

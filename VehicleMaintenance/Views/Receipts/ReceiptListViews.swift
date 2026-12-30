@@ -31,19 +31,19 @@ struct ReceiptRow: View {
     private var status: some View {
         switch receipt.status {
         case .waiting, .reading:
-            Label(receipt.isTakingTooLong() ? "Taking longer than it should" : "Being read", systemImage: "hourglass")
+            Label(receipt.isTakingTooLong() ? "Taking longer than it should" : "Being read", systemImage: "hourglass").labelStyle(.tight)
                 .foregroundStyle(receipt.isTakingTooLong() ? Color.orange : Color.blue)
         case .needsReview:
             let count = receipt.worthAskingCount
             Label(count == 0 ? "Ready to check" : "Ready to check, \(count) possible double charge\(count == 1 ? "" : "s")",
-                  systemImage: count == 0 ? "checkmark.circle" : "exclamationmark.triangle.fill")
+                  systemImage: count == 0 ? "checkmark.circle" : "exclamationmark.triangle.fill").labelStyle(.tight)
                 .foregroundStyle(.orange)
         case .failed:
-            Label("Couldn't be read. Try again or type it in.", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
+            Label("Couldn't be read. Try again or type it in.", systemImage: "exclamationmark.circle").labelStyle(.tight).foregroundStyle(.orange)
         case .approved:
-            Label("Approved", systemImage: "checkmark.seal").foregroundStyle(.green)
+            Label("Approved", systemImage: "checkmark.seal").labelStyle(.tight).foregroundStyle(.green)
         case .setAside:
-            Label("Set aside", systemImage: "archivebox").foregroundStyle(Color.secondary)
+            Label("Set aside", systemImage: "archivebox").labelStyle(.tight).foregroundStyle(Color.secondary)
         }
     }
 }
@@ -85,7 +85,7 @@ struct ReceiptsSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Receipt, \(job.pageCount) page\(job.pageCount == 1 ? "" : "s")").foregroundStyle(Color.primary)
                 Text("Scanned \(Formatting.dayAndTime(job.createdAt))").font(.caption).foregroundStyle(Color.secondary)
-                Label(job.problem ?? "Saved on this phone, waiting to upload", systemImage: "arrow.up.circle")
+                Label(job.problem ?? "Saved on this phone, waiting to upload", systemImage: "arrow.up.circle").labelStyle(.tight)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(job.problem == nil ? Color.blue : Color.orange)
             }

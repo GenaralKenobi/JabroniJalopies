@@ -12,6 +12,7 @@ import { docData } from '../data/convert';
 import { P } from '../data/paths';
 import { processPhoto } from '../data/photos';
 import { notices } from '../data/store';
+import { useKeptForm } from '../ui/useKeptForm';
 import { dayAndTime, defectCounts, formatCurrency, formatDistance, formatFeet, shortDate } from '../logic/logic';
 import {
   DEFECT_PRIORITIES, defectEventLabel, defectTag, equipmentName, isOpen, priorityLabel, serviceTitle, vehicleName,
@@ -301,8 +302,14 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
   const [photos, setPhotos] = useState<Record<string, Blob>>({});
   const [error, setError] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
-  const saving = useUnsavedChanges(useChanged([title, details, Object.keys(photos).length]));
+  const saving = useUnsavedChanges(useChanged([title, details, pickedId, Object.keys(photos).length]));
   const unsafeAllowed = owner.kind === 'vehicle' || fleet.isManager || equipment?.type !== 'rope';
+  const sent = useKeptForm(fleet, { title, details, priority, truck: pickedId }, (saved) => {
+    if (saved.title != null) setTitle(saved.title);
+    if (saved.details != null) setDetails(saved.details);
+    if (saved.priority != null) setPriority(saved.priority as DefectPriority);
+    if (saved.truck != null) setPickedId(saved.truck);
+  }, { all: photos, set: setPhotos });
 
   async function addPhotos(files: FileList | null) {
     if (!files?.length) return;
@@ -354,6 +361,7 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
       <Section plain>
         <button className="btn" disabled={!title.trim() || !owner.id} onClick={() => {
           reportDefect(fleet, owner, title, details, priority, photos);
+          sent();
           saving();
           if (quick) notices.show(`Reported on ${fleet.context(owner)}: ${title.trim()}`);
           else notices.show(fleet.isManager ? `Reported: ${title.trim()}` : `Reported to your manager: ${title.trim()}`);

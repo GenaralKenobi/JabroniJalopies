@@ -15,6 +15,7 @@ import { FleetStore } from './fleet';
 import { savedPhotos } from './savedPhotos';
 import { hasUnsentChanges } from './offline';
 import { photoQueue } from './photos';
+import { clearDraftPhotos } from './draftPhotos';
 import { signal } from './signal';
 import type { Invite, Member, Membership, Role } from '../logic/model';
 import { deleteFleetData } from './deleter';
@@ -311,6 +312,7 @@ async function clearBrowserCopy() {
     await clearIndexedDbPersistence(fb().db);
   } catch { /* not fatal */ }
   await savedPhotos.clear();
+  await clearDraftPhotos().catch(() => undefined);
   try { localStorage.clear(); } catch { /* ignore */ }
   window.location.replace(window.location.pathname.startsWith('/') ? '/' : window.location.pathname);
 }

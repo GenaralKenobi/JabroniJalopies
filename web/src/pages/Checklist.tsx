@@ -5,6 +5,7 @@ import { Icon } from '../ui/icons';
 import { processPhoto } from '../data/photos';
 import { newId } from '../data/paths';
 import { submitChecklist } from '../data/actions';
+import { deleteDraftPhotos, getDraftPhoto, putDraftPhoto } from '../data/draftPhotos';
 import {
   bulkPassable, emptyAnswer, isOptionalItem, isSkippedTooOften, itemsToSubmit, parseIntLenient,
   periodicIsDue, periodicNextDue, planInspection, scheduleStatusText, skippedItems, validateChecklist, mediumDate,
@@ -15,7 +16,7 @@ import {
   DEFECT_PRIORITIES, isMinorDefect, priorityLabel, type DefectPriority,
 } from '../logic/model';
 
-// ---------- Saved progress (drafts): answers in localStorage, photos in IndexedDB ----------
+// ---------- Saved progress (drafts): answers in localStorage, photos in draftPhotos.ts ----------
 
 export interface DraftSummary { answers: Record<string, ItemAnswer>; odometerText: string; doingEarly: string[];
   checkedIds: string[]; savedAt: number }
@@ -33,43 +34,6 @@ function saveDraftSummary(key: string, draft: DraftSummary | undefined) {
   try {
     if (draft) localStorage.setItem(key, JSON.stringify(draft)); else localStorage.removeItem(key);
   } catch { /* storage full or blocked */ }
-}
-
-function draftPhotos(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('jalopies-drafts', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('photos');
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function putDraftPhoto(id: string, blob: Blob) {
-  const db = await draftPhotos();
-  await new Promise<void>((resolve) => { const tx = db.transaction('photos', 'readwrite'); tx.objectStore('photos').put(blob, id); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); });
-  db.close();
-}
-
-async function getDraftPhoto(id: string): Promise<Blob | undefined> {
-  const db = await draftPhotos();
-  const blob = await new Promise<Blob | undefined>((resolve) => {
-    const request = db.transaction('photos').objectStore('photos').get(id);
-    request.onsuccess = () => resolve(request.result as Blob | undefined);
-    request.onerror = () => resolve(undefined);
-  });
-  db.close();
-  return blob;
-}
-
-async function deleteDraftPhotos(ids: string[]) {
-  if (!ids.length) return;
-  const db = await draftPhotos();
-  await new Promise<void>((resolve) => {
-    const tx = db.transaction('photos', 'readwrite');
-    ids.forEach((id) => tx.objectStore('photos').delete(id));
-    tx.oncomplete = () => resolve(); tx.onerror = () => resolve();
-  });
-  db.close();
 }
 
 // ---------- The checklist ----------

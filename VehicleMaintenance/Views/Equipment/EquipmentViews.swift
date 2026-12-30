@@ -22,7 +22,7 @@ struct EquipmentRow: View {
                     Text(item.detailLine).font(.caption).foregroundStyle(Color.secondary)
                 }
                 if !pending.isEmpty {
-                    Label("−\(Formatting.feet(pending.reduce(0) { $0 + $1.amountFeet })) pending approval", systemImage: "hourglass")
+                    Label("−\(Formatting.feet(pending.reduce(0) { $0 + $1.amountFeet })) pending approval", systemImage: "hourglass").labelStyle(.tight)
                         .font(.caption.weight(.semibold)).foregroundStyle(.orange)
                 }
             }
@@ -47,7 +47,7 @@ struct EquipmentAlertBanner: View {
         let doNotUse = alerts.contains(where: \.isDoNotUse)
         VStack(alignment: .leading, spacing: 6) {
             Label(doNotUse ? "Equipment: do not use" : "Equipment needs attention",
-                  systemImage: doNotUse ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                  systemImage: doNotUse ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill").labelStyle(.tight)
                 .font(.headline)
             ForEach(alerts) { alert in
                 Text("• \(alert.equipment.displayName): \(alert.message)")
@@ -206,7 +206,7 @@ struct EquipmentDetailView: View {
             if let minimum = rope.minLengthFeet {
                 LabeledContent("Minimum", value: Formatting.feet(minimum))
                 if rope.isBelowMinimumLength {
-                    Label("Shorter than the minimum length", systemImage: "exclamationmark.triangle.fill")
+                    Label("Shorter than the minimum length", systemImage: "exclamationmark.triangle.fill").labelStyle(.tight)
                         .foregroundStyle(.orange)
                 }
             }

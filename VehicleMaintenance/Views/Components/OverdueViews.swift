@@ -27,7 +27,7 @@ struct OverdueBanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Overdue on This Truck", systemImage: "calendar.badge.exclamationmark")
+            Label("Overdue on This Truck", systemImage: "calendar.badge.exclamationmark").labelStyle(.tight)
                 .font(.headline)
             ForEach(scheduled) { entry in
                 Text("• \(entry.checklist.name), due \(entry.dueReading == nil ? "" : "at ")\(ScheduledChecklists.dueDescription(entry))")
@@ -41,7 +41,7 @@ struct OverdueBanner: View {
         .font(.subheadline)
         .foregroundStyle(Color.black) // white on orange is too faint to read outdoors
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
+        .padding()
         .background(Color.orange, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
     }
@@ -146,7 +146,7 @@ struct ScheduledChecklistRow: View {
             }
             Text(titleText)
                 .foregroundStyle(Color.primary)
-            Label(ScheduledChecklists.statusText(entry), systemImage: symbol)
+            Label(ScheduledChecklists.statusText(entry), systemImage: symbol).labelStyle(.tight)
                 .font(.caption)
                 .foregroundStyle(color)
         }

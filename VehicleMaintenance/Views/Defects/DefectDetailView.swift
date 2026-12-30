@@ -46,7 +46,7 @@ struct DefectDetailView: View {
                     }
                     Text(fleet.context(for: owner)).foregroundStyle(Color.secondary)
                     if defect.unsafe && defect.isOpen {
-                        Label(isEquipment ? "Do not use" : "Unsafe to drive", systemImage: "exclamationmark.octagon.fill")
+                        Label(isEquipment ? "Do not use" : "Unsafe to drive", systemImage: "exclamationmark.octagon.fill").labelStyle(.tight)
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.red)
                     }
@@ -76,7 +76,7 @@ struct DefectDetailView: View {
                         .font(.caption).foregroundStyle(Color.secondary)
                 }
                 if document?.hasPendingWrites == true {
-                    Label("Changes waiting to sync", systemImage: "arrow.triangle.2.circlepath")
+                    Label("Changes waiting to sync", systemImage: "arrow.triangle.2.circlepath").labelStyle(.tight)
                         .font(.caption).foregroundStyle(.blue)
                 }
             }
@@ -415,6 +415,7 @@ struct ReportDefectView: View {
                     Text(errorMessage).foregroundStyle(.red)
                 }
             }
+            .tint(Color.brand)
             .navigationTitle(owner == nil ? "Quick Defect" : "Report a Problem")
             .navigationBarTitleDisplayMode(.inline)
             // A swipe down mustn't throw away what's been typed.

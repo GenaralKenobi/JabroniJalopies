@@ -176,7 +176,7 @@ struct TruckContentsView: View {
                 Text(item.name)
                     .foregroundStyle(Color.primary)
                 if let parts = TruckContents.partsText(item.parts) {
-                    Label(parts, systemImage: "shippingbox")
+                    Label(parts, systemImage: "shippingbox").labelStyle(.tight)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(4)
@@ -187,7 +187,7 @@ struct TruckContentsView: View {
                         .foregroundStyle(.secondary)
                 }
                 if let moved = ItemMoves.movedLabel(item) {
-                    Label(moved, systemImage: "arrow.left.arrow.right")
+                    Label(moved, systemImage: "arrow.left.arrow.right").labelStyle(.tight)
                         .font(.footnote)
                         .foregroundStyle(Color.brand)
                 }

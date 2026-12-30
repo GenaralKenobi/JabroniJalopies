@@ -10,6 +10,8 @@ struct VehicleMaintenanceApp: App {
         FirebaseSetup.configure()
         _auth = State(initialValue: AuthModel())
         _ = ConnectivityMonitor.shared
+        // Sheets take their icon and checkmark color from the window, which is blue unless it's set.
+        UIWindow.appearance().tintColor = UIColor(Color.brand)
     }
 
     var body: some Scene {
