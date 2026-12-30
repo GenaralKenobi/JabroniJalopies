@@ -212,7 +212,7 @@ struct VehicleFormView: View {
                 }
             } else if let vinDetails {
                 VStack(alignment: .leading, spacing: 4) {
-                    Label(vinDetails.title, systemImage: "checkmark.circle.fill")
+                    Label(vinDetails.title, systemImage: "checkmark.circle.fill").labelStyle(.tight)
                         .font(.headline)
                         .foregroundStyle(.green)
                     ForEach(vinDetails.specs, id: \.label) { spec in
