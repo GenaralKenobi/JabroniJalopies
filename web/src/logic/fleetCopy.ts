@@ -294,7 +294,8 @@ export function readme(fleetName: string, when: Date, s: CopySummary): string {
     '',
     ...(s.missingPhotos ? [`${plural(s.missingPhotos, 'file')} could not be downloaded. Make another copy to try again.`, ''] : []),
     ...(s.photosWanted && s.notUploaded ? [`${plural(s.notUploaded, 'photo')} had not finished uploading from someone's phone, so could not be included.`, ''] : []),
-    'This is a snapshot: it does not update, and it cannot be loaded back into the app.',
+    'This is a snapshot: it does not update.',
+    'To put records back: on the website, Settings > Data & Storage > Restore From a Copy.',
     'It includes names, emails, phone numbers and costs, so keep it somewhere private.',
     '',
   ].join('\r\n');
@@ -312,10 +313,11 @@ export function dropboxReadme(fleetName: string, when: Date): string {
     'Photos/          Photos of problems, in a folder per truck. New ones are added; none are removed.',
     'Receipts/        Scanned receipts as PDFs, in a folder per truck. New ones are added; none are removed.',
     'Daily Copies/    One zip per day for the last month, with the spreadsheets and every record with every field.',
-    '                 Look here for something that was deleted or changed by mistake.',
+    '                 Look here for something that was deleted or changed by mistake. To put it back in the app:',
+    '                 on the website, Settings > Data & Storage > Restore From a Copy.',
     'Monthly Copies/  The same, one per month, kept for good.',
     '',
-    'Changes made here do not go back into the app.',
+    'Changes made here do not go back into the app by themselves.',
     'It includes names, emails, phone numbers and costs, so be careful who you share this folder with.',
     '',
   ].join('\r\n');
