@@ -10,6 +10,7 @@ import {
 import { docData } from '../data/convert';
 import { P } from '../data/paths';
 import { processPhoto } from '../data/photos';
+import { useKeptForm } from '../ui/useKeptForm';
 import { dayAndTime, defectCounts, formatCurrency, formatDistance, formatFeet, shortDate } from '../logic/logic';
 import {
   DEFECT_PRIORITIES, defectEventLabel, defectTag, equipmentName, isOpen, priorityLabel, serviceTitle, vehicleName,
@@ -261,6 +262,11 @@ export function ReportDefectPage() {
   const fileInput = useRef<HTMLInputElement>(null);
   const unsafeAllowed = owner.kind === 'vehicle' || fleet.isManager || equipment?.type !== 'rope';
   void location;
+  const sent = useKeptForm(fleet, { title, details, priority }, (saved) => {
+    if (saved.title != null) setTitle(saved.title);
+    if (saved.details != null) setDetails(saved.details);
+    if (saved.priority != null) setPriority(saved.priority as DefectPriority);
+  }, { all: photos, set: setPhotos });
 
   async function addPhotos(files: FileList | null) {
     if (!files?.length) return;
@@ -304,6 +310,7 @@ export function ReportDefectPage() {
       <Section plain>
         <button className="btn" disabled={!title.trim()} onClick={() => {
           reportDefect(fleet, owner, title, details, priority, photos);
+          sent();
           navigate(-1);
         }}>Report Problem</button>
       </Section>

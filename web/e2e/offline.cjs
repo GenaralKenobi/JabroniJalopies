@@ -1,5 +1,5 @@
 // Checks the website with no signal: it opens, shows trucks never opened on that phone, keeps
-// changes and photos after being closed, refuses deletes, and sends everything afterwards.
+// changes, photos and half-typed forms after being closed, refuses deletes, and sends everything afterwards.
 // Needs the emulators with the demo data, and the website built into dist-emulator with
 // VITE_EMULATOR=1. It serves the website itself, so it can switch it off.
 const { chromium, devices } = require('playwright');
@@ -66,8 +66,10 @@ const photoShows = (page) => page.waitForFunction(() => {
     await page.getByText('Van 12').first().waitFor();
     return context;
   }
-  async function openWebsite(context, where = '/') {
+  async function openWebsite(context, where = '/', homeScreen = false) {
     page = await context.newPage();
+    // How an iPhone says the website was opened from the Home Screen.
+    if (homeScreen) await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
     page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
     page.on('pageerror', (e) => { throw e; });
     await page.goto(BASE + where);
@@ -180,11 +182,52 @@ const photoShows = (page) => page.waitForFunction(() => {
     assert(!(await serverDefect('Flat spare')), 'The problem reached the server while offline.');
     await page.close();
 
+    step = 'reopens on a half-typed problem, with its photo';
+    await openWebsite(context, '/v/van-7/report');
+    await page.getByLabel('Problem').fill('Loose bumper');
+    await page.getByLabel('Details').fill('Left side');
+    await page.getByRole('radio').nth(1).check();
+    await page.locator('input[type=file]').setInputFiles(PHOTO);
+    await photoShows(page);
+    await page.waitForTimeout(500);
+    await page.close();
+    await openWebsite(context, '/', true);
+    await until('the form is filled in', async () => await page.getByLabel('Problem').inputValue() === 'Loose bumper');
+    assert(await page.getByLabel('Details').inputValue() === 'Left side', 'The details were lost.');
+    assert(await page.getByRole('radio').nth(1).isChecked(), 'The urgency was lost.');
+    await photoShows(page);
+    await page.screenshot({ path: `${OUT}/offline-half-typed.png` });
+
+    step = 'sends the half-typed problem once, and forgets it';
+    await page.getByRole('button', { name: 'Report Problem' }).click();
+    await page.getByText('Van 12').first().waitFor();
+    const kept = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('form:')));
+    assert(!(await kept()).length, 'The sent problem is still kept as half-typed.');
+    await page.goto(BASE + '/v/van-7');
+    await page.getByText('Loose bumper').first().waitFor();
+
+    step = 'keeps a half-typed service entry through a reload';
+    await page.getByText('Log a Service').click();
+    await page.getByPlaceholder('Notes (optional)').fill('New filter');
+    await page.locator('input[type=date]').fill('2026-01-15');
+    await page.reload();
+    await until('the service entry is filled in', async () => await page.getByPlaceholder('Notes (optional)').inputValue() === 'New filter');
+    assert(await page.locator('input[type=date]').inputValue() === '2026-01-15', 'The date was lost.');
+
+    step = 'going back discards a half-typed service entry';
+    await page.goBack();
+    await page.getByText('Log a Service').click();
+    await page.getByPlaceholder('Notes (optional)').waitFor();
+    assert(await page.getByPlaceholder('Notes (optional)').inputValue() === '', 'The discarded entry came back.');
+    assert(!(await kept()).length, 'The discarded entry is still kept.');
+    await page.close();
+
     step = 'sends everything when opened with signal';
     await listen();
     await context.setOffline(false);
     await openWebsite(context);
     await until('the problem and photo arrive', async () => photoStatus(await serverDefect('Flat spare')) === 'uploaded');
+    await until('the half-typed problem and its photo arrive', async () => photoStatus(await serverDefect('Loose bumper')) === 'uploaded');
     await page.getByText(/^Sending /).waitFor({ state: 'detached' });
 
     step = 'updates itself';
