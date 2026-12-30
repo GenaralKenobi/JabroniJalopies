@@ -312,6 +312,11 @@ struct InspectionFormView: View {
                     libraryItemId = nil
                 }
             }
+            .onAppear {
+                if DemoConfig.screen == "checklistdone" {
+                    outcome = Outcome(title: "All Good", message: "Checklist saved.\n\n\(Jokes.ofTheDay())")
+                }
+            }
             .alert(outcome?.title ?? "", isPresented: Binding(
                 get: { outcome != nil },
                 set: { if !$0 { outcome = nil; dismiss() } }
@@ -636,7 +641,9 @@ struct InspectionFormView: View {
                 title: "Checklist Saved",
                 message: "\(count) problem\(count == 1 ? "" : "s") reported to your manager.\(offlineNote)\(photoNote)")
         } else {
-            outcome = Outcome(title: "All Good", message: "Checklist saved.\(offlineNote)\(photoNote)")
+            // Only when there's nothing at all to act on.
+            let joke = Jokes.isOn() && skipped.isEmpty && fleet.hasNoOpenDefects(on: vehicle) ? "\n\n\(Jokes.next())" : ""
+            outcome = Outcome(title: "All Good", message: "Checklist saved.\(offlineNote)\(photoNote)\(joke)")
         }
     }
 }

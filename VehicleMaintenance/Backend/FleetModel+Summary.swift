@@ -14,6 +14,13 @@ import Foundation
 ///    the server has confirmed them, and corrects it if it has drifted. Managers' phones
 ///    load every truck's details, so drift doesn't last.
 enum VehicleSummaries {
+    /// Known to have nothing open: from the loaded defects, or the summary's count when they aren't loaded.
+    /// False when neither says, so nothing cheerful shows while problems are still loading.
+    static func nothingOpen(loaded: [Defect]?, count: Int?) -> Bool {
+        guard let loaded else { return count.map { $0 <= 0 } ?? false }
+        return loaded.isEmpty && (count ?? 0) <= 0
+    }
+
     /// The fleet-list maintenance badge from a summary: the worst of the earliest due
     /// date and the lowest due odometer, the same as checking every reminder.
     static func reminderStatus(_ summary: VehicleSummary?, odometer: Int, now: Date = .now) -> DueStatus? {

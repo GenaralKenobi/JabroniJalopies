@@ -242,8 +242,10 @@ jobs:
           shoot 03-specs light -initialTab fleet -demoScreen specs
           shoot 03b-contents light -initialTab fleet -demoScreen contents
           shoot 04-checklist light -initialTab fleet -demoScreen checklist
+          shoot 04b-checklist-done light -initialTab fleet -demoScreen checklistdone
           shoot 05-defects light -initialTab defects
           shoot 05b-defects-open light -initialTab defects -expandGroups YES
+          shoot 05c-no-defects light -initialTab defects -demoScreen nodefects
           shoot 06-upcoming light -initialTab upcoming
           shoot 06b-upcoming-open light -initialTab upcoming -expandGroups YES
           shoot 07-settings light -initialTab settings
@@ -273,6 +275,8 @@ jobs:
           fi
           if [ -n "$IPAD" ] && [ "$IPAD" != "null" ]; then
             xcrun simctl list devices available | grep "$IPAD"
+            # Two simulators at once can be too much for a slow Mac: the iPad never finished starting.
+            xcrun simctl shutdown "$UDID" || true
             UDID="$IPAD"
             xcrun simctl boot "$UDID" || true
             xcrun simctl bootstatus "$UDID" -b
