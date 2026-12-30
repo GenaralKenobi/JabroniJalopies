@@ -8,6 +8,7 @@ import type { FleetStore } from './data/fleet';
 import { ErrorToast, LoadingScreen, NoticeBar } from './ui/kit';
 import { Icon } from './ui/icons';
 import { eraseExpiredVehicles } from './data/actions';
+import { useReopenForm } from './ui/useKeptForm';
 import { isMinorDefect } from './logic/model';
 import { SignInPage, VerifyEmailPage } from './pages/Auth';
 import { FleetPickerPage } from './pages/Fleets';
@@ -78,6 +79,7 @@ function Main() {
   // Trucks deleted over 30 days ago are erased by whichever manager opens the website or app next.
   const expired = fleet.expiredVehicles.length;
   useEffect(() => { if (fleet.isManager && expired) eraseExpiredVehicles(fleet); }, [fleet, fleet.isManager, expired]);
+  useReopenForm(fleet);
   if (!fleet.ready) return <LoadingScreen waitingFor={fleet.waitingFor} />;
   return (
     <div className="app">
