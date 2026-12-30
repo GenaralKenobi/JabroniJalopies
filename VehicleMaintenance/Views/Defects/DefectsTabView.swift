@@ -140,7 +140,7 @@ extension DefectsTabView {
         }
         var color: Color {
             let counts = self.counts
-            return counts.unsafe > 0 ? .red : counts.flagged > 0 ? .orange : .secondary
+            return counts.unsafe > 0 ? .red : counts.flagged > 0 ? .warning : .secondary
         }
     }
 
@@ -183,7 +183,7 @@ struct DefectRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: defect.unsafe ? "exclamationmark.octagon.fill" : defect.isMinor ? "clock" : "exclamationmark.triangle.fill")
-                .foregroundStyle(defect.status == .closed || defect.isMinor ? Color.secondary : defect.unsafe ? Color.red : Color.orange)
+                .foregroundStyle(defect.status == .closed || defect.isMinor ? Color.secondary : defect.unsafe ? Color.red : Color.warning)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 3) {
                 if let context {

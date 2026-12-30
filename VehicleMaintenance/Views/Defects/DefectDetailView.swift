@@ -88,7 +88,7 @@ struct DefectDetailView: View {
                 ForEach(Array(defect.history.enumerated().reversed()), id: \.offset) { _, event in
                     HStack(alignment: .top, spacing: 12) {
                         Image(systemName: event.type.symbolName)
-                            .foregroundStyle(.tint)
+                            .foregroundStyle(Color.secondary)
                             .frame(width: 24)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(event.type.label).font(.subheadline.weight(.semibold))
@@ -291,6 +291,7 @@ struct DefectDetailView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { perform(type, on: defect) }
                         .disabled(noteRequired && note.trimmed.isEmpty)
+                        .tint(.brand)
                 }
             }
         }
@@ -415,8 +416,8 @@ struct ReportDefectView: View {
                     Text(errorMessage).foregroundStyle(.red)
                 }
             }
-            .tint(Color.brand)
-            .listItemTint(Color.brand)
+            .tint(Color.ink)
+            .listItemTint(Color.secondary)
             .navigationTitle(owner == nil ? "Quick Defect" : "Report a Problem")
             .navigationBarTitleDisplayMode(.inline)
             // A swipe down mustn't throw away what's been typed.
@@ -441,6 +442,7 @@ struct ReportDefectView: View {
                         }
                     }
                     .disabled(title.trimmed.isEmpty || reportOwner == nil)
+                        .tint(.brand)
                 }
             }
         }

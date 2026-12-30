@@ -48,6 +48,7 @@ struct ReceiptScanView: View {
                 if !saved, !pages.isEmpty {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save", action: save).disabled(isWorking)
+                            .tint(.brand)
                     }
                 }
             }
@@ -80,6 +81,7 @@ struct ReceiptScanView: View {
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.brand)
                 .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
             }
         }
@@ -235,6 +237,7 @@ struct ReceiptScanView: View {
         } actions: {
             Button("Done") { dismiss() }
                 .buttonStyle(.borderedProminent)
+                .tint(.brand)
             Button("Scan Another") {
                 pages = []
                 saved = false

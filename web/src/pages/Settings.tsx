@@ -204,7 +204,7 @@ export function DataStoragePage() {
   const worst = Math.max(photoFraction, dbFraction);
   const bar = (fraction: number) => (
     <div style={{ height: 6, background: 'var(--field)', borderRadius: 3, marginTop: 6 }}>
-      <div style={{ width: `${Math.min(100, fraction * 100)}%`, height: '100%', borderRadius: 3, background: fraction >= 0.95 ? 'var(--red)' : fraction >= 0.8 ? 'var(--orange)' : 'var(--accent)' }} />
+      <div style={{ width: `${Math.min(100, fraction * 100)}%`, height: '100%', borderRadius: 3, background: fraction >= 0.95 ? 'var(--red)' : fraction >= 0.8 ? 'var(--warning)' : 'var(--accent)' }} />
     </div>
   );
   return (

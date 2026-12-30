@@ -110,6 +110,7 @@ struct VehicleListView: View {
                 .padding(.horizontal, 4)
         }
         .buttonStyle(.borderedProminent)
+        .tint(.brand)
         .buttonBorderShape(.capsule)
         .controlSize(.large)
         .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
@@ -127,6 +128,7 @@ struct VehicleListView: View {
             } actions: {
                 Button("Add Vehicle") { showingAddVehicle = true }
                     .buttonStyle(.borderedProminent)
+                    .tint(.brand)
             }
         } else {
             ContentUnavailableView("No Vehicles Assigned", systemImage: "car.2",
@@ -225,8 +227,8 @@ struct VehicleRow: View {
         .fixedSize()
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .foregroundStyle(doNotUse ? Color.red : Color.orange)
-        .background((doNotUse ? Color.red : Color.orange).opacity(0.15), in: Capsule())
+        .foregroundStyle(doNotUse ? Color.red : Color.warning)
+        .background((doNotUse ? Color.red : Color.warning).badgeFill, in: Capsule())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Equipment needs attention: \(alerts.map(\.equipment.displayName).joined(separator: ", "))")
     }

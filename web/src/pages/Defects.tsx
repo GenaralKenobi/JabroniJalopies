@@ -330,7 +330,7 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
         <Field><textarea rows={3} placeholder="Details (optional)" value={details} onChange={(e) => setDetails(e.target.value)} aria-label="Details" /></Field>
         {quick && (
           <Field label="Truck">
-            <select value={quickId} onChange={(e) => setPickedId(e.target.value)} aria-label="Truck" style={{ color: 'var(--accent-text)' }}>
+            <select value={quickId} onChange={(e) => setPickedId(e.target.value)} aria-label="Truck">
               {!quickId && <option value="">Choose a truck…</option>}
               {vehicles.map((v) => <option key={v.id} value={v.id}>{vehicleName(v)}</option>)}
             </select>

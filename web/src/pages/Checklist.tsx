@@ -350,8 +350,8 @@ function ItemCard({ problem, item, answer, existing, lastDone, skips, photosEnab
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <span className="strong" style={{ fontSize: 18 }}>{item.title}</span>
         {item.frequency && <Badge color="blue">{frequencyLabel(item.frequency)}</Badge>}
-        {item.frequency && isSkippedTooOften(skips) && due && <Badge color="orange">Overdue</Badge>}
-        {item.unsafeIfFailed && <Badge color="red">Safety</Badge>}
+        {item.frequency && isSkippedTooOften(skips) && due && <Badge color="solid-orange">Overdue</Badge>}
+        {item.unsafeIfFailed && <Badge color="gray">Safety</Badge>}
       </div>
       {details.length > 0 && (
         // Always in view, with no way to hide them: a hidden line gets forgotten.
@@ -364,7 +364,7 @@ function ItemCard({ problem, item, answer, existing, lastDone, skips, photosEnab
         </div>
       )}
       {existing && (
-        <div className={`banner ${isMinorDefect(existing) ? 'gray' : 'orange'}`} style={{ margin: 0, display: 'block' }}>
+        <div className={`banner ${existing.unsafe ? 'red' : isMinorDefect(existing) ? 'gray' : 'orange'}`} style={{ margin: 0, display: 'block' }}>
           <div className="strong"><Icon name="warning" /> {existing.status === 'reportedFixed' ? 'Defect reported fixed — awaiting manager' : 'Open defect'}</div>
           {existing.details && <div className="subtitle">{existing.details}</div>}
           <div className="caption">{existing.reportedByName}, {relativeTime(existing.reportedAt)}</div>

@@ -22,6 +22,7 @@ struct SpecsView: View {
                 } actions: {
                     if fleet.isManager {
                         Button("Add Specs") { editing = true }.buttonStyle(.borderedProminent)
+                            .tint(.brand)
                     }
                 }
             } else {
@@ -161,7 +162,7 @@ struct SpecsEditorView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     CancelEditButton(hasChanges: snapshot.differs(from: values)) { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).tint(.brand) }
                 ToolbarItem(placement: .topBarLeading) { EditButton() }
             }
         }

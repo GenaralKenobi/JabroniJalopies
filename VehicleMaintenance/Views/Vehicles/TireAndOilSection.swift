@@ -42,7 +42,7 @@ struct TireAndOilSection: View {
             } else if let message {
                 Text(message)
                     .font(.footnote)
-                    .foregroundStyle(foundSomething ? Color.orange : Color.red)
+                    .foregroundStyle(foundSomething ? Color.warning : Color.red)
             }
 
             ForEach(SetupSpec.allCases) { spec in

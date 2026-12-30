@@ -101,7 +101,7 @@ export function ToggleRow({ label, checked, onChange, disabled, detail }: {
   );
 }
 
-export function Badge({ color, children }: { color: 'red' | 'orange' | 'green' | 'gray' | 'blue'; children: ReactNode }) {
+export function Badge({ color, children }: { color: 'red' | 'orange' | 'solid-orange' | 'green' | 'gray' | 'blue'; children: ReactNode }) {
   return <span className={`badge ${color}`}>{children}</span>;
 }
 

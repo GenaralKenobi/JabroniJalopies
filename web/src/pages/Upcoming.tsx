@@ -77,10 +77,10 @@ export function UpcomingPage() {
             ? (fleet.isManager ? `Tap a truck to see what's coming up. Scheduled checklists show when due within ${ALERT_LEAD_DAYS} days or overdue: plan a day for each.` : "Tap a truck to see what's coming up.")
             : undefined}>
             <button className="row link" onClick={() => { const next = new Set(open); if (isOpenGroup) next.delete(g.vehicle.id); else next.add(g.vehicle.id); setOpen(next); }}>
-              <span className={`icon ${g.worst === 2 ? 'red' : g.worst === 1 ? 'orange' : 'green'}`}><Icon name={g.worst === 2 ? 'warning' : g.worst === 1 ? 'clock' : 'checked'} size={22} /></span>
+              <span className={`icon ${g.worst ? 'orange' : 'green'}`}><Icon name={g.worst === 2 ? 'warning' : g.worst === 1 ? 'clock' : 'checked'} size={22} /></span>
               <span className="grow stack">
                 <span className="strong">{vehicleName(g.vehicle)}</span>
-                <span className={`caption ${g.worst === 2 ? 'red' : g.worst === 1 ? 'orange' : ''}`}>{summary}</span>
+                <span className={`caption ${g.worst ? 'orange' : ''}`}>{summary}</span>
               </span>
               <Disclosure open={isOpenGroup} />
             </button>

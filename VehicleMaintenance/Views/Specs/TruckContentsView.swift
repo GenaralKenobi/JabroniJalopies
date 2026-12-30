@@ -393,6 +393,7 @@ struct TruckItemFormView: View {
                         if save() { dismiss() }
                     }
                     .disabled(!isValid)
+                        .tint(.brand)
                 }
             }
             .onAppear { if isNew { nameFocused = true } }
@@ -460,7 +461,7 @@ struct KitsView: View {
             }
             .navigationTitle("Kits")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.tint(.brand) } }
         }
     }
 }
@@ -525,6 +526,7 @@ struct MoveItemView: View {
                         }
                     }
                     .disabled(targetId.isEmpty)
+                        .tint(.brand)
                 }
             }
         }

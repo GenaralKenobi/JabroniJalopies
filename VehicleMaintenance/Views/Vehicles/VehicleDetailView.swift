@@ -219,6 +219,7 @@ struct VehicleDetailView: View {
                     .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.brand)
                 .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 let others = checklists.filter { $0.id != primary.id }
                 if !others.isEmpty {
@@ -359,7 +360,7 @@ struct VehicleDetailView: View {
                             if pending > 0 {
                                 Text("\(pending) service\(pending == 1 ? "" : "s") waiting for sign-off")
                                     .font(.caption)
-                                    .foregroundStyle(Color.orange)
+                                    .foregroundStyle(Color.warning)
                             }
                         }
                     } icon: {

@@ -26,7 +26,7 @@ struct SignInView: View {
                     VStack(spacing: 12) {
                         Image(systemName: "wrench.and.screwdriver.fill")
                             .font(.system(size: 44))
-                            .foregroundStyle(.tint)
+                            .foregroundStyle(Color.brand)
                         Text("Jabroni Jalopies")
                             .font(.title2.bold())
                         Text("Checklists, defects and maintenance for your vehicles — even without signal.")
@@ -169,6 +169,7 @@ struct VerifyEmailView: View {
                     if isChecking { ProgressView() } else { Text("I've Confirmed It") }
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.brand)
 
                 Button("Resend Email") {
                     Task {

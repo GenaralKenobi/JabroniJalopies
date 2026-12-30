@@ -35,7 +35,7 @@ struct DefectPhotoView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.black)
                         .toolbar {
-                            ToolbarItem(placement: .confirmationAction) { Button("Done") { showingFull = false } }
+                            ToolbarItem(placement: .confirmationAction) { Button("Done") { showingFull = false }.tint(.brand) }
                         }
                 }
             }

@@ -14,8 +14,8 @@ struct OverdueBadge: View {
         .fixedSize()
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .foregroundStyle(Color.orange)
-        .background(Color.orange.opacity(0.15), in: Capsule())
+        .foregroundStyle(Color.black)
+        .background(Color.warningFill, in: Capsule())
         .accessibilityElement(children: .combine)
     }
 }
@@ -39,10 +39,10 @@ struct OverdueBanner: View {
                 .font(.caption)
         }
         .font(.subheadline)
-        .foregroundStyle(Color.black) // white on orange is too faint to read outdoors
+        .foregroundStyle(Color.black) // white on yellow can't be read
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(Color.orange, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.warningFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -103,7 +103,7 @@ struct PlanChecklistView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save(date) } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { save(date) }.tint(.brand) }
             }
         }
         .presentationDetents([.medium, .large])
@@ -176,8 +176,8 @@ struct ScheduledChecklistRow: View {
 
     private var color: Color {
         switch entry.status {
-        case .overdue: .orange
-        case .dueSoon: entry.plannedFor == nil ? .orange : .secondary
+        case .overdue: .warning
+        case .dueSoon: entry.plannedFor == nil ? .warning : .secondary
         case .later: .secondary
         }
     }

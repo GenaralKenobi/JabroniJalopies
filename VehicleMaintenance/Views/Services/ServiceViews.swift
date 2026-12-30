@@ -9,7 +9,7 @@ struct ServiceRecordRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: record.serviceType.symbolName)
-                .foregroundStyle(.tint)
+                .foregroundStyle(Color.secondary)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(record.displayTitle).foregroundStyle(Color.primary)
@@ -23,7 +23,7 @@ struct ServiceRecordRow: View {
                     Label(showsReviewHint ? "Logged by \(record.createdByName) — tap to review" : "Awaiting manager sign-off",
                           systemImage: "hourglass").labelStyle(.tight)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.warning)
                 case .rejected:
                     Label("Rejected\(record.reviewNote.map { ": \($0)" } ?? "")", systemImage: "xmark.circle").labelStyle(.tight)
                         .font(.caption.weight(.semibold))
@@ -140,6 +140,7 @@ struct ServiceRecordFormView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(fleet.isManager || original != nil ? "Save" : "Submit") { save() }.disabled(!isValid)
+                        .tint(.brand)
                 }
             }
             .checksReading($readingQuestion) { save(readingConfirmed: true) }

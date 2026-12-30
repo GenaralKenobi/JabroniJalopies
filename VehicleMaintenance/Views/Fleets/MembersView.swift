@@ -78,7 +78,7 @@ struct MemberRow: View {
     var body: some View {
         HStack {
             Image(systemName: member.role == .manager ? "person.badge.key.fill" : "person.fill")
-                .foregroundStyle(member.role == .manager ? Color.brand : .secondary)
+                .foregroundStyle(member.role == .manager ? Color.ink : .secondary)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(member.displayName + (isMe ? " (you)" : ""))
@@ -294,6 +294,7 @@ struct InviteFormView: View {
                             }
                         }
                         .disabled(email.trimmed.isEmpty)
+                            .tint(.brand)
                     }
                 }
             }

@@ -1,15 +1,34 @@
 import SwiftUI
 
 extension Color {
-    /// The app's orange accent, read straight from the asset catalog.
+    // Each color has one job, so a red warning is never lost among other colors:
+    // red for unsafe, do not use and failed; yellow for due, overdue and needs attention;
+    // the brand orange for a screen's main button and what's selected; plain ink and gray for the rest.
+
+    /// The app's orange, read straight from the asset catalog.
     static let brand = Color("AccentColor")
+    /// Everyday buttons and links.
+    static let ink = Color(uiColor: .label)
+    /// Warning words and icons: a yellow that's dark enough to read on white, and bright on black.
+    static let warning = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 1, green: 0.83, blue: 0.36, alpha: 1)
+            : UIColor(red: 0.48, green: 0.32, blue: 0, alpha: 1)
+    })
+    /// Behind a warning, with black words on it.
+    static let warningFill = Color(red: 1, green: 0.79, blue: 0.24)
+}
+
+extension Color {
+    /// The pale background of a badge whose words are this color.
+    var badgeFill: Color { self == .warning ? .warningFill.opacity(0.3) : opacity(0.15) }
 }
 
 extension VehicleCondition {
     var color: Color {
         switch self {
         case .ok: .green
-        case .needsAttention: .orange
+        case .needsAttention: .warning
         case .outOfService: .red
         }
     }
@@ -32,7 +51,7 @@ struct ConditionBadge: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .foregroundStyle(condition == .outOfService ? Color.white : condition.color)
-        .background(condition == .outOfService ? AnyShapeStyle(Color.red) : AnyShapeStyle(condition.color.opacity(0.15)),
+        .background(condition == .outOfService ? AnyShapeStyle(Color.red) : AnyShapeStyle(condition.color.badgeFill),
                     in: Capsule())
     }
 }
@@ -77,11 +96,14 @@ struct DefectStatusBadge: View {
 
     private var color: Color {
         switch defect.status {
-        case .open: defect.isMinor ? .secondary : defect.tag.map(DefectPriority.color) ?? .orange
+        case .open: defect.isMinor ? .secondary : defect.tag.map(DefectPriority.color) ?? .warning
         case .reportedFixed: .blue
         case .closed: .green
         }
     }
+
+    /// "Fix immediately" is stronger than "fix soon", but red is kept for unsafe.
+    private var solid: Bool { defect.status == .open && !defect.isMinor && defect.tag == .immediately }
 
     var body: some View {
         Text(text)
@@ -90,16 +112,16 @@ struct DefectStatusBadge: View {
             .fixedSize()
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .foregroundStyle(color)
-            .background(color.opacity(0.15), in: Capsule())
+            .foregroundStyle(solid ? Color.black : color)
+            .background(solid ? Color.warningFill : color.badgeFill, in: Capsule())
     }
 }
 
 extension DefectPriority {
     static func color(_ tag: DefectPriority) -> Color {
         switch tag {
-        case .unsafe, .immediately: .red
-        case .soon: .orange
+        case .unsafe: .red
+        case .immediately, .soon: .warning
         case .whenever: .secondary
         }
     }

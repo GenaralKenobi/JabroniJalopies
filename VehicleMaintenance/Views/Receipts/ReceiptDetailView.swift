@@ -137,12 +137,12 @@ private struct ReceiptReviewView: View {
         if sameInvoice {
             Label("Another receipt on this vehicle has the same invoice number. Check that it isn't already recorded.",
                   systemImage: "doc.on.doc")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.warning)
         }
         switch receipt.status {
         case .waiting, .reading:
             if receipt.isTakingTooLong() {
-                Label("This is taking longer than it should.", systemImage: "clock.badge.exclamationmark").foregroundStyle(.orange)
+                Label("This is taking longer than it should.", systemImage: "clock.badge.exclamationmark").foregroundStyle(Color.warning)
                 Button("Try Again") { fleet.readAgain(receipt, vehicleId: vehicleId) }
             } else {
                 HStack(spacing: 10) {
@@ -154,7 +154,7 @@ private struct ReceiptReviewView: View {
         case .failed:
             Label("\(receipt.error ?? "This receipt couldn't be read.") The receipt itself is saved. You can type in the details below.",
                   systemImage: "exclamationmark.circle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.warning)
             Button("Try Reading It Again") { fleet.readAgain(receipt, vehicleId: vehicleId) }
         case .approved:
             Label(decision("Approved"), systemImage: "checkmark.seal.fill").foregroundStyle(.green)
@@ -177,7 +177,7 @@ private struct ReceiptReviewView: View {
                     Label(flag.isWorthAsking ? "Worth asking" : "Probably fine",
                           systemImage: flag.isWorthAsking ? "exclamationmark.triangle.fill" : "checkmark.circle").labelStyle(.tight)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(flag.isWorthAsking ? Color.orange : Color.green)
+                        .foregroundStyle(flag.isWorthAsking ? Color.warning : Color.green)
                     Text(flag.what)
                     if let amounts = flag.amounts, !amounts.isEmpty {
                         Text(amounts.map(Formatting.currency).joined(separator: " and "))
@@ -194,7 +194,7 @@ private struct ReceiptReviewView: View {
             }
             if receipt.flagsChecked == false {
                 Label("The check for double charges didn't finish, so look over the prices yourself.", systemImage: "exclamationmark.circle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.warning)
             }
         } header: {
             Text("Possible Double Charges")
@@ -222,7 +222,7 @@ private struct ReceiptReviewView: View {
             }
             checkNote(.total, "The total wasn't clear.")
             ForEach(warnings, id: \.self) { warning in
-                Label(warning, systemImage: "exclamationmark.triangle").labelStyle(.tight).font(.footnote).foregroundStyle(.orange)
+                Label(warning, systemImage: "exclamationmark.triangle").labelStyle(.tight).font(.footnote).foregroundStyle(Color.warning)
             }
         } header: {
             Text(receipt.result == nil ? "Type In the Details" : "Check the Details")
@@ -242,7 +242,7 @@ private struct ReceiptReviewView: View {
     @ViewBuilder
     private func checkNote(_ field: ReceiptDraft.Field, _ text: String) -> some View {
         if draft.unclear.contains(field) {
-            Label(text, systemImage: "eye").labelStyle(.tight).font(.footnote).foregroundStyle(.orange)
+            Label(text, systemImage: "eye").labelStyle(.tight).font(.footnote).foregroundStyle(Color.warning)
         }
     }
 
@@ -331,7 +331,7 @@ private struct ReceiptReviewView: View {
                     if let amount = line.amount {
                         Text(Formatting.currency(amount)).monospacedDigit()
                     } else {
-                        Text("Check").foregroundStyle(.orange)
+                        Text("Check").foregroundStyle(Color.warning)
                     }
                 }
                 .font(.subheadline)

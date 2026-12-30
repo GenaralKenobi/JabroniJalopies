@@ -8,7 +8,7 @@ struct ReceiptRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "doc.text")
-                .foregroundStyle(.tint)
+                .foregroundStyle(Color.secondary)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 if let vehicleName {
@@ -32,14 +32,14 @@ struct ReceiptRow: View {
         switch receipt.status {
         case .waiting, .reading:
             Label(receipt.isTakingTooLong() ? "Taking longer than it should" : "Being read", systemImage: "hourglass").labelStyle(.tight)
-                .foregroundStyle(receipt.isTakingTooLong() ? Color.orange : Color.blue)
+                .foregroundStyle(receipt.isTakingTooLong() ? Color.warning : Color.blue)
         case .needsReview:
             let count = receipt.worthAskingCount
             Label(count == 0 ? "Ready to check" : "Ready to check, \(count) possible double charge\(count == 1 ? "" : "s")",
                   systemImage: count == 0 ? "checkmark.circle" : "exclamationmark.triangle.fill").labelStyle(.tight)
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.warning)
         case .failed:
-            Label("Couldn't be read. Try again or type it in.", systemImage: "exclamationmark.circle").labelStyle(.tight).foregroundStyle(.orange)
+            Label("Couldn't be read. Try again or type it in.", systemImage: "exclamationmark.circle").labelStyle(.tight).foregroundStyle(Color.warning)
         case .approved:
             Label("Approved", systemImage: "checkmark.seal").labelStyle(.tight).foregroundStyle(.green)
         case .setAside:
@@ -81,13 +81,13 @@ struct ReceiptsSection: View {
 
     private func waitingRow(_ job: ReceiptUploadQueue.Job) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "iphone").foregroundStyle(.tint).frame(width: 28)
+            Image(systemName: "iphone").foregroundStyle(Color.secondary).frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Receipt, \(job.pageCount) page\(job.pageCount == 1 ? "" : "s")").foregroundStyle(Color.primary)
                 Text("Scanned \(Formatting.dayAndTime(job.createdAt))").font(.caption).foregroundStyle(Color.secondary)
                 Label(job.problem ?? "Saved on this phone, waiting to upload", systemImage: "arrow.up.circle").labelStyle(.tight)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(job.problem == nil ? Color.blue : Color.orange)
+                    .foregroundStyle(job.problem == nil ? Color.blue : Color.warning)
             }
         }
         .padding(.vertical, 2)

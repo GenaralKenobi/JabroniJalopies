@@ -144,7 +144,7 @@ export function ChecklistEditorPage() {
                   <Disclosure open={isOpen} />
                   <span className="grow stack">
                     <span className={item.title ? '' : 'muted'}>{item.title || 'New item'}</span>
-                    {notes && <span className={`caption ${item.unsafeIfFailed ? 'red' : ''}`}>{notes}</span>}
+                    {notes && <span className="caption">{notes}</span>}
                     {!isOpen && detailLines(item).map((line, d) => <span className="caption" key={d}>• {line}</span>)}
                   </span>
                 </button>

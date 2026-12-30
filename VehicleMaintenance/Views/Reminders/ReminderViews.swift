@@ -141,7 +141,7 @@ struct ReminderFormView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     CancelEditButton(hasChanges: snapshot.differs(from: values)) { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(!isValid) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(!isValid).tint(.brand) }
             }
             .onChange(of: serviceType) { _, newType in
                 guard original == nil else { return }

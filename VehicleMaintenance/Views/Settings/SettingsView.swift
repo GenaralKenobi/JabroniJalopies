@@ -68,7 +68,7 @@ struct SettingsView: View {
                             Text("Get a notification on this phone the moment a driver reports a problem. It needs notifications to be on for this app in iPhone Settings.")
                             if pushAlerts, let pushProblem {
                                 Label(pushProblem, systemImage: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(Color.warning)
                             }
                         }
                     }
@@ -326,7 +326,7 @@ struct SettingsView: View {
                     Spacer()
                     if fleet.usage.level != .ok {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(fleet.usage.level == .critical ? Color.red : Color.orange)
+                            .foregroundStyle(fleet.usage.level == .critical ? Color.red : Color.warning)
                     }
                 }
             }
@@ -431,6 +431,7 @@ struct ProfileEditView: View {
                         dismiss()
                     }
                     .disabled(!profile.isValid)
+                        .tint(.brand)
                 }
             }
             .onAppear {
@@ -475,7 +476,7 @@ struct RecentlyDeletedView: View {
                     .foregroundStyle(Color.secondary)
                 Text(days == 0 ? "Being erased soon" : "\(days) day\(days == 1 ? "" : "s") left")
                     .font(.caption)
-                    .foregroundStyle(days <= 5 ? Color.orange : Color.secondary)
+                    .foregroundStyle(days <= 5 ? Color.warning : Color.secondary)
             }
             Spacer(minLength: 8)
             Button("Restore") {
@@ -504,7 +505,7 @@ struct DataStorageView: View {
             if report.level != .ok {
                 Section {
                     Label(report.summary, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(report.level == .critical ? Color.red : Color.orange)
+                        .foregroundStyle(report.level == .critical ? Color.red : Color.warning)
                 }
             }
 
@@ -568,7 +569,7 @@ struct DataStorageView: View {
                     .foregroundStyle(Color.secondary)
             }
             ProgressView(value: min(fraction, 1))
-                .tint(fraction >= UsageReport.criticalFraction ? Color.red : fraction >= UsageReport.warningFraction ? Color.orange : Color.brand)
+                .tint(fraction >= UsageReport.criticalFraction ? Color.red : fraction >= UsageReport.warningFraction ? Color.warning : Color.brand)
             Text(detail).font(.caption).foregroundStyle(Color.secondary)
         }
         .padding(.vertical, 4)

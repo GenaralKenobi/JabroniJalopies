@@ -38,6 +38,7 @@ struct FleetPickerView: View {
                             HStack {
                                 Button("Join") { acceptingInvite = invite }
                                     .buttonStyle(.borderedProminent)
+                                    .tint(.brand)
                                 Button("Decline", role: .destructive) { session.decline(invite) }
                                     .buttonStyle(.bordered)
                             }
@@ -161,6 +162,7 @@ struct CreateFleetView: View {
                         }
                     }
                     .disabled(name.trimmed.isEmpty || !profile.isValid)
+                        .tint(.brand)
                 }
             }
         }
@@ -211,6 +213,7 @@ struct AcceptInviteView: View {
                         }
                     }
                     .disabled(!profile.isValid)
+                        .tint(.brand)
                 }
             }
         }

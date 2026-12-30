@@ -189,7 +189,7 @@ struct ChecklistEditorView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     CancelEditButton(hasChanges: snapshot.differs(from: values)) { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(!isValid) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(!isValid).tint(.brand) }
                 ToolbarItem(placement: .bottomBar) { EditButton() }
             }
             .confirmationDialog("Delete this checklist?", isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -214,7 +214,7 @@ struct ChecklistEditorView: View {
                     if !notes.isEmpty {
                         Text(notes)
                             .font(.caption)
-                            .foregroundStyle(item.unsafeIfFailed ? Color.red : Color.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                     if !isOpen, !item.detailLines.isEmpty {
                         ChecklistDetailLines(lines: item.detailLines)
@@ -389,7 +389,7 @@ private struct ChecklistItemEditor: View {
             }
             Toggle(isOn: $item.unsafeIfFailed) {
                 Label("Unsafe to drive if failed", systemImage: "exclamationmark.octagon")
-                    .foregroundStyle(item.unsafeIfFailed ? Color.red : Color.primary)
+                    .foregroundStyle(Color.primary)
             }
             .font(.subheadline)
         }
