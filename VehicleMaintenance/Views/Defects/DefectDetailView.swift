@@ -385,7 +385,11 @@ struct ReportDefectView: View {
                 Section {
                     Picker(selection: $priority) {
                         ForEach(DefectPriority.allCases.filter { allowUnsafe || $0 != .unsafe }) { tag in
-                            Label(tag.label(equipment: unsafeLabel != "Unsafe to drive"), systemImage: tag.symbolName)
+                            Label {
+                                Text(tag.label(equipment: unsafeLabel != "Unsafe to drive"))
+                            } icon: {
+                                Image(systemName: tag.symbolName).foregroundStyle(DefectPriority.color(tag))
+                            }
                                 .tag(tag)
                         }
                     } label: {

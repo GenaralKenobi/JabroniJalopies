@@ -57,7 +57,7 @@ jobs:
     name: Build, unit tests and screenshots
     # Intel, because GitHub has been too short of Apple-silicon Macs (macos-latest) to start the job. Slower, same result.
     runs-on: macos-26-intel
-    timeout-minutes: 120
+    timeout-minutes: 150
     permissions:
       contents: write # to publish screenshots to the ci-screenshots branch
     steps:
@@ -214,11 +214,29 @@ jobs:
             xcrun simctl ui "$UDID" appearance "$appearance"
             xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
             xcrun simctl launch "$UDID" "$BUNDLE_ID" -useEmulator YES -demoSeed YES "$@"
-            sleep "${WAIT:-7}"
-            xcrun simctl io "$UDID" screenshot "screenshots/${name}.png"
+            # The Intel Macs are slow and uneven, so wait for the screen itself rather than a fixed time:
+            # it has content (blank, loading, sign-up and home screens fall outside these sizes), isn't a picture
+            # we already have (the page before the one asked for), and hasn't changed for four looks.
+            local shot="build/shot.png" last="build/shot-last.png" same=0 size f start=$SECONDS
+            rm -f "$last"
+            while [ $((SECONDS - start)) -lt 120 ]; do
+              sleep 4
+              xcrun simctl io "$UDID" screenshot "$shot" 2>/dev/null || continue
+              size=$(wc -c < "$shot")
+              if cmp -s "$shot" "$last"; then same=$((same + 1)); else same=0; fi
+              cp "$shot" "$last"
+              if [ "$size" -lt 170000 ] || [ "$size" -gt 3000000 ]; then same=0; fi
+              for f in screenshots/*.png; do
+                if cmp -s "$shot" "$f"; then same=0; fi
+              done
+              if [ "$same" -ge 3 ]; then break; fi
+            done
+            if [ "$same" -lt 3 ]; then echo "::warning::${name} never settled; its picture may be wrong"; fi
+            cp "$shot" "screenshots/${name}.png"
+            echo "${name}: $((SECONDS - start))s"
           }
 
-          WAIT=30 shoot 01-fleet light -initialTab fleet
+          shoot 01-fleet light -initialTab fleet
           shoot 01b-quick-defect light -initialTab fleet -demoScreen quickdefect
           shoot 02-vehicle-unsafe light -initialTab fleet -demoScreen vehicle
           shoot 03-specs light -initialTab fleet -demoScreen specs
@@ -232,9 +250,9 @@ jobs:
           shoot 08-data-storage light -initialTab settings -demoScreen storage
           shoot 09-members light -initialTab settings -demoScreen members
           shoot 10-checklists light -initialTab settings -demoScreen checklists
-          WAIT=12 shoot 11-truck-chains light -initialTab fleet -demoScreen truckchains
+          shoot 11-truck-chains light -initialTab fleet -demoScreen truckchains
           shoot 12-rope light -initialTab fleet -demoScreen equipment-detail
-          WAIT=12 shoot 12b-receipt light -initialTab fleet -demoScreen receipt
+          shoot 12b-receipt light -initialTab fleet -demoScreen receipt
           shoot 13-chain-totals light -initialTab settings -demoScreen chains
           shoot 14-equipment light -initialTab settings -demoScreen equipment
           shoot 14b-recently-deleted light -initialTab settings -demoScreen deleted
@@ -260,7 +278,7 @@ jobs:
             xcrun simctl bootstatus "$UDID" -b
             xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 || true
             xcrun simctl install "$UDID" "$APP"
-            WAIT=30 shoot ipad-01-fleet light -initialTab fleet
+            shoot ipad-01-fleet light -initialTab fleet
             shoot ipad-02-vehicle light -initialTab fleet -demoScreen vehicle
             shoot ipad-03-checklist light -initialTab fleet -demoScreen checklist
             shoot ipad-04-defects light -initialTab defects -expandGroups YES

@@ -84,11 +84,19 @@ struct PhotoAttachmentControls: View {
                         Button {
                             showingCamera = true
                         } label: {
-                            Label("Take Photo", systemImage: "camera")
+                            Label {
+                                Text("Take Photo")
+                            } icon: {
+                                Image(systemName: "camera").foregroundStyle(Color.secondary)
+                            }
                         }
                     }
                     PhotosPicker(selection: $libraryItems, maxSelectionCount: maxCount - photoIds.count, matching: .images) {
-                        Label("Choose Photo", systemImage: "photo.on.rectangle")
+                        Label {
+                            Text("Choose Photo")
+                        } icon: {
+                            Image(systemName: "photo.on.rectangle").foregroundStyle(Color.secondary)
+                        }
                     }
                 }
                 .buttonStyle(.borderless)
