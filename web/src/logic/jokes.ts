@@ -28,7 +28,7 @@ export const JOKES = [
   "Chuck Norris doesn't sharpen his chainsaw. He shows it his beard.",
   "Chuck Norris doesn't cut down trees. He asks them to lie down.",
   "Chuck Norris still has every 10 mm socket he ever bought.",
-  "Bolts ask Chuck Norris how tight he'd like them.",
+  "Bolts don't need nuts when Chuck Norris puts them on. They're too afraid to come off.",
   "Traffic cones stand up straighter when Chuck Norris drives by.",
   "Chuck Norris's odometer doesn't count miles. It counts victories.",
   "Chuck Norris backs up a trailer by telling it where to go.",
