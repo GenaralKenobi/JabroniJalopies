@@ -56,6 +56,15 @@ export const JOKES = [
   "When Chuck Norris honks, the whole highway apologizes.",
 ];
 
+/**
+ * Known to have nothing open: from the loaded defects, or the summary's count when they aren't loaded.
+ * False when neither says, so no joke shows while problems are still loading.
+ */
+export function nothingOpen(loaded: unknown[] | undefined, count: number | undefined): boolean {
+  if (!loaded) return count != null && count <= 0;
+  return !loaded.length && (count ?? 0) <= 0;
+}
+
 /** Kept when signing out, as on the iPhone. */
 export const JOKES_OFF_KEY = 'jokesOff';
 const POSITION_KEY = 'jokePosition';

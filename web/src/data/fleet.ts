@@ -1,3 +1,4 @@
+import { nothingOpen } from '../logic/jokes';
 import {
   deleteField, doc, getDocFromServer, limit, onSnapshot, orderBy, query, updateDoc, waitForPendingWrites, where, type Query, type Unsubscribe,
 } from 'firebase/firestore';
@@ -225,14 +226,19 @@ export class FleetStore extends Observable {
     return [item.name || item.type, truck ? vehicleName(truck) : undefined].filter(Boolean).join(' · ');
   }
 
-  /** Nothing open on this truck or the saws and ropes on it, including problems that haven't loaded yet. */
+  /** The list of saws and ropes has arrived, so none with a problem is still missing. */
+  private get equipmentLoaded(): boolean {
+    return this.equipmentListeners.size > 0 && [...this.equipmentListeners.keys()].every((k) => this.equipmentByQuery.has(k));
+  }
+
+  /** Nothing open on this truck or the saws and ropes on it. False while that isn't known yet. */
   hasNoOpenDefectsOn(vehicle: Vehicle): boolean {
-    return !this.openDefects[vehicle.id]?.length && !((vehicle.summary?.openDefects ?? 0) > 0)
+    return this.equipmentLoaded && nothingOpen(this.openDefects[vehicle.id], vehicle.summary?.openDefects)
       && this.equipment.every((e) => e.vehicleId !== vehicle.id || this.isClear(e));
   }
 
   private isClear(item: Equipment): boolean {
-    return !this.equipmentDefects[item.id]?.length && !((item.summary?.openDefects ?? 0) > 0);
+    return nothingOpen(this.equipmentDefects[item.id], item.summary?.openDefects);
   }
 
   /** Nothing open anywhere this person can see. */

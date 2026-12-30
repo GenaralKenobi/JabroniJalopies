@@ -28,6 +28,14 @@ struct JokesTests {
         #expect(Jokes.ofTheDay(morning, calendar: calendar) != Jokes.ofTheDay(tomorrow, calendar: calendar))
     }
 
+    @Test func nothingIsAllClearUntilItsKnown() {
+        #expect(!VehicleSummaries.nothingOpen(loaded: nil, count: nil))
+        #expect(!VehicleSummaries.nothingOpen(loaded: nil, count: 2))
+        #expect(!VehicleSummaries.nothingOpen(loaded: [], count: 1))
+        #expect(VehicleSummaries.nothingOpen(loaded: nil, count: 0))
+        #expect(VehicleSummaries.nothingOpen(loaded: [], count: nil))
+    }
+
     @Test func onUntilTurnedOff() {
         let defaults = defaults()
         #expect(Jokes.isOn(defaults))

@@ -175,15 +175,20 @@ final class FleetModel {
         }
     }
 
-    /// Nothing open on this truck or the saws and ropes on it, including problems that haven't loaded yet.
+    /// The list of saws and ropes has arrived, so none with a problem is still missing.
+    private var equipmentLoaded: Bool {
+        !equipmentListeners.isEmpty && equipmentListeners.keys.allSatisfy { equipmentByQuery[$0] != nil }
+    }
+
+    /// Nothing open on this truck or the saws and ropes on it. False while that isn't known yet.
     func hasNoOpenDefects(on vehicle: Vehicle) -> Bool {
         let id = vehicle.id ?? ""
-        return (openDefects[id] ?? []).isEmpty && (vehicle.summary?.openDefects ?? 0) <= 0
+        return equipmentLoaded && VehicleSummaries.nothingOpen(loaded: openDefects[id], count: vehicle.summary?.openDefects)
             && equipment.allSatisfy { $0.vehicleId != id || hasNoOpenDefects(on: $0) }
     }
 
     private func hasNoOpenDefects(on item: Equipment) -> Bool {
-        (equipmentDefects[item.id ?? ""] ?? []).isEmpty && (item.summary?.openDefects ?? 0) <= 0
+        VehicleSummaries.nothingOpen(loaded: equipmentDefects[item.id ?? ""], count: item.summary?.openDefects)
     }
 
     /// Nothing open anywhere this person can see.
