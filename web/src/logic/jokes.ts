@@ -18,6 +18,14 @@ export const JOKES = [
   "Chuck Norris can build a snowman out of rain.",
   "Chuck Norris makes onions cry.",
   "Chuck Norris's keyboard has no Ctrl key. He's always in control.",
+  "Chuck Norris once kicked a horse in the chin. Its descendants are called giraffes.",
+  "Chuck Norris doesn't read books. He stares them down until he gets the information he wants.",
+  "Chuck Norris can kill two stones with one bird.",
+  "Chuck Norris can cut a hot knife with butter.",
+  "When Chuck Norris was born, he drove his mom home from the hospital.",
+  "A police officer once pulled Chuck Norris over. The officer left with a warning.",
+  "Chuck Norris can do a wheelie on a unicycle.",
+  "Chuck Norris's calendar goes straight from March 31 to April 2. Nobody fools Chuck Norris.",
   // Written for the crew
   "Chuck Norris doesn't check the oil. The oil checks in with him.",
   "Chuck Norris's truck has no check engine light. It wouldn't dare.",
@@ -34,6 +42,18 @@ export const JOKES = [
   "Chuck Norris backs up a trailer by telling it where to go.",
   "Chuck Norris doesn't use GPS. Roads go where he's going.",
   "When Chuck Norris changes the oil, it comes out cleaner.",
+  "Flat tires inflate themselves when Chuck Norris looks at them.",
+  "Chuck Norris doesn't pay for gas. The pump tips him.",
+  "Deer look both ways for Chuck Norris.",
+  "Red lights turn green when they see Chuck Norris coming.",
+  "Chuck Norris never backs up. The world moves forward.",
+  "Rust has never touched Chuck Norris's truck. It knows better.",
+  "Mud washes itself off Chuck Norris's truck.",
+  "Stumps pull themselves out when Chuck Norris pulls up.",
+  "Branches jump into the chipper when Chuck Norris points.",
+  "Ropes untangle themselves when Chuck Norris picks them up.",
+  "Chuck Norris's coffee stays hot all day. It's scared to cool off.",
+  "When Chuck Norris honks, the whole highway apologizes.",
 ];
 
 /** Kept when signing out, as on the iPhone. */
