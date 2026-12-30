@@ -6,6 +6,7 @@ import { signal } from './data/signal';
 import { useObservable } from './data/store';
 import type { FleetStore } from './data/fleet';
 import { ErrorToast, LoadingScreen } from './ui/kit';
+import { useReopenForm } from './ui/useKeptForm';
 import { isMinorDefect } from './logic/model';
 import { SignInPage, VerifyEmailPage } from './pages/Auth';
 import { FleetPickerPage } from './pages/Fleets';
@@ -74,6 +75,7 @@ function Main() {
   const fleet = useObservable(session.fleet!);
   const defectsBadge = fleet.allOpenDefects.filter((e) => !isMinorDefect(e.defect)).length + (fleet.isManager ? fleet.allPendingServices.length + fleet.allPendingLengthChanges.length : 0);
   useOfflineCopy(fleet);
+  useReopenForm(fleet);
   if (!fleet.ready) return <LoadingScreen waitingFor={fleet.waitingFor} />;
   return (
     <div className="app">
