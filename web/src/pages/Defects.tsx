@@ -305,8 +305,7 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const saving = useUnsavedChanges(useChanged([title, details, pickedId, Object.keys(photos).length]));
   const unsafeAllowed = owner.kind === 'vehicle' || fleet.isManager || equipment?.type !== 'rope';
-  void location;
-  const sent = useKeptForm(fleet, { title, details, priority, ...(quick ? { truck: pickedId } : {}) }, (saved) => {
+  const sent = useKeptForm(fleet, { title, details, priority, truck: pickedId }, (saved) => {
     if (saved.title != null) setTitle(saved.title);
     if (saved.details != null) setDetails(saved.details);
     if (saved.priority != null) setPriority(saved.priority as DefectPriority);
