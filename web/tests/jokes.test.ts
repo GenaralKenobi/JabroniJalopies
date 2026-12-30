@@ -10,5 +10,6 @@ test('the app and the website tell the same jokes', () => {
 
 test('the joke of the day lasts all day, then changes', () => {
   expect(jokeOfTheDay(new Date(2027, 0, 4, 1))).toBe(jokeOfTheDay(new Date(2027, 0, 4, 23)));
+  expect(jokeOfTheDay(new Date(2027, 0, 4, 1))).toBe(JOKES[20822 % JOKES.length]); // same as the app
   expect(jokeOfTheDay(new Date(2027, 0, 4, 1))).not.toBe(jokeOfTheDay(new Date(2027, 0, 5, 1)));
 });

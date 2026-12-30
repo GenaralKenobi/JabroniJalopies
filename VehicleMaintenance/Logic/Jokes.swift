@@ -67,10 +67,13 @@ enum Jokes {
         defaults.object(forKey: preferenceKey) as? Bool ?? true
     }
 
-    /// The same joke all day, a different one tomorrow.
+    /// The same joke all day, a different one tomorrow. The website shows the same one.
     static func ofTheDay(_ date: Date = .now, calendar: Calendar = .current) -> String {
-        let day = calendar.dateComponents([.day], from: Date(timeIntervalSinceReferenceDate: 0), to: date).day ?? 0
-        return all[abs(day) % all.count]
+        // Count whole days by the date on the phone's calendar, so it changes at midnight here.
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        let today = utc.date(from: calendar.dateComponents([.year, .month, .day], from: date)) ?? date
+        return all[Int(today.timeIntervalSince1970 / 86_400) % all.count]
     }
 
     /// Goes through the whole list before repeating. Each phone starts at a random place.

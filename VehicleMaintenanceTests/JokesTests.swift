@@ -24,6 +24,7 @@ struct JokesTests {
         let night = calendar.date(from: DateComponents(year: 2027, month: 1, day: 4, hour: 23))!
         let tomorrow = calendar.date(from: DateComponents(year: 2027, month: 1, day: 5, hour: 1))!
         #expect(Jokes.ofTheDay(morning, calendar: calendar) == Jokes.ofTheDay(night, calendar: calendar))
+        #expect(Jokes.ofTheDay(morning, calendar: calendar) == Jokes.all[20822 % Jokes.all.count])
         #expect(Jokes.ofTheDay(morning, calendar: calendar) != Jokes.ofTheDay(tomorrow, calendar: calendar))
     }
 
