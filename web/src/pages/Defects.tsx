@@ -11,7 +11,6 @@ import {
 import { docData } from '../data/convert';
 import { P } from '../data/paths';
 import { processPhoto } from '../data/photos';
-import { justReported } from '../data/justReported';
 import { notices } from '../data/store';
 import { useKeptForm } from '../ui/useKeptForm';
 import { dayAndTime, defectCounts, formatCurrency, formatDistance, formatFeet, shortDate } from '../logic/logic';
@@ -364,7 +363,7 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
           reportDefect(fleet, owner, title, details, priority, photos);
           sent();
           saving();
-          if (quick) justReported.show(owner.id, title.trim());
+          if (quick) notices.show(`Reported on ${fleet.context(owner)}: ${title.trim()}`);
           else notices.show(fleet.isManager ? `Reported: ${title.trim()}` : `Reported to your manager: ${title.trim()}`);
           navigate(-1);
         }}>Report Problem</button>

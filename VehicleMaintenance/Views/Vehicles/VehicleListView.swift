@@ -8,8 +8,6 @@ struct VehicleListView: View {
     @State private var showingAddVehicle = false
     @State private var showingFleets = false
     @State private var showingQuickDefect = false
-    /// Confirms which truck a Quick Defect went to, for a few seconds.
-    @State private var reportedMessage: String?
     @State private var searchText = ""
     @State private var didOpenDemoScreen = false
 
@@ -32,9 +30,6 @@ struct VehicleListView: View {
                     emptyState
                 } else {
                     List {
-                        if searchText.trimmed.isEmpty {
-                            quickDefectSection
-                        }
                         let yours = searchText.trimmed.isEmpty ? fleet.yourVehicles : []
                         if !yours.isEmpty {
                             Section(yours.count == 1 ? "Your Truck" : "Your Trucks") { rows(yours) }
@@ -45,6 +40,10 @@ struct VehicleListView: View {
                         } header: {
                             if !yours.isEmpty { Text("All Other Vehicles") }
                         }
+                    }
+                    // Floats above the tabs, within reach of a thumb, so the trucks start at the top.
+                    .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+                        if searchText.trimmed.isEmpty { quickDefectButton }
                     }
                     .searchable(text: $searchText, prompt: "Search vehicles")
                 }
@@ -79,14 +78,7 @@ struct VehicleListView: View {
                 VehicleFormView()
             }
             .sheet(isPresented: $showingQuickDefect) {
-                ReportDefectView(owner: nil) { owner, title in
-                    reportedMessage = "Reported on \(fleet.context(for: owner)): \(title)"
-                }
-            }
-            .task(id: reportedMessage) {
-                guard reportedMessage != nil else { return }
-                try? await Task.sleep(for: .seconds(9))
-                if !Task.isCancelled { reportedMessage = nil }
+                ReportDefectView(owner: nil)
             }
             .sheet(isPresented: $showingFleets) {
                 NavigationStack {
@@ -109,25 +101,20 @@ struct VehicleListView: View {
         }
     }
 
-    private var quickDefectSection: some View {
-        Section {
-            Button {
-                showingQuickDefect = true
-            } label: {
-                Label("Quick Defect", systemImage: "exclamationmark.triangle.fill").labelStyle(.tight)
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent)
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-        } footer: {
-            if let reportedMessage {
-                Label(reportedMessage, systemImage: "checkmark.circle.fill").labelStyle(.tight)
-                    .foregroundStyle(Color.green)
-            }
+    private var quickDefectButton: some View {
+        Button {
+            showingQuickDefect = true
+        } label: {
+            Label("Quick Defect", systemImage: "exclamationmark.triangle.fill").labelStyle(.tight)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 4)
         }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
     }
 
     @ViewBuilder

@@ -229,6 +229,13 @@ input::placeholder, textarea::placeholder { color: var(--secondary); opacity: 1;
 .tabbar a.active .ico { color: var(--accent); }
 .tabbar .tab-badge { position: absolute; top: 0; left: 55%; background: #c92a1f; color: #fff; font-size: 11px; font-weight: 700; border-radius: 999px; min-width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; padding: 0 5px; }
 
+/* Quick Defect on the home screen: above the tabs, within reach of a thumb, so the trucks start at the top. */
+.btn.floating {
+  position: fixed; right: max(16px, calc(50% - 344px)); bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 15;
+  width: auto; padding: 12px 18px; font-size: 15px; border-radius: 999px; box-shadow: 0 4px 16px rgba(0,0,0,0.22);
+}
+.app:has(.btn.floating) { padding-bottom: calc(146px + env(safe-area-inset-bottom)); }
+
 /* ---------- Misc ---------- */
 .thumb { width: 52px; height: 52px; border-radius: 10px; object-fit: cover; flex: none; background: var(--field); display: flex; align-items: center; justify-content: center; font-size: 24px; color: var(--secondary); }
 .photos { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 16px; }
@@ -286,7 +293,7 @@ input::placeholder, textarea::placeholder { color: var(--secondary); opacity: 1;
 @media print {
   @page { margin: 0.75in; }
   html, body { background: #fff !important; }
-  .print-toolbar, .tabbar { display: none !important; }
+  .print-toolbar, .tabbar, .btn.floating { display: none !important; }
   .print-page { padding: 0; max-width: none; min-height: 0; }
   .print-sheet { break-after: page; page-break-after: always; }
   .print-sheet:last-child { break-after: auto; page-break-after: auto; }

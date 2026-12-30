@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Banner, Chevron, Empty, OfflineBanner, Page, Section, Spinner, useFleet } from '../ui/kit';
 import { Icon } from '../ui/icons';
@@ -6,7 +6,6 @@ import { ConditionBadge, DueBadge, EquipmentBadge, OverdueBadge, VehicleThumb, v
 import { formatDistance, relativeTime, sameDay, summaryReminderStatus } from '../logic/logic';
 import { moveNoticeTitle, vehicleName, yearMakeModel, type Vehicle } from '../logic/model';
 import { photoQueue } from '../data/photos';
-import { justReported } from '../data/justReported';
 import { useObservable } from '../data/store';
 
 export function FleetListPage() {
@@ -23,15 +22,11 @@ export function FleetListPage() {
       actions={fleet.isManager ? <Link className="btn small secondary" to="/v/new"><Icon name="add" /> Add Vehicle</Link> : undefined}>
       <OfflineBanner />
       <MovedItemsBanner />
-      <JustReportedBanner />
       {vehicles.length > 1 && (
         <div className="search">
           <Icon name="search" size={18} />
           <input type="search" placeholder="Search vehicles" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search vehicles" />
         </div>
-      )}
-      {vehicles.length > 0 && !query && (
-        <Section plain><Link className="btn" to="/report"><Icon name="warning" />Quick Defect</Link></Section>
       )}
       {photoQueue.pending.length > 0 && (
         <Banner color="blue" icon="camera">{photoQueue.pending.length} photo{photoQueue.pending.length === 1 ? '' : 's'} waiting to upload. {photoQueue.lastError ?? ''}</Banner>
@@ -45,6 +40,7 @@ export function FleetListPage() {
           {yours.length > 0 && <Section header={yours.length === 1 ? 'Your Truck' : 'Your Trucks'}>{yours.map((v) => <VehicleRow key={v.id} vehicle={v} />)}</Section>}
           {others.length > 0 && <Section header={yours.length ? 'All Other Vehicles' : undefined}>{others.map((v) => <VehicleRow key={v.id} vehicle={v} />)}</Section>}
           {query && !found.length && <Empty icon="search" title="No Matches">No vehicle has “{search.trim()}” in its name, make, model or plate.</Empty>}
+          {!query && <Link className="btn floating" to="/report"><Icon name="warning" size={18} />Quick Defect</Link>}
         </>
       )}
     </Page>
@@ -74,24 +70,6 @@ function VehicleRow({ vehicle: v }: { vehicle: Vehicle }) {
       </span>
       <Chevron />
     </Link>
-  );
-}
-
-/** Confirms a Quick Defect report, with a link to the truck it went to. */
-function JustReportedBanner() {
-  const fleet = useFleet();
-  const { report } = useObservable(justReported);
-  const vehicle = report && fleet.vehicle(report.vehicleId);
-  useEffect(() => {
-    if (!report) return;
-    const timer = setTimeout(() => justReported.clear(), 9000);
-    return () => clearTimeout(timer);
-  }, [report]);
-  if (!vehicle) return null;
-  return (
-    <div role="status">
-      <Banner color="green" icon="checked" action={<Link to={`/v/${vehicle.id}`}>View</Link>}>Reported on {vehicleName(vehicle)}: {report.title}</Banner>
-    </div>
   );
 }
 

@@ -321,8 +321,6 @@ struct ReportDefectView: View {
     /// Whether this person may mark it unsafe / do not use.
     var allowUnsafe = true
     var unsafeLabel = "Unsafe to drive"
-    /// Called after a report is saved, with the truck or equipment it went to and its title.
-    var onReported: (DefectOwner, String) -> Void = { _, _ in }
 
     @Environment(FleetModel.self) private var fleet
     @Environment(\.dismiss) private var dismiss
@@ -431,9 +429,9 @@ struct ReportDefectView: View {
                             try fleet.reportDefect(owner: reportOwner, title: title, details: details,
                                                    priority: allowUnsafe || priority != .unsafe ? priority : .immediately,
                                                    photos: photos.filter { photoIds.contains($0.key) })
-                            onReported(reportOwner, title.trimmed)
-                            // Quick Defect confirms on the home screen, with the truck's name.
-                            if owner != nil {
+                            if owner == nil {
+                                NoticeCenter.shared.show("Reported on \(fleet.context(for: reportOwner)): \(title.trimmed)")
+                            } else {
                                 NoticeCenter.shared.show("\(fleet.isManager ? "Reported" : "Reported to your manager"): \(title.trimmed)")
                             }
                             dismiss()
