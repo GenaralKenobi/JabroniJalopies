@@ -91,7 +91,14 @@ private struct ReceiptReviewView: View {
                 servicesSection
                 decisionSection
             }
-            if let lines = receipt.result?.lineItems, !lines.isEmpty { linesSection(lines) }
+            if let lines = receipt.result?.lineItems, !lines.isEmpty {
+                if hasJobs {
+                    if !showsForm { jobsSection(lines) }
+                    sharedSection(lines)
+                } else {
+                    linesSection(lines)
+                }
+            }
         }
         .readableWidth()
         .dismissesKeyboardOnScroll()
@@ -258,7 +265,11 @@ private struct ReceiptReviewView: View {
         let costs = ReceiptReview.costs(of: draft.jobs, lines: lines, total: NumberParsing.decimal(draft.total))
         return Section {
             ForEach($draft.jobs) { $job in
-                jobRow($job, cost: costs[job.id], items: ReceiptReview.itemsText(job, lines: lines))
+                jobRow($job, cost: costs[job.id])
+                if !job.lines.isEmpty {
+                    DisclosureGroup("Parts and Labor") { jobLines(job, lines: lines, cost: costs[job.id]) }
+                        .font(.subheadline)
+                }
             }
             Menu {
                 ForEach(addable) { type in
@@ -276,7 +287,7 @@ private struct ReceiptReviewView: View {
         }
     }
 
-    private func jobRow(_ job: Binding<ReceiptDraft.Job>, cost: Double?, items: String) -> some View {
+    private func jobRow(_ job: Binding<ReceiptDraft.Job>, cost: Double?) -> some View {
         let value = job.wrappedValue
         let name = value.services.isEmpty ? value.title : value.services.map(\.displayName).joined(separator: ", ")
         return HStack(alignment: .top, spacing: 12) {
@@ -286,7 +297,6 @@ private struct ReceiptReviewView: View {
                 } else {
                     ForEach(value.services) { type in Label(type.displayName, systemImage: type.symbolName) }
                 }
-                if !items.isEmpty { Text(items).font(.caption).foregroundStyle(Color.secondary) }
                 if value.included, value.services.contains(where: hasReminder) {
                     Text("Resets its reminder").font(.caption).foregroundStyle(Color.secondary)
                 }
@@ -332,27 +342,98 @@ private struct ReceiptReviewView: View {
         }
     }
 
-    private func linesSection(_ lines: [ReceiptLine]) -> some View {
-        Section("Everything on the Receipt") {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(line.description ?? "Couldn't read this line")
-                        let details = lineDetails(line)
-                        if !details.isEmpty { Text(details).font(.caption).foregroundStyle(Color.secondary) }
-                    }
-                    Spacer(minLength: 8)
-                    if let amount = line.amount {
-                        Text(Formatting.currency(amount)).monospacedDigit()
-                    } else {
-                        Text("Check").foregroundStyle(.orange)
+    private var hasJobs: Bool { !(receipt.result?.jobs ?? []).isEmpty }
+
+    /// Each job with its cost. Tapping one opens the parts and labor behind it.
+    private func jobsSection(_ lines: [ReceiptLine]) -> some View {
+        // From the receipt as it was read, so it doesn't change with what someone types.
+        let jobs = ReceiptReview.draft(from: receipt.result, currentReading: vehicle.odometer).jobs
+        let costs = ReceiptReview.costs(of: jobs, lines: lines, total: receipt.result?.total)
+        return Section {
+            ForEach(jobs) { job in
+                if job.lines.isEmpty {
+                    Text(jobName(job))
+                } else {
+                    DisclosureGroup {
+                        jobLines(job, lines: lines, cost: costs[job.id])
+                    } label: {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(jobName(job))
+                            Spacer(minLength: 8)
+                            if let cost = costs[job.id] { Text(Formatting.currency(cost)).monospacedDigit() }
+                        }
                     }
                 }
-                .font(.subheadline)
             }
-            if let tax = receipt.result?.tax { LabeledContent("Tax", value: Formatting.currency(tax)) }
-            if let total = receipt.result?.total { LabeledContent("Total", value: Formatting.currency(total)).font(.headline) }
+        } header: {
+            Text("Jobs on the Receipt")
+        } footer: {
+            Text("Tap a job to see its parts and labor. If a manager corrected anything, the service history has the corrected version.")
         }
+    }
+
+    private func jobName(_ job: ReceiptDraft.Job) -> String {
+        if !job.title.isEmpty { return job.title }
+        return job.services.isEmpty ? "Other work" : job.services.map(\.displayName).joined(separator: ", ")
+    }
+
+    @ViewBuilder
+    private func jobLines(_ job: ReceiptDraft.Job, lines: [ReceiptLine], cost: Double?) -> some View {
+        let own = job.lines.filter(lines.indices.contains).map { lines[$0] }
+        ForEach(Array(own.enumerated()), id: \.offset) { _, line in lineRow(line) }
+        if let cost {
+            let share = cost - own.compactMap(\.amount).reduce(0, +)
+            if abs(share) >= 0.005 {
+                HStack {
+                    Text("Share of tax and fees")
+                    Spacer(minLength: 8)
+                    Text(Formatting.currency(share)).monospacedDigit()
+                }
+                .font(.subheadline)
+                .foregroundStyle(Color.secondary)
+            }
+        }
+    }
+
+    /// What isn't part of any one job, then the total.
+    private func sharedSection(_ lines: [ReceiptLine]) -> some View {
+        let used = Set((receipt.result?.jobs ?? []).flatMap { $0.lines ?? [] })
+        let shared = lines.indices.filter { !used.contains($0) }.map { lines[$0] }
+        return Section("Whole Visit") {
+            ForEach(Array(shared.enumerated()), id: \.offset) { _, line in lineRow(line) }
+            totalRows
+        }
+    }
+
+    /// Receipts whose lines weren't sorted into jobs.
+    private func linesSection(_ lines: [ReceiptLine]) -> some View {
+        Section("Everything on the Receipt") {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in lineRow(line) }
+            totalRows
+        }
+    }
+
+    @ViewBuilder
+    private var totalRows: some View {
+        if let tax = receipt.result?.tax { LabeledContent("Tax", value: Formatting.currency(tax)) }
+        if let total = receipt.result?.total { LabeledContent("Total", value: Formatting.currency(total)).font(.headline) }
+    }
+
+    private func lineRow(_ line: ReceiptLine) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line.description ?? "Couldn't read this line")
+                let details = lineDetails(line)
+                if !details.isEmpty { Text(details).font(.caption).foregroundStyle(Color.secondary) }
+            }
+            Spacer(minLength: 8)
+            if let amount = line.amount {
+                Text(Formatting.currency(amount)).monospacedDigit()
+            } else {
+                Text("Check").foregroundStyle(.orange)
+            }
+        }
+        .font(.subheadline)
     }
 
     private func lineDetails(_ line: ReceiptLine) -> String {

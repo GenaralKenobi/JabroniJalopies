@@ -162,7 +162,7 @@ struct ServiceRecordFormView: View {
             NavigationLink {
                 ReceiptDetailView(vehicleId: vehicle.id ?? "", receiptId: receipt.id ?? "")
             } label: {
-                Label("Every Item and Price", systemImage: "list.bullet.rectangle")
+                Label("Jobs and Prices", systemImage: "list.bullet.rectangle")
             }
         }
     }
