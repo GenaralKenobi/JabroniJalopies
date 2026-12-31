@@ -1,6 +1,7 @@
 name: Allow fleet creation
 
 # Only accounts on the fleet-creator list can create fleets; everyone else joins by invite.
+# Pick "see crash reports" to get app crash reports (only the app's owner should).
 # Run this with your own account's email to allow yourself (create the account first).
 # This repository is public, so the email is hidden from the run's log.
 
@@ -10,6 +11,12 @@ on:
       email:
         description: "The account's email"
         required: true
+      permission:
+        description: "What to allow"
+        required: true
+        default: create fleets
+        type: choice
+        options: [create fleets, see crash reports]
       action:
         description: "allow or remove"
         required: true
@@ -26,6 +33,7 @@ jobs:
       SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
       CREATOR_EMAIL: ${{ inputs.email }}
       CREATOR_ACTION: ${{ inputs.action }}
+      CREATOR_PERMISSION: ${{ inputs.permission }}
     steps:
       - name: Hide the email in logs
         run: echo "::add-mask::$CREATOR_EMAIL"

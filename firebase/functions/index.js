@@ -1,5 +1,6 @@
-// Four jobs: instant defect alerts, telling managers a scanned receipt was read (../receipts reads
-// them), and nightly copies to Dropbox and restoring from them (at the bottom).
+// Five jobs: instant defect alerts, telling managers a scanned receipt was read (../receipts reads
+// them), telling the app's owner about crash reports, and nightly copies to Dropbox and restoring from
+// them (at the bottom).
 //
 // Instant defect alerts: when a defect is reported on a vehicle or a chainsaw/rope,
 // send a push notification to the fleet's managers (except whoever reported it).
@@ -14,7 +15,7 @@ const { getFirestore } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
 const { getStorage } = require('firebase-admin/storage');
 const logger = require('firebase-functions/logger');
-const { buildAlert, buildReceiptAlert, isDeadTokenError, chunk } = require('./alerts');
+const { buildAlert, buildReceiptAlert, buildCrashAlert, isDeadTokenError, chunk } = require('./alerts');
 const { connectionRef, copyFleet, disconnected, requestAll } = require('./dropboxCopy');
 const { runRestore } = require('./restore');
 
@@ -22,15 +23,21 @@ initializeApp();
 
 const REGION = 'us-central1'; // keep next to the Firestore database
 
-/** The registered devices of the fleet's managers, other than `excludeUid`. */
-async function managerDevices(db, fleetId, excludeUid) {
-  const managers = await db.collection(`fleets/${fleetId}/members`).where('role', '==', 'manager').get();
-  const uids = managers.docs.map((doc) => doc.id).filter((uid) => uid !== excludeUid);
+/** Every registered phone of these people. */
+async function devicesOf(db, uids) {
   const snapshots = await Promise.all(uids.map((uid) => db.collection(`users/${uid}/devices`).get()));
   const devices = [];
   snapshots.forEach((snapshot, index) => {
     for (const doc of snapshot.docs) devices.push({ uid: uids[index], token: doc.get('token') || doc.id, ref: doc.ref });
   });
+  return { devices, snapshots };
+}
+
+/** The registered devices of the fleet's managers, other than `excludeUid`. */
+async function managerDevices(db, fleetId, excludeUid) {
+  const managers = await db.collection(`fleets/${fleetId}/members`).where('role', '==', 'manager').get();
+  const uids = managers.docs.map((doc) => doc.id).filter((uid) => uid !== excludeUid);
+  const { devices, snapshots } = await devicesOf(db, uids);
   // Explains a missing alert: no other managers, or managers whose phones never registered.
   logger.info('Alert recipients', {
     fleetId,
@@ -135,6 +142,20 @@ exports.onReceiptRead = onDocumentUpdated(
       receipt,
     });
     await send(devices, { title, body, data: { fleetId, vehicleId, receiptId, kind: 'receipt' } });
+  },
+);
+
+// Someone sent in a crash or an app problem: tell the app's owner (appOwners), whichever fleet it came from.
+exports.onCrashReport = onDocumentCreated(
+  { document: 'crashReports/{reportId}', region: REGION },
+  async (event) => {
+    const report = event.data?.data();
+    if (!report) return;
+    const db = getFirestore();
+    const owners = await db.collection('appOwners').get();
+    const { devices } = await devicesOf(db, owners.docs.map((doc) => doc.id));
+    const { title, body } = buildCrashAlert(report);
+    await send(devices, { title, body, data: { fleetId: 'app', reportId: event.params.reportId, kind: 'crashReport' } });
   },
 );
 
