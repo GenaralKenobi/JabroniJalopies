@@ -58,6 +58,8 @@ struct ServiceRecordFormView: View {
     @State private var confirmingDelete = false
     @State private var readingQuestion: String?
     @State private var errorMessage: String?
+    /// The scanned receipt this came from, if any (managers).
+    @State private var receipt: ScannedReceipt?
 
     init(vehicle: Vehicle, record: ServiceRecord? = nil, cost: Double? = nil) {
         self.vehicle = vehicle
@@ -115,6 +117,8 @@ struct ServiceRecordFormView: View {
                     }
                 }
 
+                if let receipt { receiptSection(receipt) }
+
                 Section("Notes") {
                     TextField("Parts used, warranty info…", text: $draft.notes, axis: .vertical)
                         .lineLimit(3...8)
@@ -131,6 +135,10 @@ struct ServiceRecordFormView: View {
                 }
             }
             .dismissesKeyboardOnScroll()
+            .task {
+                guard fleet.isManager, let id = original?.id, let vehicleId = vehicle.id else { return }
+                receipt = await fleet.receipt(forService: id, vehicleId: vehicleId)
+            }
             .navigationTitle(original == nil ? "Log Service" : "Edit Service")
             .navigationBarTitleDisplayMode(.inline)
             .protectsEdits(values, since: $snapshot)
@@ -149,6 +157,21 @@ struct ServiceRecordFormView: View {
                     if let original, let vehicleId = vehicle.id { fleet.delete(original, vehicleId: vehicleId) }
                     dismiss()
                 }
+            }
+        }
+    }
+
+    private func receiptSection(_ receipt: ScannedReceipt) -> some View {
+        Section("Receipt") {
+            NavigationLink {
+                ReceiptPDFView(path: receipt.pdfPath(fleetId: fleet.fleetId, vehicleId: vehicle.id ?? ""), title: receipt.title)
+            } label: {
+                Label("View Receipt", systemImage: "doc.text.magnifyingglass")
+            }
+            NavigationLink {
+                ReceiptDetailView(vehicleId: vehicle.id ?? "", receiptId: receipt.id ?? "")
+            } label: {
+                Label("Jobs and Prices", systemImage: "list.bullet.rectangle")
             }
         }
     }

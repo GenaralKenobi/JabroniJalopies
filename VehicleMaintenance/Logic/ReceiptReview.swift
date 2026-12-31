@@ -5,16 +5,32 @@ import Foundation
 struct ReceiptDraft: Equatable {
     enum Field: Hashable { case date, reading, shop, total }
 
+    /// One job to add to the history, unless the manager turns it off.
+    struct Job: Equatable, Identifiable {
+        var id: Int
+        var title = ""
+        /// Routine services it covers. Each resets its reminder. Empty for other work.
+        var services: [ServiceType] = []
+        /// Positions in the receipt's lines.
+        var lines: [Int] = []
+        var included = true
+    }
+
     var date: Date
     var reading: String
     var shop: String
     var total: String
-    /// Routine services done on this visit. Each resets its reminder.
-    var services: Set<ServiceType>
-    /// Any other work, in a few words. Empty for none.
+    var jobs: [Job]
+    /// Any work that isn't in `jobs`, in a few words. Empty for none.
     var otherWork: String
     /// Details that weren't on the receipt or couldn't be made out.
     var unclear: Set<Field>
+
+    var hasWork: Bool { jobs.contains(where: \.included) || !otherWork.trimmed.isEmpty }
+
+    mutating func add(_ type: ServiceType) {
+        jobs.append(Job(id: (jobs.map(\.id).max() ?? -1) + 1, services: [type]))
+    }
 }
 
 /// One service record to save from an approved receipt.
@@ -40,18 +56,31 @@ enum ReceiptReview {
         if shop.isEmpty { unclear.insert(.shop) }
         if result?.total == nil { unclear.insert(.total) }
 
-        let services = Set((result?.services ?? []).compactMap(ServiceType.init(rawValue:))).subtracting([.other])
+        let jobs = Self.jobs(in: result)
         return ReceiptDraft(
             date: date ?? now,
             reading: String(reading ?? currentReading),
             shop: shop,
             total: result?.total.map(amountText) ?? "",
-            services: services,
-            otherWork: services.isEmpty ? mainWork(result) : "",
+            jobs: jobs,
+            otherWork: jobs.isEmpty ? mainWork(result) : "",
             unclear: unclear)
     }
 
-    /// The receipt's biggest job, as a starting point when no routine service was found.
+    private static func jobs(in result: ReceiptResult?) -> [ReceiptDraft.Job] {
+        func types(_ values: [String]?) -> [ServiceType] {
+            let found = Set((values ?? []).compactMap(ServiceType.init(rawValue:)))
+            return ServiceType.allCases.filter { $0 != .other && found.contains($0) }
+        }
+        if let jobs = result?.jobs, !jobs.isEmpty {
+            return jobs.enumerated().map { index, job in
+                ReceiptDraft.Job(id: index, title: (job.title ?? "").trimmed, services: types(job.services), lines: job.lines ?? [])
+            }
+        }
+        return types(result?.services).enumerated().map { ReceiptDraft.Job(id: $0, services: [$1]) }
+    }
+
+    /// The receipt's biggest job, as a starting point when its lines weren't sorted into jobs.
     private static func mainWork(_ result: ReceiptResult?) -> String {
         let lines = result?.lineItems ?? []
         let labor = lines.filter { $0.category == "labor" }
@@ -91,22 +120,72 @@ enum ReceiptReview {
         return warnings
     }
 
-    /// The records to save: one per service, so each resets its own reminder, plus one for other work.
-    /// The receipt has one total, so it's saved once, never split or counted twice.
-    static func services(for draft: ReceiptDraft, total: Double?, invoiceNumber: String?) -> [PlannedService] {
-        let other = draft.otherWork.trimmed
-        var kinds: [(ServiceType, String)] = ServiceType.allCases.filter { draft.services.contains($0) }.map { ($0, "") }
-        if !other.isEmpty { kinds.insert((.other, other), at: 0) }
-
-        let invoice = (invoiceNumber ?? "").trimmed
-        let source = invoice.isEmpty ? "From a scanned receipt." : "From a scanned receipt, invoice \(invoice)."
-        return kinds.enumerated().map { index, kind in
-            var notes = source
-            if kinds.count > 1, total != nil {
-                notes += index == 0 ? " The cost is for the whole receipt."
-                    : " The cost is on \(kinds[0].1.isEmpty ? kinds[0].0.displayName : kinds[0].1)."
-            }
-            return PlannedService(serviceType: kind.0, title: kind.1, cost: index == 0 ? total : nil, notes: notes)
+    /// Each job's part of the receipt: its own lines, plus a share of whatever isn't in a job (tax, shop
+    /// fees, discounts) in proportion. They add up to the total exactly. Empty if no job has a price.
+    static func costs(of jobs: [ReceiptDraft.Job], lines: [ReceiptLine], total: Double?) -> [Int: Double] {
+        let own: [Double] = jobs.map { job in
+            job.lines.filter(lines.indices.contains).compactMap { lines[$0].amount }.reduce(0, +)
         }
+        let priced = own.map { max($0, 0) }.reduce(0, +)
+        guard priced > 0 else { return [:] }
+        let shared = total.map { $0 - own.reduce(0, +) } ?? 0
+        var cents: [Int] = own.map { amount in
+            let share = shared * max(amount, 0) / priced
+            return Int(((amount + share) * 100).rounded())
+        }
+        if let total, let largest = own.indices.max(by: { own[$0] < own[$1] }) {
+            cents[largest] += Int((total * 100).rounded()) - cents.reduce(0, +)
+        }
+        return Dictionary(uniqueKeysWithValues: zip(jobs.map(\.id), cents.map { Double($0) / 100 }))
+    }
+
+    /// What a job's lines were, without prices, because drivers can read a service's notes.
+    static func itemsText(_ job: ReceiptDraft.Job, lines: [ReceiptLine]) -> String {
+        job.lines.compactMap { index -> String? in
+            guard lines.indices.contains(index) else { return nil }
+            let line = lines[index]
+            var text = (line.description ?? "").trimmed
+            guard !text.isEmpty else { return nil }
+            if line.category != "labor", let quantity = line.quantity, quantity != 1 { text += " ×\(quantity.formatted())" }
+            if let number = line.partNumber?.trimmed, !number.isEmpty { text += " (\(number))" }
+            return text
+        }
+        .joined(separator: "; ")
+    }
+
+    /// The records to save: one per job, with its own cost. A job that covers several services gets a
+    /// record for each, so each resets its own reminder, and its cost is only on the first.
+    static func services(for draft: ReceiptDraft, result: ReceiptResult?, total: Double?) -> [PlannedService] {
+        let lines = result?.lineItems ?? []
+        let costs = Self.costs(of: draft.jobs, lines: lines, total: total)
+        let invoice = (result?.invoiceNumber ?? "").trimmed
+        let source = invoice.isEmpty ? "From a scanned receipt." : "From a scanned receipt, invoice \(invoice)."
+
+        var jobs = draft.jobs.filter(\.included)
+        let other = draft.otherWork.trimmed
+        if !other.isEmpty { jobs.insert(ReceiptDraft.Job(id: -1, title: other), at: 0) }
+
+        var planned: [PlannedService] = []
+        for job in jobs {
+            let items = itemsText(job, lines: lines)
+            for (index, type) in (job.services.isEmpty ? [.other] : job.services).enumerated() {
+                var notes = items.isEmpty ? source : "\(items).\n\(source)"
+                if index > 0 { notes += " Its cost is on \(job.services[0].displayName)." }
+                let title = type == .other ? (job.title.trimmed.isEmpty ? "Other work" : job.title.trimmed) : ""
+                let cost = index == 0 ? costs[job.id].flatMap { $0 == 0 ? nil : $0 } : nil
+                planned.append(PlannedService(serviceType: type, title: title, cost: cost, notes: notes))
+            }
+        }
+        // Nothing to split the total by, so it's saved once, on the first.
+        if costs.isEmpty, let total, !planned.isEmpty {
+            planned[0].cost = total
+            if planned.count > 1 {
+                let first = planned[0].title.isEmpty ? planned[0].serviceType.displayName : planned[0].title
+                for index in planned.indices {
+                    planned[index].notes += index == 0 ? " The cost is for the whole receipt." : " The cost is on \(first)."
+                }
+            }
+        }
+        return planned
     }
 }

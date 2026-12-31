@@ -669,3 +669,48 @@ describe('nightly Dropbox copy', () => {
     await assertFails(setDoc(doc(db('mia'), `fleets/${FLEET}/backups/dropbox`), { state: 'ok' }));
   });
 });
+
+describe('restoring from a copy', () => {
+  const path = `fleets/${FLEET}/restores/r1`;
+  const restore = (uid, more = {}) => ({ status: 'checking', fileName: 'Day 28.zip', requestedBy: uid, requestedByName: 'x', requestedAt: serverTimestamp(), ...more });
+  const confirm = (uid) => ({ status: 'confirmed', confirmedBy: uid, confirmedAt: serverTimestamp() });
+  const setStatus = (status) => env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), path), { status }));
+
+  it('lets a manager start one and confirm it once the server is ready, but never change the log', async () => {
+    const d = db('mia');
+    await assertSucceeds(setDoc(doc(d, path), restore('mia')));
+    await assertFails(updateDoc(doc(d, path), confirm('mia')));
+    await setStatus('ready');
+    await assertFails(updateDoc(doc(d, path), { ...confirm('mia'), requestedByName: 'Someone else' }));
+    await assertFails(updateDoc(doc(d, path), confirm('dan')));
+    await assertSucceeds(updateDoc(doc(d, path), confirm('mia')));
+    await setStatus('done');
+    await assertFails(updateDoc(doc(d, path), confirm('mia')));
+    await assertFails(deleteDoc(doc(d, path)));
+  });
+
+  it('refuses drivers, outsiders, someone else\'s name and skipping the check', async () => {
+    for (const uid of ['dan', 'olly']) {
+      await assertFails(setDoc(doc(db(uid), path), restore(uid)));
+      await assertFails(getDoc(doc(db(uid), path)));
+    }
+    await assertFails(setDoc(doc(db('mia'), path), restore('dan')));
+    await assertFails(setDoc(doc(db('mia'), path), restore('mia', { status: 'confirmed' })));
+    await assertFails(setDoc(doc(db('mia'), path), restore('mia', { undoOf: '../../other/restores/x' })));
+  });
+
+  it('keeps the uploaded copy private: managers send it, and only the list can be read', async () => {
+    const at = (uid, name) => ref(storage(uid), `${path}/${name}`);
+    const json = new Uint8Array([123, 125]);
+    const meta = { contentType: 'application/json' };
+    await assertFails(uploadBytes(at('dan', 'source.restore.json'), json, meta));
+    await assertSucceeds(uploadBytes(at('mia', 'source.restore.json'), json, meta));
+    await assertFails(uploadBytes(at('mia', 'source.restore.json'), json, meta));
+    await assertFails(getBytes(at('mia', 'source.restore.json')));
+    await assertFails(uploadBytes(at('mia', 'before.restore.json'), json, meta));
+    await assertFails(uploadBytes(at('mia', 'preview.restore.json'), json, meta));
+    await env.withSecurityRulesDisabled((c) => uploadBytes(ref(c.storage(), `${path}/preview.restore.json`), json, meta));
+    await assertSucceeds(getBytes(at('mia', 'preview.restore.json')));
+    await assertFails(getBytes(at('dan', 'preview.restore.json')));
+  });
+});

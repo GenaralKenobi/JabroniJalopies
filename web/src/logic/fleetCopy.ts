@@ -35,7 +35,7 @@ export interface Receipt {
   };
   flags?: { what: string; verdict: string; reason?: string }[];
   readAt?: Date;
-  /** The service records a manager's approval made. The first holds the receipt's total. */
+  /** The service records a manager's approval made. Their costs add up to the receipt's total. */
   serviceIds?: string[];
   reviewedByName?: string;
   reviewedAt?: Date;
@@ -123,7 +123,8 @@ export interface ReceiptFile extends CopyFile {
 /** What a manager approved (they may have corrected it, or typed it in by hand), otherwise what was read. */
 function receiptDetails({ services, costs }: VehicleRecords, r: Receipt) {
   const saved = (r.serviceIds ?? []).map((id) => services.find((s) => s.id === id)).filter((s): s is ServiceRecord => !!s);
-  const cost = costs.find((c) => r.serviceIds?.includes(c.id))?.amount;
+  const amounts = costs.filter((c) => r.serviceIds?.includes(c.id)).map((c) => c.amount ?? 0);
+  const cost = amounts.length ? Math.round(amounts.reduce((sum, amount) => sum + amount, 0) * 100) / 100 : undefined;
   const read = r.result;
   const printed = /^\d{4}-\d\d-\d\d$/.test(read?.date ?? '') ? read!.date! : undefined;
   return {
@@ -294,7 +295,8 @@ export function readme(fleetName: string, when: Date, s: CopySummary): string {
     '',
     ...(s.missingPhotos ? [`${plural(s.missingPhotos, 'file')} could not be downloaded. Make another copy to try again.`, ''] : []),
     ...(s.photosWanted && s.notUploaded ? [`${plural(s.notUploaded, 'photo')} had not finished uploading from someone's phone, so could not be included.`, ''] : []),
-    'This is a snapshot: it does not update, and it cannot be loaded back into the app.',
+    'This is a snapshot: it does not update.',
+    'To put records back: on the website, Settings > Data & Storage > Restore From a Copy.',
     'It includes names, emails, phone numbers and costs, so keep it somewhere private.',
     '',
   ].join('\r\n');
@@ -312,10 +314,11 @@ export function dropboxReadme(fleetName: string, when: Date): string {
     'Photos/          Photos of problems, in a folder per truck. New ones are added; none are removed.',
     'Receipts/        Scanned receipts as PDFs, in a folder per truck. New ones are added; none are removed.',
     'Daily Copies/    One zip per day for the last month, with the spreadsheets and every record with every field.',
-    '                 Look here for something that was deleted or changed by mistake.',
+    '                 Look here for something that was deleted or changed by mistake. To put it back in the app:',
+    '                 on the website, Settings > Data & Storage > Restore From a Copy.',
     'Monthly Copies/  The same, one per month, kept for good.',
     '',
-    'Changes made here do not go back into the app.',
+    'Changes made here do not go back into the app by themselves.',
     'It includes names, emails, phone numbers and costs, so be careful who you share this folder with.',
     '',
   ].join('\r\n');

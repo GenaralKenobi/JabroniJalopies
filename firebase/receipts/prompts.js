@@ -330,6 +330,43 @@ Check each one against the receipt itself. Reread the package terms, quantities,
 Reply with JSON matching this schema:
 {schema}`;
 
+// The fourth step has its own format, so the tested requests above stay exactly as they were.
+const SERVICE_TYPES = RECEIPT_SCHEMA.properties.services_performed.items.enum;
+const JOBS_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['jobs'],
+  properties: {
+    jobs: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['title', 'services', 'lines'],
+        properties: {
+          title: { type: 'string' },
+          services: { type: 'array', items: { type: 'string', enum: SERVICE_TYPES } },
+          lines: { type: 'array', items: { type: 'integer' } },
+        },
+      },
+    },
+  },
+};
+
+const JOBS = `These are the page(s) of one vehicle or equipment service receipt. Its charged lines were extracted as below, numbered from 0:
+
+{lines}
+
+These routine services were done on this visit: {services}
+
+Sort the lines into the separate jobs the shop did, so the truck's service history can show each job with its own cost.
+
+- A job is one repair, service or inspection: its labor together with the parts, fluids and tires used for it. If the receipt groups its lines into jobs (A, B, C or 1, 2, 3), follow that grouping, but split a group that covers clearly separate work.
+- List every job, including small ones and ones charged nothing. Donations, washes, and warranty or billing adjustments aren't jobs: leave their lines out.
+- title: what was done, in a few plain words a truck owner would use, such as "Replaced water pump". No prices, part numbers, names or addresses. If the whole paper is only an estimate or quote, the work wasn't done, so start every title with "Estimate:", such as "Estimate: replace water pump".
+- services: which of the routine services listed above this job did. Usually one or none. Use each service in one job only, and only services from that list.
+- lines: the line numbers that belong to the job. Use each line once. Put a fee or discount with a job only if it's clearly for that job. Leave out fees and discounts for the whole visit, such as shop supplies and freight: they are shared between the jobs afterwards.
+- Never guess at work the receipt doesn't show.
+
+Reply with JSON matching this schema:
+{schema}`;
+
 const NOTES = {
   extract: 'Put the receipt under "receipt" and leave "candidates" and "checks" as empty lists.',
   review: 'Put them under "candidates"; set "receipt" to null and leave "checks" as an empty list.',
@@ -360,4 +397,10 @@ function verifyPrompt(receipt, candidates) {
   return `${fill(VERIFY, { lines: numberedLines(receipt), candidates: listed, schema: JSON.stringify(VERIFY_SCHEMA, null, 1) })}\n\n${NOTES.verify}`;
 }
 
-module.exports = { MODEL, EFFORT, STEP_SCHEMA, extractPrompt, reviewPrompt, verifyPrompt };
+const jobsPrompt = (receipt) => fill(JOBS, {
+  lines: numberedLines(receipt),
+  services: (receipt.services_performed ?? []).join(', ') || 'none',
+  schema: JSON.stringify(JOBS_SCHEMA, null, 1),
+});
+
+module.exports = { MODEL, EFFORT, STEP_SCHEMA, JOBS_SCHEMA, jobsPrompt, extractPrompt, reviewPrompt, verifyPrompt };
