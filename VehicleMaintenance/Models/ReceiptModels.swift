@@ -54,6 +54,17 @@ struct ReceiptResult: Codable, Hashable {
     var total: Double?
     /// `ServiceType` values.
     var services: [String]?
+    /// The lines sorted into the jobs the shop did. Nil on receipts read before that existed.
+    var jobs: [ReceiptJob]?
+}
+
+/// One job on a receipt. Lines in no job, such as shop supplies, are for the whole visit.
+struct ReceiptJob: Codable, Hashable {
+    var title: String?
+    /// `ServiceType` values.
+    var services: [String]?
+    /// Positions in `lineItems`.
+    var lines: [Int]?
 }
 
 struct ReceiptLine: Codable, Hashable {
