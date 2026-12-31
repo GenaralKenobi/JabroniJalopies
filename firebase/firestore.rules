@@ -25,6 +25,8 @@ rules_version = '2';
 //     .../chains/inventory                       chain sizes + counts on this truck
 //     .../chainLogs/{id}                         used-chain-box and chains-added logs
 //     .../contents/{id}                          what's kept on the truck (managers + truck lead edit)
+//   appOwners/{uid}                              who gets app crash reports (set by the owner)
+//   crashReports/{id}                            app crashes and app problems people sent in
 //   receiptUsage/{fleetId}                       receipts read today (server only, no rules)
 //   fleets/{fleetId}/equipment/{equipmentId}     chainsaws and ropes (movable between trucks)
 //     .../defects/{id}                           equipment problems
@@ -177,6 +179,43 @@ service cloud.firestore {
     match /fleetCreators/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
+    }
+
+    // Accounts that get app crash reports (GitHub → Actions → "Allow fleet creation").
+    match /appOwners/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Sent from the app after a crash, or from Settings → Report an App Problem. Anyone signed
+    // in can send one; only the app's owner can read them, and nobody can change or delete one.
+    // Erased automatically after 6 months (expireAt).
+    match /crashReports/{reportId} {
+      allow read: if signedIn() && exists(/databases/$(database)/documents/appOwners/$(request.auth.uid));
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['kind', 'note', 'reportedBy', 'reportedByName', 'createdAt',
+          'receivedAt', 'expireAt', 'appVersion', 'osVersion', 'device', 'summary', 'log'])
+        && request.resource.data.reportedBy == request.auth.uid
+        && request.resource.data.kind in ['crash', 'problem']
+        && request.resource.data.reportedByName is string
+        && request.resource.data.reportedByName.size() <= 200
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 2000
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.receivedAt == request.time
+        && request.resource.data.expireAt is timestamp
+        && request.resource.data.expireAt < request.time + duration.value(200, 'd')
+        && request.resource.data.appVersion is string
+        && request.resource.data.appVersion.size() <= 100
+        && request.resource.data.osVersion is string
+        && request.resource.data.osVersion.size() <= 100
+        && request.resource.data.device is string
+        && request.resource.data.device.size() <= 100
+        && request.resource.data.get('summary', '') is string
+        && request.resource.data.get('summary', '').size() <= 1000
+        && request.resource.data.get('log', '') is string
+        && request.resource.data.get('log', '').size() <= 500000;
+      allow update, delete: if false;
     }
 
     match /fleets/{fleetId} {

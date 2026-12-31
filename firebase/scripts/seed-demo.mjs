@@ -421,6 +421,18 @@ async function main() {
     await chainLog('usedBox', 1, 'driver-ana', 'Ana Lima', [chainItem(16, { dull: 1 }), chainItem(18, { dull: 2 })]);
     await chainLog('usedBox', 2, 'driver-dan', 'Dan Okafor', [chainItem(18, { dull: 2, discarded: 1 }), chainItem(20, { discarded: 1 })]);
 
+    await set(`appOwners/${uid}`, { addedAt: daysAgo(400) });
+    await set('crashReports/crash-1', {
+      kind: 'crash', note: 'Adding a photo to a checklist', reportedBy: 'driver-dan', reportedByName: 'Dan Okafor',
+      createdAt: daysAgo(0, 7), receivedAt: daysAgo(0, 7), expireAt: yearsFromNow(1), appVersion: '1.3 (30.1)',
+      osVersion: 'iOS 27.3', device: 'iPhone17,1', summary: 'Exception type 6, code 1, signal 5', log: '{}',
+    });
+    await set('crashReports/problem-1', {
+      kind: 'problem', note: 'The Upcoming tab was stuck loading', reportedBy: 'driver-ana', reportedByName: 'Ana Lima',
+      createdAt: daysAgo(2, 15), receivedAt: daysAgo(2, 15), expireAt: yearsFromNow(1), appVersion: '1.3 (30.1)',
+      osVersion: 'iOS 26.4', device: 'iPhone15,4',
+    });
+
     await set('invites/invite-sam', {
       fleetId: 'demo-fleet', fleetName: 'Acme Delivery', email: 'sam.new@demo.test', role: 'driver',
       invitedBy: uid, invitedByName: mia, createdAt: daysAgo(1), status: 'pending',

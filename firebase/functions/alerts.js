@@ -47,6 +47,14 @@ function buildReceiptAlert({ vehicleName, receipt }) {
   return { title: clip(`Receipt ready to review: ${truck}`, 80), body: clip(parts.join(' · '), MAX_BODY) };
 }
 
+/** Tells the app's owner that someone sent in a crash or an app problem. */
+function buildCrashAlert(report) {
+  const title = report?.kind === 'crash' ? 'The app crashed' : 'App problem reported';
+  const parts = [clip(report?.note, 90), `From ${clip(report?.reportedByName, 40) || 'someone'}`];
+  if (report?.appVersion) parts.push(`version ${clip(report.appVersion, 20)}`);
+  return { title, body: clip(parts.filter(Boolean).join(' · '), MAX_BODY) };
+}
+
 /** FCM errors that mean a token will never work again, so it can be forgotten. */
 const DEAD_TOKEN_CODES = new Set([
   'messaging/registration-token-not-registered',
@@ -64,4 +72,4 @@ function chunk(list, size = 500) {
   return groups;
 }
 
-module.exports = { buildAlert, buildReceiptAlert, isDeadTokenError, chunk };
+module.exports = { buildAlert, buildReceiptAlert, buildCrashAlert, isDeadTokenError, chunk };

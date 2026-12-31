@@ -78,6 +78,7 @@ struct MainTabView: View {
     /// Items moved between trucks since this person last looked, shown when the app opens.
     @State private var moveNotice: [ItemMove] = []
     @State private var openedAt = Date.now
+    @State private var crashReporter = CrashReporter.shared
 
     enum Tab: String {
         case fleet, defects, upcoming, settings
@@ -113,17 +114,27 @@ struct MainTabView: View {
             if phase == .active {
                 openedAt = .now
                 checkMoves()
+                #if DEBUG
+                if DemoConfig.screen == "crash" { crashReporter.pretendCrash() }
+                #endif
+                // One question at a time: after "Items Moved", if that's showing.
+                if fleet.unseenMoves.isEmpty { crashReporter.askIfNeeded() }
             }
         }
         .onChange(of: fleet.recentMoves) { _, _ in
             if Date.now.timeIntervalSince(openedAt) < 20 { checkMoves() }
         }
-        .sheet(isPresented: Binding(get: { !moveNotice.isEmpty }, set: { if !$0 { dismissMoves() } })) {
+        .sheet(isPresented: Binding(get: { !moveNotice.isEmpty }, set: { if !$0 { dismissMoves() } }),
+               onDismiss: { crashReporter.askIfNeeded() }) {
             MovedItemsNotice(moves: moveNotice) { dismissMoves() }
+        }
+        .sheet(isPresented: $crashReporter.isAsking, onDismiss: checkMoves) {
+            SendAppReportView(isCrash: true)
         }
     }
 
     private func checkMoves() {
+        guard !crashReporter.isAsking else { return }
         let unseen = fleet.unseenMoves
         if !unseen.isEmpty { moveNotice = unseen }
     }
