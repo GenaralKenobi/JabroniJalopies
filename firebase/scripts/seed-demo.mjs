@@ -125,12 +125,14 @@ async function main() {
     });
     await set(`${F}/contacts/${uid}`, { email: EMAIL, phone: '555-0142' });
     await set(`users/${uid}/memberships/demo-fleet`, { fleetName: 'Acme Delivery', joinedAt: daysAgo(400) });
-    // Two drivers (profiles only; they never sign in to the emulators).
-    for (const [driverId, name, phone, email] of [
+    // Profiles only; they never sign in to the emulators.
+    for (const [driverId, name, phone, email, access] of [
       ['driver-dan', 'Dan Okafor', '555-0155', 'dan@demo.test'],
       ['driver-ana', 'Ana Lima', '555-0167', 'ana@demo.test'],
+      ['mechanic-ray', 'Ray Novak', '555-0171', 'ray@demo.test', { kind: 'mechanic', can: { seeCosts: true } }],
+      ['viewer-lou', 'Lou Bennett', '555-0183', 'lou@demo.test', { kind: 'viewer' }],
     ]) {
-      await set(`${F}/members/${driverId}`, { role: 'driver', displayName: name, seesAllVehicles: true, joinedAt: daysAgo(300) });
+      await set(`${F}/members/${driverId}`, { role: 'driver', displayName: name, seesAllVehicles: true, joinedAt: daysAgo(300), ...access });
       await set(`${F}/contacts/${driverId}`, { email, phone });
     }
 

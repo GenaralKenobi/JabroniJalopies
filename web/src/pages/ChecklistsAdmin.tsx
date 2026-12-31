@@ -53,7 +53,7 @@ export function ChecklistEditorPage() {
   const [openItem, setOpenItem] = useState<string | undefined>(() => (draft.items.length === 1 && !draft.items[0].title ? draft.items[0].id : undefined));
   const saving = useUnsavedChanges(useChanged(draft));
   if (checklistId !== 'new' && !original) return <Page back title="Checklist"><Empty title="Checklist not found" /></Page>;
-  if (!fleet.isManager) return <Page back title="Checklist"><Empty title="Managers only" /></Page>;
+  if (!fleet.can('editChecklists')) return <Page back title="Checklist"><Empty title="You can't edit checklists" /></Page>;
 
   if (printing) return <PrintView doc={printChecklist(draft)} onBack={() => setPrinting(false)} />;
   const scheduled = draft.schedule != null || draft.readingInterval != null;

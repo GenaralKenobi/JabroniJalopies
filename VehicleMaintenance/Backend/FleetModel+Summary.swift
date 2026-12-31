@@ -119,7 +119,7 @@ extension FleetModel {
     }
 
     private func writeSummary(_ fields: [String: Any], to document: DocumentReference) {
-        guard !fields.isEmpty else { return }
+        guard !fields.isEmpty, canContribute else { return }
         let batch = FS.db.batch()
         batch.updateData(fields, forDocument: document)
         // Quietly: a summary that can't be corrected right now will be corrected later.

@@ -6,7 +6,6 @@
 // Dates when reading. Optional fields are left out (never null) when writing.
 
 export type Role = 'manager' | 'driver';
-export const roleName = (role: Role) => (role === 'manager' ? 'Manager' : 'Driver');
 
 export interface FleetUsage { photoBytes?: number; photoCount?: number; recordCount?: number }
 
@@ -15,6 +14,8 @@ export interface Fleet {
   name: string;
   createdBy: string;
   createdAt?: Date;
+  /** Who owns the fleet. Missing until ownership is first shared: then it's `createdBy`. */
+  ownerUids?: string[];
   photosEnabled?: boolean;
   usage?: FleetUsage;
   distanceUnit?: string;
@@ -36,6 +37,10 @@ export interface Member {
   displayName: string;
   seesAllVehicles: boolean;
   inviteId?: string;
+  /** "mechanic" or "viewer" for drivers who are one; see logic/abilities.ts. */
+  kind?: string;
+  /** Abilities an owner switched on or off for this person. */
+  can?: Record<string, boolean>;
   joinedAt?: Date;
 }
 
@@ -49,6 +54,7 @@ export interface Invite {
   fleetName: string;
   email: string;
   role: Role;
+  kind?: string;
   invitedBy: string;
   invitedByName: string;
   createdAt?: Date;

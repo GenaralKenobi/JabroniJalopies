@@ -232,7 +232,7 @@ struct ReceiptScanView: View {
             Label("Receipt Saved", systemImage: "checkmark.circle.fill")
         } description: {
             Text(ConnectivityMonitor.shared.isOnline
-                 ? "Claude is about to read it, which takes a minute or two. \(fleet.isManager ? "You'll" : "A manager will") be told when it's ready to check. You can keep using the app."
+                 ? "Claude is about to read it, which takes a minute or two. \(fleet.canReviewReceipts ? "You'll" : "A manager will") be told when it's ready to check. You can keep using the app."
                  : "You're offline, so it's safe on this phone and will be sent as soon as there's signal. There's nothing else you need to do.")
         } actions: {
             Button("Done") { dismiss() }

@@ -10,9 +10,9 @@ extension FleetModel {
         commitInBackground(batch, "Updating receipt scanning")
     }
 
-    /// Receipts a manager can act on now, newest first.
+    /// Receipts this person can act on now, newest first.
     var receiptsToReview: [(vehicle: Vehicle, receipt: ScannedReceipt)] {
-        guard isManager else { return [] }
+        guard canReviewReceipts else { return [] }
         return sortedVehicles.flatMap { vehicle in
             (openReceipts[vehicle.id ?? ""] ?? [])
                 .filter { $0.status == .needsReview || $0.status == .failed || $0.isTakingTooLong() }

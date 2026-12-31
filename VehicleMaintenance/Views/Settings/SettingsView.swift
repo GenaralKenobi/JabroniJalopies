@@ -37,7 +37,7 @@ struct SettingsView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(me.displayName).foregroundStyle(Color.primary)
-                                    Text("\(me.role.displayName) · \(session.email)").font(.caption).foregroundStyle(Color.secondary)
+                                    Text("\(fleet.level(of: me).displayName) · \(session.email)").font(.caption).foregroundStyle(Color.secondary)
                                 }
                                 Spacer()
                                 Text("Edit").foregroundStyle(.tint)
@@ -50,7 +50,7 @@ struct SettingsView: View {
 
                 fleetSection
 
-                if fleet.isManager {
+                if fleet.isManager || fleet.can(.editChecklists) || fleet.can(.editEquipment) {
                     managerSection
                 }
 
@@ -139,6 +139,7 @@ struct SettingsView: View {
             .navigationDestination(for: String.self) { screen in
                 switch screen {
                 case "members": MembersView()
+                case "member": MemberDetailView(memberId: "mechanic-ray") // demo screenshots only
                 case "storage": DataStorageView()
                 case "deleted": RecentlyDeletedView()
                 case "checklists": ChecklistTemplatesView()
@@ -303,48 +304,59 @@ struct SettingsView: View {
 
     private var managerSection: some View {
         Section {
-            NavigationLink(value: "checklists") {
-                LabeledContent("Checklists", value: "\(fleet.checklists.count)")
-            }
-            NavigationLink(value: "equipment") {
-                LabeledContent("Chainsaws & Ropes", value: "\(fleet.equipment.count)")
-            }
-            NavigationLink(value: "chains") {
-                Text("Chain Totals")
-            }
-            Toggle("Defect Photos", isOn: Binding(
-                get: { fleet.photosEnabled },
-                set: { fleet.setPhotosEnabled($0) }
-            ))
-            Toggle("Receipt Scanning", isOn: Binding(
-                get: { fleet.receiptScanningEnabled },
-                set: { fleet.setReceiptScanning($0) }
-            ))
-            NavigationLink(value: "deleted") {
-                if fleet.deletedVehicles.isEmpty {
-                    Text("Recently Deleted")
-                } else {
-                    LabeledContent("Recently Deleted", value: "\(fleet.deletedVehicles.count)")
+            if fleet.can(.editChecklists) {
+                NavigationLink(value: "checklists") {
+                    LabeledContent("Checklists", value: "\(fleet.checklists.count)")
                 }
             }
-            NavigationLink(value: "storage") {
-                HStack {
-                    Text("Data & Storage")
-                    Spacer()
-                    if fleet.usage.level != .ok {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(fleet.usage.level == .critical ? Color.red : Color.warning)
-                    }
+            if fleet.isManager || fleet.can(.editEquipment) {
+                NavigationLink(value: "equipment") {
+                    LabeledContent("Chainsaws & Ropes", value: "\(fleet.equipment.count)")
+                }
+                NavigationLink(value: "chains") {
+                    Text("Chain Totals")
                 }
             }
-            Button("Rename Fleet") {
-                fleetName = fleet.fleet?.name ?? ""
-                renamingFleet = true
-            }
+            if fleet.isManager { managerRows }
         } header: {
-            Text("Manager")
+            Text("Manage")
         } footer: {
-            Text("With Defect Photos on, people can attach photos when they report a problem. A deleted vehicle stays in Recently Deleted for \(RecentlyDeleted.days) days.\n\nScanned receipts are sent to Claude, an AI service from Anthropic, to be read. You approve each one before it counts.")
+            if fleet.isManager {
+                Text("With Defect Photos on, people can attach photos when they report a problem. A deleted vehicle stays in Recently Deleted for \(RecentlyDeleted.days) days.\n\nScanned receipts are sent to Claude, an AI service from Anthropic, to be read. Someone approves each one before it counts.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var managerRows: some View {
+        Toggle("Defect Photos", isOn: Binding(
+            get: { fleet.photosEnabled },
+            set: { fleet.setPhotosEnabled($0) }
+        ))
+        Toggle("Receipt Scanning", isOn: Binding(
+            get: { fleet.receiptScanningEnabled },
+            set: { fleet.setReceiptScanning($0) }
+        ))
+        NavigationLink(value: "deleted") {
+            if fleet.deletedVehicles.isEmpty {
+                Text("Recently Deleted")
+            } else {
+                LabeledContent("Recently Deleted", value: "\(fleet.deletedVehicles.count)")
+            }
+        }
+        NavigationLink(value: "storage") {
+            HStack {
+                Text("Data & Storage")
+                Spacer()
+                if fleet.usage.level != .ok {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(fleet.usage.level == .critical ? Color.red : Color.warning)
+                }
+            }
+        }
+        Button("Rename Fleet") {
+            fleetName = fleet.fleet?.name ?? ""
+            renamingFleet = true
         }
     }
 
@@ -372,7 +384,7 @@ struct SettingsView: View {
     }
 
     private func openDemoScreenIfNeeded() {
-        guard path.isEmpty, let screen = DemoConfig.screen, ["members", "storage", "deleted", "checklists", "equipment", "chains"].contains(screen) else { return }
+        guard path.isEmpty, let screen = DemoConfig.screen, ["members", "member", "storage", "deleted", "checklists", "equipment", "chains"].contains(screen) else { return }
         path.append(screen)
     }
 }
@@ -490,6 +502,7 @@ struct RecentlyDeletedView: View {
                 fleet.restore(vehicle)
                 NoticeCenter.shared.show("\(vehicle.displayName) restored")
             }
+            .disabled(!fleet.can(.editTrucks))
             .buttonStyle(.bordered)
             .accessibilityLabel("Restore \(vehicle.displayName)")
         }
@@ -535,27 +548,29 @@ struct DataStorageView: View {
                     .font(.subheadline)
             }
 
-            Section {
-                DatePicker("Delete records before", selection: $cutoff, in: ...Date.now, displayedComponents: .date)
-                Button(role: .destructive) {
-                    confirmingPurge = true
-                } label: {
-                    if isPurging {
-                        HStack { ProgressView(); Text("Deleting…") }
-                    } else {
-                        Text("Delete Old Records")
+            if fleet.isOwner {
+                Section {
+                    DatePicker("Delete records before", selection: $cutoff, in: ...Date.now, displayedComponents: .date)
+                    Button(role: .destructive) {
+                        confirmingPurge = true
+                    } label: {
+                        if isPurging {
+                            HStack { ProgressView(); Text("Deleting…") }
+                        } else {
+                            Text("Delete Old Records")
+                        }
                     }
+                    .disabled(isPurging || !connectivity.isOnline)
+                    if let resultMessage {
+                        Text(resultMessage).font(.subheadline)
+                    }
+                } header: {
+                    Text("Free Up Space")
+                } footer: {
+                    Text(connectivity.isOnline
+                         ? "Deletes completed checklists, closed defects with their photos, reviewed service records, chain logs and reviewed rope changes from before this date. Open defects and anything awaiting approval are kept."
+                         : "Needs a connection.")
                 }
-                .disabled(isPurging || !connectivity.isOnline)
-                if let resultMessage {
-                    Text(resultMessage).font(.subheadline)
-                }
-            } header: {
-                Text("Free Up Space")
-            } footer: {
-                Text(connectivity.isOnline
-                     ? "Deletes completed checklists, closed defects with their photos, reviewed service records, chain logs and reviewed rope changes from before this date. Open defects and anything awaiting approval are kept."
-                     : "Needs a connection.")
             }
         }
         .navigationTitle("Data & Storage")

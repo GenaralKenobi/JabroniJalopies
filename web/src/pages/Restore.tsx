@@ -33,10 +33,10 @@ export function RestorePage() {
   const [error, setError] = useState<string>();
   const [past, setPast] = useState<Restore[]>([]);
   useEffect(() => {
-    if (!fleet.isManager) return;
+    if (!fleet.isOwner) return;
     return onSnapshot(query(P.restores(fleet.fleetId), orderBy('requestedAt', 'desc'), limit(20)),
       (snapshot) => setPast(snapshot.docs.map((d) => docData<Restore>(d))), () => undefined);
-  }, [fleet.fleetId, fleet.isManager]);
+  }, [fleet.fleetId, fleet.isOwner]);
 
   async function pick(file?: File) {
     if (!file) return;
@@ -45,7 +45,7 @@ export function RestorePage() {
     try { navigate(`/settings/restore/${await startRestore(fleet, file)}`); } catch (e) { setError(friendlyError(e)); setWorking(false); }
   }
 
-  if (!fleet.isManager) return <Page back title="Restore From a Copy" inlineTitle><Empty title="Only managers can restore records." /></Page>;
+  if (!fleet.isOwner) return <Page back title="Restore From a Copy" inlineTitle><Empty title="Only an owner can restore records." /></Page>;
   return (
     <Page back title="Restore From a Copy" inlineTitle>
       <h1 className="page-title" style={{ fontSize: 26 }}>Restore From a Copy</h1>
@@ -78,10 +78,10 @@ export function RestoreReviewPage() {
   const [preview, setPreview] = useState<RestorePreview>();
   const [error, setError] = useState<string>();
   useEffect(() => {
-    if (!fleet.isManager) return;
+    if (!fleet.isOwner) return;
     return onSnapshot(doc(P.restores(fleet.fleetId), restoreId),
       (snapshot) => setRestore(snapshot.exists() ? docData<Restore>(snapshot) : null), (e) => setError(friendlyError(e)));
-  }, [fleet.fleetId, fleet.isManager, restoreId]);
+  }, [fleet.fleetId, fleet.isOwner, restoreId]);
   const hasList = restore?.status === 'ready' || restore?.status === 'done';
   useEffect(() => {
     if (!hasList) return;
@@ -96,7 +96,7 @@ export function RestoreReviewPage() {
   const stopped = !!restore && hasStopped(restore);
   return (
     <Page back="/settings/restore" title="Restore From a Copy" inlineTitle>
-      {!fleet.isManager || restore === null ? <Empty title="This restore isn't available." />
+      {!fleet.isOwner || restore === null ? <Empty title="This restore isn't available." />
         : !restore || (isBusy(restore) && !stopped) ? (
           error ? <Banner color="red">{error}</Banner> : (
             <div className="empty" style={{ paddingTop: 0 }}>
