@@ -51,6 +51,7 @@ test('copying a fleet to Dropbox', async (t) => {
   const receipts = db.collection(`fleets/${fleetId}/vehicles/truck-3/receipts`);
   const receiptPath = `${receipts.path}/receipt-one/file-1.pdf`;
   await bucket.file(receiptPath).save(Buffer.from('%PDF'), { contentType: 'application/pdf', resumable: false });
+  await bucket.file('fleets/other-fleet/vehicles/v/defects/d/secret.jpg').save(Buffer.from('secret'), { resumable: false });
   await receipts.doc('receipt-one').set({
     status: 'failed', fileId: 'file-1', pageCount: 1, createdBy: 'driver-ana', createdByName: 'Ana Lima',
     createdAt: Timestamp.fromDate(new Date('2026-12-02T03:00:00Z')), error: 'Blurry',
@@ -59,11 +60,13 @@ test('copying a fleet to Dropbox', async (t) => {
   await defects.doc('copy-test').set({
     title: 'Copy test', details: '', unsafe: false, status: 'open', reportedBy: 'driver-ana', reportedByName: 'Ana Lima',
     reportedAt: Timestamp.fromDate(new Date('2026-12-02T03:00:00Z')), history: [],
-    photos: { 'photo-one': { status: 'uploaded', path: photoPath, ...person }, gone: { status: 'uploaded', path: `${photoPath}.gone`, ...person } },
+    photos: { 'photo-one': { status: 'uploaded', path: photoPath, ...person }, gone: { status: 'uploaded', path: `${photoPath}.gone`, ...person },
+      theirs: { status: 'uploaded', path: 'fleets/other-fleet/vehicles/v/defects/d/secret.jpg', ...person } },
   });
   t.after(async () => {
     await Promise.all([receipts.doc('receipt-one').delete(), defects.doc('copy-test').delete(), connectionRef(db, fleetId).delete(), db.doc(`fleets/${fleetId}/backups/dropbox`).delete()]);
     await bucket.file(photoPath).delete();
+    await bucket.file('fleets/other-fleet/vehicles/v/defects/d/secret.jpg').delete();
     await bucket.file(receiptPath).delete();
   });
 
@@ -90,6 +93,7 @@ test('copying a fleet to Dropbox', async (t) => {
     assert.equal(result.photosWaiting, 0);
     assert.ok(result.photosMissing >= 1);
     assert.deepEqual([...files.get(photo)], [0xff, 0xd8, 1]);
+    assert.ok(![...files.keys()].some((f) => f.includes('(theirs)')), "another fleet's photo is never copied");
     assert.match(files.get('/Acme Delivery/Spreadsheets/Problems.csv').toString(), /Photos\/Truck 3\/2026-12-01 Copy test \(photo-on\)\.jpg/);
     assert.match(files.get('/Acme Delivery/Spreadsheets/Service History.csv').toString(), /412\.5/);
     // The receipt is kept apart from the photos, in its truck's folder, even though it couldn't be read.

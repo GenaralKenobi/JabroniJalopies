@@ -1,8 +1,8 @@
-// Reads one receipt with Claude in three steps: read it, look for anything paid for twice, then
-// check each of those against the receipt. Kept free of Firebase so it can be tested on its own.
+// Reads one receipt with Claude: read it, look for anything paid for twice, check each of those
+// against the receipt, and meanwhile sort its lines into jobs. Kept free of Firebase so it can be tested on its own.
 
 const { ReceiptError } = require('./errors');
-const { MODEL, EFFORT, STEP_SCHEMA, extractPrompt, reviewPrompt, verifyPrompt } = require('./prompts');
+const { MODEL, EFFORT, STEP_SCHEMA, JOBS_SCHEMA, extractPrompt, jobsPrompt, reviewPrompt, verifyPrompt } = require('./prompts');
 
 // US dollars per million tokens for MODEL, for the cost in the logs only.
 const PRICE = { input: 2, cacheWrite: 2.5, cacheRead: 0.1, output: 10 };
@@ -15,7 +15,7 @@ function costOf(usage) {
 }
 
 /** One request about the pages. The pages come first, so later steps reuse them from the cache. */
-async function ask(client, pages, prompt) {
+async function ask(client, pages, prompt, schema = STEP_SCHEMA) {
   const images = pages.map((data) => ({
     type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: data.toString('base64') },
   }));
@@ -25,7 +25,7 @@ async function ask(client, pages, prompt) {
     max_tokens: 16000,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
-    output_config: { effort: EFFORT, format: { type: 'json_schema', schema: STEP_SCHEMA } },
+    output_config: { effort: EFFORT, format: { type: 'json_schema', schema } },
     messages: [{ role: 'user', content: [...images, { type: 'text', text: prompt }] }],
   });
   if (response.stop_reason === 'max_tokens') throw new ReceiptError('This receipt is too long to read in one go. Try scanning it in two parts.');
@@ -81,8 +81,31 @@ function toFlags(receipt, candidates, checks) {
   return flags.sort((a, b) => Number(a.verdict === 'probablyFine') - Number(b.verdict === 'probablyFine'));
 }
 
-/** The receipt in the app's field names. */
-function toResult(receipt) {
+/**
+ * The jobs in the app's field names, made safe to add up: every line is in at most one job, and no
+ * charged part or labor is left out. Lines in no job (fees, discounts) are for the whole visit.
+ */
+function toJobs(receipt, answered) {
+  const items = receipt.line_items ?? [];
+  const performed = new Set(receipt.services_performed ?? []);
+  const free = new Set(items.keys());
+  const jobs = [];
+  for (const job of answered) {
+    const lines = [...new Set(job.lines)].filter((line) => free.delete(line)).sort((a, b) => a - b);
+    const services = [...new Set(job.services)].filter((service) => performed.delete(service));
+    const title = String(job.title ?? '').trim();
+    if (lines.length || services.length) jobs.push({ title, services, lines });
+  }
+  const missed = [...free].filter((line) => ['part', 'labor'].includes(items[line].category));
+  const main = missed.filter((line) => items[line].category === 'labor')[0] ?? missed[0];
+  if (missed.length) jobs.push({ title: String(items[main].description ?? '').trim() || 'Other work', services: [], lines: missed });
+  // A service found on the receipt still gets into the history, and resets its reminder.
+  for (const service of performed) jobs.push({ title: '', services: [service], lines: [] });
+  return jobs;
+}
+
+/** The receipt in the app's field names. `jobs` is null if sorting the lines didn't finish. */
+function toResult(receipt, jobs = null) {
   return {
     shopName: receipt.shop_name,
     invoiceNumber: receipt.invoice_number,
@@ -101,16 +124,17 @@ function toResult(receipt) {
     tax: receipt.tax,
     total: receipt.total,
     services: [...new Set(receipt.services_performed ?? [])],
+    jobs,
   };
 }
 
 /**
  * @param {object} client  an Anthropic client
  * @param {Buffer[]} pages  the receipt's pages as JPEGs, in order
- * @param {(error: Error) => void} onCheckError  told when only the double-charge check failed
+ * @param {(error: Error, step: string) => void} onStepError  told when only a later step failed
  * @returns {{ result: object, flags: object[], flagsChecked: boolean, cost: number }}
  */
-async function readReceipt(client, pages, onCheckError = () => {}) {
+async function readReceipt(client, pages, onStepError = () => {}) {
   const first = await ask(client, pages, extractPrompt());
   const receipt = first.answer.receipt;
   let cost = first.cost;
@@ -122,6 +146,12 @@ async function readReceipt(client, pages, onCheckError = () => {}) {
   let candidates = exactRepeats(receipt);
   let checks = [];
   let flagsChecked = true;
+  const sorting = receipt.line_items.length
+    ? ask(client, pages, jobsPrompt(receipt), JOBS_SCHEMA).then(({ answer, cost: spent }) => {
+      cost += spent;
+      return toJobs(receipt, answer.jobs);
+    }).catch((error) => { onStepError(error, 'jobs'); return null; })
+    : Promise.resolve(null);
   try {
     const review = await ask(client, pages, reviewPrompt(receipt));
     cost += review.cost;
@@ -133,9 +163,10 @@ async function readReceipt(client, pages, onCheckError = () => {}) {
     }
   } catch (error) {
     flagsChecked = false;
-    onCheckError(error);
+    onStepError(error, 'double charges');
   }
-  return { result: toResult(receipt), flags: toFlags(receipt, candidates, checks), flagsChecked, cost };
+  const jobs = await sorting;
+  return { result: toResult(receipt, jobs), flags: toFlags(receipt, candidates, checks), flagsChecked, cost };
 }
 
-module.exports = { ReceiptError, readReceipt, exactRepeats, mergeCandidates, toFlags, toResult };
+module.exports = { ReceiptError, readReceipt, exactRepeats, mergeCandidates, toFlags, toJobs, toResult };

@@ -64,6 +64,25 @@ service firebase.storage {
       allow delete: if isMember() && member().role == 'manager';
     }
 
+    // Putting records back from a copy (firebase/functions/restore.js). Managers upload the copy and
+    // what they chose; the server writes the rest. The files hold contact details and costs.
+    match /fleets/{fleetId}/restores/{restoreId}/{fileName} {
+
+      function isManager() {
+        return request.auth != null
+          && firestore.exists(/databases/(default)/documents/fleets/$(fleetId)/members/$(request.auth.uid))
+          && firestore.get(/databases/(default)/documents/fleets/$(fleetId)/members/$(request.auth.uid)).data.role == 'manager';
+      }
+
+      allow get: if isManager() && fileName == 'preview.restore.json';
+
+      allow create: if isManager()
+        && resource == null
+        && fileName in ['source.restore.json', 'choice.restore.json']
+        && request.resource.size < 100 * 1024 * 1024
+        && request.resource.contentType == 'application/json';
+    }
+
     match /fleets/{fleetId}/equipment/{equipmentId}/defects/{defectId}/{photoId} {
 
       function member() {

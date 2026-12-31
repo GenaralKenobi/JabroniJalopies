@@ -10,6 +10,7 @@ import {
   countRecords, dateStamp, photosToCopy, readme, receiptsToCopy, recordsJson, safeFileName, spreadsheets,
   type CopySummary, type EquipmentRecords, type FleetRecords, type VehicleRecords,
 } from '../logic/fleetCopy';
+import { fileTag } from '../logic/restore';
 import type { ChecklistTemplate, Equipment, Fleet, Member, MemberContact, Vehicle } from '../logic/model';
 import { vehicleName } from '../logic/model';
 import { ZipBuilder } from '../logic/zip';
@@ -91,7 +92,7 @@ export async function makeFleetCopy(fleetId: string, photosWanted: boolean, sign
           summary.missingPhotos++;
           continue;
         }
-        const name = await zip.add(file.name, blob);
+        const name = await zip.add(`${file.name.slice(0, -4)}${fileTag(file.id, file.name)}`, blob);
         fileNames.set(file.recordId, [...(fileNames.get(file.recordId) ?? []), name]);
         if (file.name.startsWith('Receipts/')) summary.receipts++; else summary.photos++;
         progress(`Downloading photos: ${summary.photos + summary.receipts} of ${files.length}…`);

@@ -19,7 +19,7 @@ struct ReceiptReviewTests {
         #expect(draft.reading == "41250")
         #expect(draft.shop == "Colonial Ford")
         #expect(NumberParsing.decimal(draft.total) == 1289.9)
-        #expect(draft.services == [.oilChange])
+        #expect(draft.jobs.map(\.services) == [[.oilChange]])
         #expect(draft.otherWork.isEmpty)
         #expect(draft.unclear.isEmpty)
     }
@@ -50,21 +50,79 @@ struct ReceiptReviewTests {
         #expect(ReceiptReview.warnings(result: unpriced, reading: nil, currentReading: 0, unit: .miles) == ["One line's price wasn't clear."])
     }
 
-    @Test func savesOneRecordPerServiceAndTheTotalOnce() {
-        var draft = ReceiptReview.draft(from: ReceiptResult(services: ["tireRotation", "oilChange"]), currentReading: 0, now: now)
-        var plan = ReceiptReview.services(for: draft, total: 200, invoiceNumber: "48213")
+    @Test func savesTheTotalOnceWhenTheLinesWereNotSorted() {
+        let result = ReceiptResult(invoiceNumber: "48213", services: ["tireRotation", "oilChange"])
+        var draft = ReceiptReview.draft(from: result, currentReading: 0, now: now)
+        var plan = ReceiptReview.services(for: draft, result: result, total: 200)
         #expect(plan.map(\.serviceType) == [.oilChange, .tireRotation])
         #expect(plan.map(\.cost) == [200, nil])
         #expect(plan[0].notes.contains("invoice 48213"))
 
         draft.otherWork = " Fixed the horn "
-        plan = ReceiptReview.services(for: draft, total: 200, invoiceNumber: nil)
+        plan = ReceiptReview.services(for: draft, result: nil, total: 200)
         #expect(plan.map(\.title) == ["Fixed the horn", "", ""])
         #expect(plan.map(\.cost) == [200, nil, nil])
 
-        draft.otherWork = ""
-        draft.services = []
-        #expect(ReceiptReview.services(for: draft, total: 200, invoiceNumber: nil).isEmpty)
+        draft = ReceiptReview.draft(from: nil, currentReading: 0, now: now)
+        #expect(!draft.hasWork)
+        #expect(ReceiptReview.services(for: draft, result: nil, total: 200).isEmpty)
+    }
+
+    /// Oil change 100 (with a filter), water pump 300, shop supplies 20 and tax 13.33: 433.33 in all.
+    private var sorted: ReceiptResult {
+        var filter = line("Oil filter", 40)
+        filter.partNumber = "FL-2051"
+        filter.quantity = 2
+        return ReceiptResult(
+            lineItems: [line("Oil change", 60, "labor"), filter, line("Shop supplies", 20, "fee"), line("Water pump", 300)],
+            tax: 13.33, total: 433.33, services: ["oilChange", "wipers"],
+            jobs: [ReceiptJob(title: "Oil change", services: ["oilChange"], lines: [0, 1]),
+                   ReceiptJob(title: "Replaced water pump", services: [], lines: [3]),
+                   ReceiptJob(title: "", services: ["wipers"], lines: [])])
+    }
+
+    @Test func savesEveryJobWithItsOwnCost() {
+        let draft = ReceiptReview.draft(from: sorted, currentReading: 0, now: now)
+        #expect(draft.otherWork.isEmpty)
+        let plan = ReceiptReview.services(for: draft, result: sorted, total: 433.33)
+        #expect(plan.map(\.serviceType) == [.oilChange, .other, .wipers])
+        #expect(plan.map(\.title) == ["", "Replaced water pump", ""])
+        #expect(plan.map(\.cost) == [108.33, 325, nil])
+        #expect(plan[0].notes.hasPrefix("Oil change; Oil filter ×2 (FL-2051)."))
+        #expect(!plan.contains { $0.notes.contains("$") })
+    }
+
+    @Test func aJobLeftOutTakesItsCostWithIt() {
+        var draft = ReceiptReview.draft(from: sorted, currentReading: 0, now: now)
+        draft.jobs[1].included = false
+        #expect(ReceiptReview.services(for: draft, result: sorted, total: 433.33).map(\.cost) == [108.33, nil])
+        draft.jobs[0].included = false
+        draft.jobs[2].included = false
+        #expect(!draft.hasWork)
+        draft.add(.brakes)
+        #expect(draft.hasWork)
+        #expect(Set(draft.jobs.map(\.id)).count == 4)
+    }
+
+    @Test func jobCostsAlwaysAddUpToTheTotal() {
+        let lines = [line("A", 33.33), line("B", 33.33), line("C", 33.34), line("Core return", -25), line("Free check", 0), line("Smudged", nil)]
+        let jobs = lines.indices.map { ReceiptDraft.Job(id: $0, lines: [$0, 99]) }
+        for total in [75, 80.01, 60.5, 107.77] {
+            let costs = ReceiptReview.costs(of: jobs, lines: lines, total: total)
+            #expect(abs(costs.values.reduce(0, +) - total) < 0.001)
+            #expect(costs[4] == 0)
+        }
+        #expect(ReceiptReview.costs(of: jobs, lines: lines, total: nil)[0] == 33.33)
+        #expect(ReceiptReview.costs(of: [ReceiptDraft.Job(id: 0)], lines: lines, total: 50).isEmpty)
+    }
+
+    @Test func aJobWithSeveralServicesResetsEachReminder() {
+        let result = ReceiptResult(lineItems: [line("The Works", 90, "labor")], total: 90, services: ["oilChange", "tireRotation"],
+                                   jobs: [ReceiptJob(title: "The Works", services: ["tireRotation", "oilChange"], lines: [0])])
+        let plan = ReceiptReview.services(for: ReceiptReview.draft(from: result, currentReading: 0, now: now), result: result, total: 90)
+        #expect(plan.map(\.serviceType) == [.oilChange, .tireRotation])
+        #expect(plan.map(\.cost) == [90, nil])
+        #expect(plan[1].notes.hasSuffix("Its cost is on Oil Change."))
     }
 
     @Test func readingIsStuckOnlyAfterAWhile() {

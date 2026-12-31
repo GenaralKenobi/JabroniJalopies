@@ -87,7 +87,7 @@ function useTimeZone(zone) {
 /** Sends the photos or receipts (`kind` is their folder) that aren't in Dropbox yet, until `stopAt`. */
 async function sendFiles({ client, bucket, folder, kind, files, stopAt, sentBefore }) {
   // Each file's name ends with its id, so it's recognised even if its truck was renamed or its receipt read later.
-  const tag = (file) => ` (${file.id.slice(0, 8)})${file.name.slice(-4)}`;
+  const tag = (file) => copy.fileTag(file.id, file.name);
   const existing = new Map();
   for (const path of await client.list(`${folder}/${kind}`)) {
     const match = path.match(/ \([^()]{1,8}\)\.(jpg|pdf)$/i);
@@ -146,7 +146,7 @@ async function sendChecklists({ client, folder, data }) {
     used.add(file.toLowerCase());
     const only = (checklist.vehicleIds ?? []).map((id) => trucks.get(id)).filter(Boolean);
     if (checklist.vehicleIds?.length && !only.length) continue; // only for trucks that are gone
-    await client.upload(`${folder}/Checklists/${file}.pdf`, await checklistPdf(checklist, only));
+    await client.upload(`${folder}/Checklists/${file}.pdf`, await checklistPdf(checklist));
   }
 }
 
@@ -183,7 +183,8 @@ async function copyFleet({ db, bucket, fleetId, budgetMs = 6 * 60_000, onFailure
     await statusRef(db, fleetId).set({ folder, connectedByName: owner.get('displayName') ?? '' }, { merge: true });
 
     const data = await readFleet(db, fleetDoc);
-    const { photos } = copy.photosToCopy(data);
+    // Members write photo paths, and this can read any file, so one pointing into another fleet is ignored.
+    const photos = copy.photosToCopy(data).photos.filter((photo) => photo.path.startsWith(`fleets/${fleetId}/`));
     const stopAt = started + budgetMs;
     // One still being read gets a better name in a moment. If it's never read, it's copied a day later anyway.
     const beingRead = new Set(data.vehicles.flatMap((v) => v.receipts)
@@ -244,4 +245,4 @@ async function requestAll(db) {
   return connected.length;
 }
 
-module.exports = { copyFleet, disconnected, requestAll, connectionRef };
+module.exports = { copyFleet, readFleet, disconnected, requestAll, connectionRef };

@@ -46,7 +46,7 @@ If you use the app as a member of a fleet, your fleet's managers can see the inf
 ## Who can see your information
 
 - **Members of your fleet**, according to their role:
-  - Managers can see all of the fleet's data, and can download a copy of it to keep. They can also connect their own Dropbox account to receive a copy every night. We don't control copies they've saved.
+  - Managers can see all of the fleet's data, and can download a copy of it to keep. They can also connect their own Dropbox account to receive a copy every night, and put deleted or changed records back from a copy; the uploaded copy is deleted from our storage after 30 days. We don't control copies they've saved.
   - Drivers can see the vehicles they have access to, those vehicles' defects and checklists, and fellow members' names and roles. Drivers can't see other members' email addresses or phone numbers, or service costs; only managers can.
 - **Our service providers:** Google Firebase (Google Cloud) hosts the database, authentication, photo storage and notification delivery on our behalf, under Google's data processing terms. Apple delivers notifications to iPhones. Under Google's terms, Google doesn't use this data to target ads.
 - **Anthropic**, only if a manager turns on receipt scanning: each scanned receipt is sent to Claude, Anthropic's AI service, which reads it. The app asks each person to agree before their first scan. Only the receipt itself is sent, not the fleet's other records. Anthropic says it deletes what its business customers send within 30 days, except where the law or enforcing its usage rules requires keeping it longer. A person, not the AI, decides what's added to a truck's records.

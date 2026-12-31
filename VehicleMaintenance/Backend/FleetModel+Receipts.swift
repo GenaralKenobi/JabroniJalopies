@@ -34,8 +34,7 @@ extension FleetModel {
     /// All or nothing, so a receipt another manager already handled can't be recorded twice.
     func approve(_ receipt: ScannedReceipt, draft: ReceiptDraft, vehicle: Vehicle) throws {
         guard let vehicleId = vehicle.id, let receiptId = receipt.id else { return }
-        let planned = ReceiptReview.services(for: draft, total: NumberParsing.decimal(draft.total),
-                                             invoiceNumber: receipt.result?.invoiceNumber)
+        let planned = ReceiptReview.services(for: draft, result: receipt.result, total: NumberParsing.decimal(draft.total))
         guard !planned.isEmpty else { throw AppError("Choose a service, or describe the work.") }
 
         let batch = FS.db.batch()
@@ -58,6 +57,17 @@ extension FleetModel {
         decide(.approved, receiptId: receiptId, vehicleId: vehicleId, extra: ["serviceIds": serviceIds], in: batch)
         commitInBackground(batch, "Approving the receipt")
         bumpRecordCount(planned.count)
+    }
+
+    /// The receipt a service in the history came from. Looks on this phone first, so it can work without signal.
+    func receipt(forService serviceId: String, vehicleId: String) async -> ScannedReceipt? {
+        let query = FS.receipts(fleetId, vehicleId).whereField("serviceIds", arrayContains: serviceId)
+        for source in [FirestoreSource.cache, .default] {
+            if let found = try? await query.getDocuments(source: source).documents.first {
+                return try? found.data(as: ScannedReceipt.self)
+            }
+        }
+        return nil
     }
 
     /// Closes a receipt without recording anything. It stays in the truck's receipts.

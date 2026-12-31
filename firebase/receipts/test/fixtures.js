@@ -10,10 +10,19 @@ const receipt = (changes = {}) => ({
   subtotal: 519.98, tax: 0.02, total: 520, services_performed: ['oilChange'], ...changes,
 });
 
-/** Answers each request with the next of `answers`: a partial answer, an Error to throw, or { stop }. */
+/**
+ * Answers each request with the next of `answers`: a partial answer, an Error to throw, or { stop }.
+ * Sorting into jobs runs alongside the others, so it's kept apart: set `jobs` to its answer or an Error.
+ */
 function fakeClient(...answers) {
   const calls = [];
-  const create = async (params) => {
+  const client = { calls, jobCalls: [], jobs: [], beta: { messages: { create } } };
+  async function create(params) {
+    if (params.output_config.format.schema.properties.jobs) {
+      client.jobCalls.push(structuredClone(params));
+      if (client.jobs instanceof Error) throw client.jobs;
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ jobs: client.jobs }) }], usage: {} };
+    }
     calls.push(structuredClone(params));
     const answer = answers[calls.length - 1];
     if (!answer) throw new Error('Unexpected request');
@@ -24,8 +33,8 @@ function fakeClient(...answers) {
       content: [{ type: 'text', text: JSON.stringify({ receipt: null, candidates: [], checks: [], ...rest }) }],
       usage: { input_tokens: 1000, output_tokens: 1000 },
     };
-  };
-  return { calls, beta: { messages: { create } } };
+  }
+  return client;
 }
 
 /** A tiny PDF whose page number `n` (from 1) has a black square n points from the left. */
