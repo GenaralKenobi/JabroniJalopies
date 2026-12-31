@@ -24,7 +24,7 @@ enum AccessLevel: String, CaseIterable, Identifiable {
         switch self {
         case .owner: "Can do everything. Only owners can change roles, remove managers, delete records for good, and manage the Dropbox copy."
         case .manager: "Runs the fleet day to day: trucks, checklists, reminders, approvals, costs and inviting drivers."
-        case .mechanic: "Closes problems, logs services without approval, and looks after specs, reminders, saws, ropes and chains. Doesn't see costs."
+        case .mechanic: "Closes problems, logs services without approval, and looks after specs, reminders, saws, ropes and chains. Usually doesn't see costs."
         case .driver: "Does checklists, reports problems, updates mileage, and logs services that wait for approval."
         case .viewer: "Can look at everything a driver sees, but can't change anything."
         }

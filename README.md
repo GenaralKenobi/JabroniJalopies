@@ -18,7 +18,7 @@ A SwiftUI app for running a vehicle fleet. It covers morning checklists, defect 
 - Roles:
   - **Owner:** everything. Only owners change roles, remove managers, delete records for good, and manage the Dropbox copy. It's whoever created the fleet until they make someone else an owner too.
   - **Manager:** runs the fleet day to day: edits vehicles, checklists and specs; approves services; closes defects; invites drivers; sees costs.
-  - **Mechanic:** closes defects, logs services without approval, and looks after specs, reminders, saws, ropes and chains. Doesn't see costs.
+  - **Mechanic:** closes defects, logs services without approval, and looks after specs, reminders, saws, ropes and chains. Usually doesn't see costs.
   - **Driver:** completes checklists, reports problems, logs services (which need sign-off) and updates the odometer.
   - **Viewer:** can look, but not change anything.
 - **Switches per person:** on a member's page, an owner can turn ten abilities on or off, such as See Costs or Close Problems. The server enforces them, and **Reset to Usual** goes back to the role's own. Below, "managers" means anyone allowed to do that thing.

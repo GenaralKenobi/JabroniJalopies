@@ -615,8 +615,8 @@ async function emulatorUser(email, password) {
   };
   await session('mia.manager@demo.test', 'demo-password', async (page, check) => {
     await samIsNow(page, 'mechanic');
-    if (await page.getByLabel('See Costs').isChecked()) failures.push('[roles] a mechanic starts out seeing costs');
-    await page.getByLabel('Edit Checklists').check();
+    if (await page.getByLabel('See Costs', { exact: true }).isChecked()) failures.push('[roles] a mechanic starts out seeing costs');
+    await page.getByLabel('Edit Checklists').click();
     await page.getByRole('button', { name: 'Reset to Usual for a Mechanic' }).waitFor();
     await page.screenshot({ path: `${OUT}/roles-member.png`, fullPage: true });
     await page.goto(BASE + '/settings/members');
@@ -650,6 +650,7 @@ async function emulatorUser(email, password) {
   });
   await session('mia.manager@demo.test', 'demo-password', async (page, check) => {
     await samIsNow(page, 'viewer');
+    await page.getByText(/can't change anything/).waitFor();
     if (await page.getByLabel('Close Problems').count()) failures.push('[roles] a viewer has switches');
     await check('roles-viewer');
   });

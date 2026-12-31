@@ -10,7 +10,7 @@ export const levelName = (level: AccessLevel) => level[0].toUpperCase() + level.
 export const levelSummary: Record<AccessLevel, string> = {
   owner: 'Can do everything. Only owners can change roles, remove managers, delete records for good, and manage the Dropbox copy.',
   manager: 'Runs the fleet day to day: trucks, checklists, reminders, approvals, costs and inviting drivers.',
-  mechanic: "Closes problems, logs services without approval, and looks after specs, reminders, saws, ropes and chains. Doesn't see costs.",
+  mechanic: "Closes problems, logs services without approval, and looks after specs, reminders, saws, ropes and chains. Usually doesn't see costs.",
   driver: 'Does checklists, reports problems, updates mileage, and logs services that wait for approval.',
   viewer: "Can look at everything a driver sees, but can't change anything.",
 };
