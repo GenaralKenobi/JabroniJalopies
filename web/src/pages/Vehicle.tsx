@@ -38,7 +38,7 @@ export function VehiclePage() {
   const scheduled = fleet.scheduledChecklists(vehicleId).filter((e) => fleet.isManager || e.status === 2);
   const skippedTooOften = fleet.itemsSkippedTooOften(vehicleId);
   const dueItems = fleet.dueRepeatingItems(vehicleId);
-  const reminders = [...(fleet.reminders[vehicleId] ?? [])].sort((a, b) => reminderStatus(b, vehicle.odometer) - reminderStatus(a, vehicle.odometer));
+  const reminders = [...(fleet.reminders[vehicleId] ?? [])].sort((a, b) => reminderStatus(b, vehicle.odometer, unit) - reminderStatus(a, vehicle.odometer, unit));
   const equipment = fleet.equipmentOn(vehicleId);
   const drafts = checklists.map((c) => ({ checklist: c, draft: loadDraftSummary(fleet.fleetId, vehicleId, c.id) })).filter((d) => d.draft);
   const services = records.services.items;
@@ -201,7 +201,7 @@ export function VehiclePage() {
           ? <Row to={`/v/${vehicleId}/reminders/new`} icon="🔔">Add a maintenance reminder</Row>
           : <Row><span className="muted">No maintenance reminders</span></Row>)}
         {reminders.map((r) => {
-          const status = reminderStatus(r, vehicle.odometer);
+          const status = reminderStatus(r, vehicle.odometer, unit);
           const parts: string[] = [];
           const dueOdo = reminderNextOdometer(r);
           if (dueOdo != null) {

@@ -9,7 +9,7 @@ import {
 } from '../data/actions';
 import { reminderCalendar } from './Upcoming';
 import { useKeptForm } from '../ui/useKeptForm';
-import { dayAndTime, formatCurrency, formatDistance, mediumDate, parseDecimal, parseIntLenient } from '../logic/logic';
+import { dayAndTime, formatCurrency, formatDistance, mediumDate, parseDecimal, parseIntLenient, soonDistance } from '../logic/logic';
 import {
   SERVICE_TYPES, isOpen, readingName, serviceTitle, suggestedInterval, vehicleName, type Reminder, type ServiceType,
 } from '../logic/model';
@@ -82,7 +82,9 @@ function ReminderForm({ vehicleId, reminderId }: { vehicleId: string; reminderId
         <Field label="Date"><input type="date" className="right" max={toDateInput(new Date())} value={toDateInput(lastDate)} onChange={(e) => { const d = fromDateInput(e.target.value); if (d) setLastDate(d); }} /></Field>
         <Field label={readingName(unit)}><input inputMode="numeric" className="right" value={lastOdometer} onChange={(e) => setLastOdometer(e.target.value)} /><span className="unit">{unit}</span></Field>
       </Section>
-      <Section footer="Managers get a notification in the iPhone app on the due date for time-based reminders.">
+      <Section footer={unit === 'hr'
+        ? `Managers get a notification in the iPhone app ${soonDistance(unit, intervalDistance)} hours before it's due, once the hour meter is updated, and on the due date if it also repeats by months.`
+        : 'Managers get a notification in the iPhone app on the due date for time-based reminders.'}>
         <ToggleRow label="Notify When Due" checked={notify} onChange={setNotify} />
       </Section>
       {original && (
