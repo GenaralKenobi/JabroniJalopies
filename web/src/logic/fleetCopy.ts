@@ -35,7 +35,7 @@ export interface Receipt {
   };
   flags?: { what: string; verdict: string; reason?: string }[];
   readAt?: Date;
-  /** The service records a manager's approval made. The first holds the receipt's total. */
+  /** The service records a manager's approval made. Their costs add up to the receipt's total. */
   serviceIds?: string[];
   reviewedByName?: string;
   reviewedAt?: Date;
@@ -123,7 +123,8 @@ export interface ReceiptFile extends CopyFile {
 /** What a manager approved (they may have corrected it, or typed it in by hand), otherwise what was read. */
 function receiptDetails({ services, costs }: VehicleRecords, r: Receipt) {
   const saved = (r.serviceIds ?? []).map((id) => services.find((s) => s.id === id)).filter((s): s is ServiceRecord => !!s);
-  const cost = costs.find((c) => r.serviceIds?.includes(c.id))?.amount;
+  const amounts = costs.filter((c) => r.serviceIds?.includes(c.id)).map((c) => c.amount ?? 0);
+  const cost = amounts.length ? Math.round(amounts.reduce((sum, amount) => sum + amount, 0) * 100) / 100 : undefined;
   const read = r.result;
   const printed = /^\d{4}-\d\d-\d\d$/.test(read?.date ?? '') ? read!.date! : undefined;
   return {

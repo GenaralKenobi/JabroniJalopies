@@ -315,6 +315,8 @@ async function main() {
           { description: 'Shop supplies', category: 'fee', partNumber: null, quantity: null, unitPrice: null, amount: 12 },
         ],
         subtotal: 284.45, tax: 5.43, total: 289.88, services: ['oilChange', 'tireRotation'],
+        jobs: [{ title: 'Oil and filter change', services: ['oilChange'], lines: [0, 1, 2] },
+          { title: 'Tire rotation', services: ['tireRotation'], lines: [3, 4] }],
       },
       flags: [
         { what: 'Tire rotation may be charged twice', lines: [3, 4], amounts: [40, 40], verdict: 'worthAsking',
