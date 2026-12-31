@@ -358,10 +358,10 @@ These routine services were done on this visit: {services}
 Sort the lines into the separate jobs the shop did, so the truck's service history can show each job with its own cost.
 
 - A job is one repair, service or inspection: its labor together with the parts, fluids and tires used for it. If the receipt groups its lines into jobs (A, B, C or 1, 2, 3), follow that grouping, but split a group that covers clearly separate work.
-- List every job, including small ones and ones charged nothing.
-- title: what was done, in a few plain words a truck owner would use, such as "Replaced water pump". No prices, part numbers, names or addresses.
+- List every job, including small ones and ones charged nothing. Donations, washes, and warranty or billing adjustments aren't jobs: leave their lines out.
+- title: what was done, in a few plain words a truck owner would use, such as "Replaced water pump". No prices, part numbers, names or addresses. If the whole paper is only an estimate or quote, the work wasn't done, so start every title with "Estimate:", such as "Estimate: replace water pump".
 - services: which of the routine services listed above this job did. Usually one or none. Use each service in one job only, and only services from that list.
-- lines: the line numbers that belong to the job. Use each line once. Put a fee or discount with a job only if it's clearly for that job. Leave out fees and discounts for the whole visit, such as shop supplies: they are shared between the jobs afterwards.
+- lines: the line numbers that belong to the job. Use each line once. Put a fee or discount with a job only if it's clearly for that job. Leave out fees and discounts for the whole visit, such as shop supplies and freight: they are shared between the jobs afterwards.
 - Never guess at work the receipt doesn't show.
 
 Reply with JSON matching this schema:
