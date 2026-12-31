@@ -382,6 +382,8 @@ async function emulatorUser(email, password) {
     await fetch(`${FIRESTORE}/vehicles/van-7?updateMask.fieldPaths=licensePlate`, { method: 'PATCH', ...owner, body: JSON.stringify({ fields: { licensePlate: { stringValue: 'SPOILED' } } }) });
     // The functions aren't running here, so take the server's next step by hand.
     const serverStep = () => require('child_process').execFileSync('node', ['test/restoreStep.js', page.url().split('/').pop()], { cwd: `${__dirname}/../../firebase/functions` });
+    // Browsers inside other apps answer pop-up questions with "no" without showing them. Restoring must work there too.
+    await page.evaluate(() => { window.confirm = () => false; });
     await page.getByRole('link', { name: 'Restore From a Copy' }).click();
     await check('restore');
     await page.getByLabel('Copy', { exact: true }).setInputFiles(zip);
@@ -394,6 +396,10 @@ async function emulatorUser(email, password) {
     await check('restore-choose');
     await page.screenshot({ path: `${OUT}/flow-restore-choose-full.png`, fullPage: true });
     await page.getByRole('button', { name: 'Put Back 2 Records' }).click();
+    await page.getByText('1 record in the app will be replaced').waitFor();
+    await page.getByRole('button', { name: 'Replace', exact: true }).scrollIntoViewIfNeeded();
+    await check('restore-confirm');
+    await page.getByRole('button', { name: 'Replace', exact: true }).click();
     await page.getByText('Putting records back').waitFor();
     serverStep();
     await page.getByText('All photos and receipts are back.').waitFor({ timeout: 30000 });
