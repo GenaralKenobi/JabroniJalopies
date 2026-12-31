@@ -145,7 +145,7 @@ async function emulatorUser(email, password) {
     await page.getByRole('button', { name: 'Expand All' }).click();
     // Hour meters warn 60 hours ahead: with 198 to go, the chipper's oil change isn't due soon
     const chipperOil = page.locator('div.row', { hasText: '1,430 hr' });
-    if ((await chipperOil.count()) !== 1) failures.push('[hours-reminder] the chipper oil change is missing from Upcoming');
+    await chipperOil.waitFor(); // each truck's reminders load after its row appears
     if (/due soon/i.test(await chipperOil.innerText())) failures.push('[hours-reminder] due soon with 198 hours to go');
     await chipperOil.scrollIntoViewIfNeeded();
     await check('hours-reminder');
