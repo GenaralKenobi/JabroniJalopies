@@ -80,7 +80,7 @@ private struct ReceiptReviewView: View {
 
     private var isBeingRead: Bool { receipt.status == .waiting || receipt.status == .reading }
     private var showsForm: Bool { receipt.status != .approved && (!isBeingRead || typingItIn) }
-    private var canApprove: Bool { !draft.services.isEmpty || !draft.otherWork.trimmed.isEmpty }
+    private var canApprove: Bool { draft.hasWork }
 
     var body: some View {
         List {
@@ -246,28 +246,23 @@ private struct ReceiptReviewView: View {
         }
     }
 
-    /// The services found, any this vehicle has reminders for, then the rest behind "More".
-    private var suggested: [ServiceType] {
-        let reminded = Set((fleet.reminders[vehicleId] ?? []).map(\.serviceType))
-        let found = Set((receipt.result?.services ?? []).compactMap(ServiceType.init(rawValue:)))
-        return ServiceType.allCases.filter { $0 != .other && (found.contains($0) || reminded.contains($0) || draft.services.contains($0)) }
+    /// Services that can still be added, with the ones this vehicle has reminders for first.
+    private var addable: [ServiceType] {
+        let used = Set(draft.jobs.flatMap(\.services))
+        let left = ServiceType.allCases.filter { $0 != .other && !used.contains($0) }
+        return left.filter(hasReminder) + left.filter { !hasReminder($0) }
     }
 
     private var servicesSection: some View {
-        Section {
-            ForEach(suggested) { type in
-                Toggle(isOn: binding(type)) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label(type.displayName, systemImage: type.symbolName)
-                        if draft.services.contains(type), hasReminder(type) {
-                            Text("Resets its reminder").font(.caption).foregroundStyle(Color.secondary)
-                        }
-                    }
-                }
+        let lines = receipt.result?.lineItems ?? []
+        let costs = ReceiptReview.costs(of: draft.jobs, lines: lines, total: NumberParsing.decimal(draft.total))
+        return Section {
+            ForEach($draft.jobs) { $job in
+                jobRow($job, cost: costs[job.id], items: ReceiptReview.itemsText(job, lines: lines))
             }
             Menu {
-                ForEach(ServiceType.allCases.filter { $0 != .other && !suggested.contains($0) }) { type in
-                    Button { draft.services.insert(type) } label: { Label(type.displayName, systemImage: type.symbolName) }
+                ForEach(addable) { type in
+                    Button { draft.add(type) } label: { Label(type.displayName, systemImage: type.symbolName) }
                 }
             } label: {
                 Label("Add Another Service", systemImage: "plus")
@@ -276,17 +271,36 @@ private struct ReceiptReviewView: View {
         } header: {
             Text("Work Done")
         } footer: {
-            Text("Each service is added to the history, and the total is counted once.")
+            Text(costs.isEmpty ? "Each service is added to the history, and the total is counted once."
+                : "Each job is added to the history with its own cost, including its share of tax and shop fees. Turn off any you don't want to add.")
         }
+    }
+
+    private func jobRow(_ job: Binding<ReceiptDraft.Job>, cost: Double?, items: String) -> some View {
+        let value = job.wrappedValue
+        let name = value.services.isEmpty ? value.title : value.services.map(\.displayName).joined(separator: ", ")
+        return HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                if value.services.isEmpty {
+                    TextField("What was done", text: job.title, axis: .vertical)
+                } else {
+                    ForEach(value.services) { type in Label(type.displayName, systemImage: type.symbolName) }
+                }
+                if !items.isEmpty { Text(items).font(.caption).foregroundStyle(Color.secondary) }
+                if value.included, value.services.contains(where: hasReminder) {
+                    Text("Resets its reminder").font(.caption).foregroundStyle(Color.secondary)
+                }
+                if let cost { Text(Formatting.currency(cost)).font(.subheadline.weight(.semibold).monospacedDigit()) }
+            }
+            .opacity(value.included ? 1 : 0.5)
+            Spacer(minLength: 8)
+            Toggle("Add \(name) to the history", isOn: job.included).labelsHidden()
+        }
+        .padding(.vertical, 2)
     }
 
     private func hasReminder(_ type: ServiceType) -> Bool {
         (fleet.reminders[vehicleId] ?? []).contains { $0.serviceType == type }
-    }
-
-    private func binding(_ type: ServiceType) -> Binding<Bool> {
-        Binding(get: { draft.services.contains(type) },
-                set: { if $0 { draft.services.insert(type) } else { draft.services.remove(type) } })
     }
 
     private var decisionSection: some View {

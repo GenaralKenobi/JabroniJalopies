@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { ReceiptError, readReceipt, exactRepeats, mergeCandidates } = require('../reader');
+const { ReceiptError, readReceipt, exactRepeats, mergeCandidates, toJobs } = require('../reader');
 const { reviewPrompt } = require('../prompts');
 const { line, receipt, fakeClient, pages } = require('./fixtures');
 
@@ -78,4 +78,38 @@ test('refuses something that is not a receipt, and unfinished answers', async ()
 
 test('text on a receipt is never treated as part of the instructions template', () => {
   assert.ok(reviewPrompt({ line_items: [line('Oil {schema} {lines}', 5)] }).includes('0. Oil {schema} {lines} | part - '));
+});
+
+test('sorts the lines into jobs, without changing the other requests', async () => {
+  const client = fakeClient({ receipt: receipt() }, {}, {});
+  client.jobs = [{ title: 'Oil change', services: ['oilChange'], lines: [0, 1] }, { title: 'Checked a dead outlet', services: [], lines: [2, 3] }];
+  const read = await readReceipt(client, pages);
+  assert.deepEqual(read.result.jobs, client.jobs);
+  assert.equal(client.calls.length, 3);
+  assert.equal(client.jobCalls.length, 1);
+  assert.match(client.jobCalls[0].messages[0].content.at(-1).text, /done on this visit: oilChange/);
+});
+
+test('every line is counted once, and no part, labor or service goes missing', () => {
+  const read = receipt({ services_performed: ['oilChange', 'wipers'],
+    line_items: [line('Oil change', 80, null, 'labor'), line('Belt', 30), line('Fit belt', 50, null, 'labor'), line('Supplies', 5, null, 'fee')] });
+  assert.deepEqual(toJobs(read, [
+    { title: ' Oil change ', services: ['oilChange', 'brakes'], lines: [0, 0, 9, -1] },
+    { title: 'Again', services: ['oilChange'], lines: [0] },
+  ]), [
+    { title: 'Oil change', services: ['oilChange'], lines: [0] },
+    { title: 'Fit belt', services: [], lines: [1, 2] },
+    { title: '', services: ['wipers'], lines: [] },
+  ]);
+});
+
+test('a receipt is still read when sorting it into jobs fails', async () => {
+  const steps = [];
+  const client = fakeClient({ receipt: receipt() }, {}, {});
+  client.jobs = new Error('overloaded');
+  const read = await readReceipt(client, pages, (_, step) => steps.push(step));
+  assert.equal(read.result.jobs, null);
+  assert.equal(read.result.total, 520);
+  assert.equal(read.flagsChecked, true);
+  assert.deepEqual(steps, ['jobs']);
 });
