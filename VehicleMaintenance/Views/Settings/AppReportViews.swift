@@ -60,6 +60,8 @@ struct SendAppReportView: View {
             .interactiveDismissDisabled(isCrash || !note.trimmed.isEmpty)
         }
         .presentationDetents(isCrash ? [.medium, .large] : [.large])
+        // A half-height sheet is see-through on newer iPhones, which made this hard to read over the trucks.
+        .presentationBackground(Color(.systemGroupedBackground))
     }
 }
 
