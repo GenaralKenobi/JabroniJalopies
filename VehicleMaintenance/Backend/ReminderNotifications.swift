@@ -2,7 +2,8 @@ import Foundation
 import UserNotifications
 
 /// Local notifications on the morning a time-based reminder comes due
-/// (managers' devices). Distance-based reminders show as badges in the app.
+/// (managers' devices). Ones due by an hour meter are alerted ahead of time with
+/// `ScheduleAlerts`; ones due by miles or km show as badges in the app.
 enum ReminderNotifications {
     static let notificationHour = 9
 

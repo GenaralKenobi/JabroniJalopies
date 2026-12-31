@@ -120,10 +120,10 @@ final class FleetModel {
     func reminderStatus(of vehicle: Vehicle) -> DueStatus? {
         guard let id = vehicle.id else { return nil }
         if let items = reminders[id] {
-            return items.isEmpty ? nil : items.map { $0.status(currentOdometer: vehicle.odometer) }.max()
+            return items.isEmpty ? nil : items.map { $0.status(currentOdometer: vehicle.odometer, unit: vehicle.unit) }.max()
         }
         // Not loaded on this phone: use the truck's summary.
-        return VehicleSummaries.reminderStatus(vehicle.summary, odometer: vehicle.odometer)
+        return VehicleSummaries.reminderStatus(vehicle.summary, odometer: vehicle.odometer, unit: vehicle.unit)
     }
 
     func checklists(for vehicleId: String) -> [ChecklistTemplate] {
@@ -603,6 +603,7 @@ final class FleetModel {
                 guard let self else { return }
                 reminders[vehicleId] = items.sorted { ($0.nextDueDate ?? .distantFuture) < ($1.nextDueDate ?? .distantFuture) }
                 syncReminderNotifications()
+                scheduleAlertsSoon()
                 if snapshot.isServerConfirmed { reconcileReminderSummary(vehicleId: vehicleId, reminders: items) }
             }
         case .pendingServices:

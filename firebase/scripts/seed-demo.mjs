@@ -287,10 +287,13 @@ async function main() {
       ['truck-3', 'oilChange', 5000, 6, 175, 113900],
       ['van-7', 'inspection', null, 12, 340, 30000],
       ['car-2', 'oilChange', 5000, 6, 90, 50100],
+      // Every 250 hours, 198 to go: not due soon yet (that starts 60 hours ahead).
+      ['chipper-1', 'oilChange', 250, null, 20, 1180],
     ];
     for (const [vid, type, dist, months, ago, odo] of reminders) {
-      const r = { serviceType: type, title: '', intervalMonths: months, lastServiceDate: daysAgo(ago),
+      const r = { serviceType: type, title: '', lastServiceDate: daysAgo(ago),
         lastServiceOdometer: odo, notificationsEnabled: false };
+      if (months) r.intervalMonths = months;
       if (dist) r.intervalDistance = dist;
       await set(`${F}/vehicles/${vid}/reminders/${id('rem')}`, r);
     }

@@ -16,12 +16,12 @@ import Foundation
 enum VehicleSummaries {
     /// The fleet-list maintenance badge from a summary: the worst of the earliest due
     /// date and the lowest due odometer, the same as checking every reminder.
-    static func reminderStatus(_ summary: VehicleSummary?, odometer: Int, now: Date = .now) -> DueStatus? {
+    static func reminderStatus(_ summary: VehicleSummary?, odometer: Int, unit: DistanceUnit, now: Date = .now) -> DueStatus? {
         guard let summary, summary.hasReminders == true || summary.nextDueDate != nil || summary.nextDueOdometer != nil else {
             return nil
         }
-        return DueCalculator().status(nextDueDate: summary.nextDueDate, nextDueOdometer: summary.nextDueOdometer,
-                                      currentOdometer: odometer, now: now)
+        return DueCalculator.forUnit(unit).status(nextDueDate: summary.nextDueDate, nextDueOdometer: summary.nextDueOdometer,
+                                                  currentOdometer: odometer, now: now)
     }
 
     static func condition(_ summary: VehicleSummary?) -> VehicleCondition {

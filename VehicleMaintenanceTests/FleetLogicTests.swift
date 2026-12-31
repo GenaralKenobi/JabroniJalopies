@@ -546,7 +546,7 @@ struct VehicleSummaryTests {
             reminder(lastDaysAgo: 10, months: 12, lastOdometer: 50_000, distance: 5_000),   // odometer overdue
         ]
         let odometer = 55_200
-        let expected = reminders.map { $0.status(currentOdometer: odometer, now: now) }.max()
+        let expected = reminders.map { $0.status(currentOdometer: odometer, unit: .miles, now: now) }.max()
         var summary = VehicleSummary()
         for (key, value) in VehicleSummaries.reminderChanges(reminders, current: nil) {
             switch key {
@@ -556,13 +556,13 @@ struct VehicleSummaryTests {
             default: break
             }
         }
-        #expect(VehicleSummaries.reminderStatus(summary, odometer: odometer, now: now) == expected)
+        #expect(VehicleSummaries.reminderStatus(summary, odometer: odometer, unit: .miles, now: now) == expected)
         #expect(expected == .overdue)
     }
 
     @Test func noRemindersMeansNoBadge() {
-        #expect(VehicleSummaries.reminderStatus(nil, odometer: 0) == nil)
-        #expect(VehicleSummaries.reminderStatus(VehicleSummary(hasReminders: false), odometer: 0) == nil)
+        #expect(VehicleSummaries.reminderStatus(nil, odometer: 0, unit: .miles) == nil)
+        #expect(VehicleSummaries.reminderStatus(VehicleSummary(hasReminders: false), odometer: 0, unit: .miles) == nil)
     }
 
     @Test func conditionFromSummary() {
@@ -658,13 +658,43 @@ struct ReadingScheduleTests {
         #expect(ScheduledChecklists.dueReading(interval: 250, lastReading: nil, current: 1_250) == 1_250)
     }
 
-    @Test func managersAreAlertedWithinATenthOfTheInterval() {
-        #expect(ScheduledChecklists.alertMargin(interval: 250) == 25)
-        #expect(ScheduledChecklists.alertMargin(interval: 5) == 1)
-        #expect(ScheduledChecklists.readingStatus(due: 1_250, interval: 250, current: 1_224) == .later)
-        #expect(ScheduledChecklists.readingStatus(due: 1_250, interval: 250, current: 1_225) == .dueSoon)
-        #expect(ScheduledChecklists.readingStatus(due: 1_250, interval: 250, current: 1_249) == .dueSoon)
-        #expect(ScheduledChecklists.readingStatus(due: 1_250, interval: 250, current: 1_250) == .overdue)
+    @Test func managersAreAlerted60HoursAhead() {
+        #expect(ScheduledChecklists.alertMargin(interval: 250, unit: .hours) == 60)
+        #expect(ScheduledChecklists.readingStatus(due: 1_250, interval: 250, current: 1_189, unit: .hours) == .later)
+        #expect(ScheduledChecklists.readingStatus(due: 1_250, interval: 250, current: 1_190, unit: .hours) == .dueSoon)
+        #expect(ScheduledChecklists.readingStatus(due: 1_250, interval: 250, current: 1_250, unit: .hours) == .overdue)
+        // A 50-hour service isn't due soon the moment it's done.
+        #expect(ScheduledChecklists.readingStatus(due: 1_050, interval: 50, current: 1_000, unit: .hours) == .later)
+        #expect(ScheduledChecklists.readingStatus(due: 1_050, interval: 50, current: 1_025, unit: .hours) == .dueSoon)
+    }
+
+    @Test func managersAreAlertedWithinATenthOfTheMiles() {
+        #expect(ScheduledChecklists.alertMargin(interval: 5, unit: .miles) == 1)
+        #expect(ScheduledChecklists.readingStatus(due: 45_000, interval: 5_000, current: 44_499, unit: .miles) == .later)
+        #expect(ScheduledChecklists.readingStatus(due: 45_000, interval: 5_000, current: 44_500, unit: .miles) == .dueSoon)
+    }
+
+    @Test func remindersOnAnHourMeter() {
+        func reminder(every hours: Int, notify: Bool = true) -> Reminder {
+            Reminder(serviceType: .oilChange, title: "", intervalDistance: hours, intervalMonths: nil,
+                     lastServiceDate: .now, lastServiceOdometer: 1_000, notificationsEnabled: notify)
+        }
+        let oil = reminder(every: 250)
+        #expect(oil.status(currentOdometer: 1_000, unit: .hours) == .ok)
+        #expect(oil.status(currentOdometer: 1_189, unit: .hours) == .ok)
+        #expect(oil.status(currentOdometer: 1_190, unit: .hours) == .dueSoon)
+        #expect(oil.status(currentOdometer: 1_250, unit: .hours) == .overdue)
+        // Miles still count as due soon 500 ahead.
+        #expect(oil.status(currentOdometer: 1_000, unit: .miles) == .dueSoon)
+        #expect(reminder(every: 50).status(currentOdometer: 1_000, unit: .hours) == .ok)
+        // The notification goes out at the same point.
+        #expect(oil.hoursAlertReading(currentHours: 1_189) == nil)
+        #expect(oil.hoursAlertReading(currentHours: 1_190) == 1_250)
+        #expect(reminder(every: 250, notify: false).hoursAlertReading(currentHours: 1_190) == nil)
+        // The fleet list's badge agrees when only the summary is loaded.
+        let summary = VehicleSummary(nextDueOdometer: 1_250, hasReminders: true)
+        #expect(VehicleSummaries.reminderStatus(summary, odometer: 1_189, unit: .hours) == .ok)
+        #expect(VehicleSummaries.reminderStatus(summary, odometer: 1_190, unit: .hours) == .dueSoon)
     }
 
     @Test func entryUsesTheVehiclesOwnUnitAndReading() {

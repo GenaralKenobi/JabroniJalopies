@@ -394,7 +394,7 @@ struct VehicleDetailView: View {
 
     private func remindersSection(_ vehicle: Vehicle) -> some View {
         let items = (fleet.reminders[vehicleId] ?? []).sorted {
-            $0.status(currentOdometer: vehicle.odometer) > $1.status(currentOdometer: vehicle.odometer)
+            $0.status(currentOdometer: vehicle.odometer, unit: vehicle.unit) > $1.status(currentOdometer: vehicle.odometer, unit: vehicle.unit)
         }
         return Section {
             if items.isEmpty {

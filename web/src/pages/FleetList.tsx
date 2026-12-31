@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Empty, OfflineBanner, Page, Section, Spinner, useFleet } from '../ui/kit';
 import { ConditionBadge, DueBadge, OverdueBadge, VehicleThumb, vehicleCondition } from './common';
-import { relativeTime, sameDay, summaryReminderStatus } from '../logic/logic';
+import { relativeTime, sameDay, reminderStatus, summaryReminderStatus, type DueStatus } from '../logic/logic';
 import { moveNoticeTitle, vehicleName, yearMakeModel } from '../logic/model';
 import { photoQueue } from '../data/photos';
 import { useObservable } from '../data/store';
@@ -26,7 +26,10 @@ export function FleetListPage() {
         <Section>
           {vehicles.map((v) => {
             const condition = vehicleCondition(v, fleet.openDefects[v.id]);
-            const reminders = summaryReminderStatus(v.summary, v.odometer);
+            const unit = fleet.unitOf(v);
+            const loaded = fleet.reminders[v.id];
+            const reminders = loaded ? Math.max(0, ...loaded.map((r) => reminderStatus(r, v.odometer, unit))) as DueStatus
+              : summaryReminderStatus(v.summary, v.odometer, unit);
             const overdue = fleet.overdueCount(v.id);
             const lastAt = v.summary?.lastChecklistAt;
             const subtitle = v.name ? yearMakeModel(v) : '';
