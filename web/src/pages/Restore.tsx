@@ -200,13 +200,13 @@ function Choose({ restore, preview }: { restore: Restore; preview: RestorePrevie
       )}
       {error && <Banner color="red">{error}</Banner>}
       {asking ? (
-        <Section plain>
+        <>
           <Banner color="orange">{count(replacing, 'record')} in the app will be replaced with the older version from the copy. You can undo this for {UNDO_DAYS} days.</Banner>
-          <div className="btn-row">
+          <div className="btn-row" style={{ margin: '0 16px 22px' }}>
             <button className="btn secondary" onClick={() => setAsking(false)}>Cancel</button>
             <button className="btn" disabled={!online} onClick={putBack}>Replace</button>
           </div>
-        </Section>
+        </>
       ) : (
         <Section plain footer={!online ? 'Needs a connection.' : items.length > 0 && !all.size ? 'Turn on what should go back.' : items.length > 0 && files.length > 0 ? 'Missing photos and receipts come next.' : undefined}>
           <button className="btn" disabled={working || !online || (items.length > 0 && !all.size)} onClick={() => (replacing ? setAsking(true) : void putBack())}>
