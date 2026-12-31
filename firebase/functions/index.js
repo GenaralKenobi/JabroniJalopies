@@ -1,5 +1,5 @@
-// Three jobs: instant defect alerts, telling managers a scanned receipt was read (../receipts reads
-// them), and nightly copies to Dropbox (at the bottom).
+// Four jobs: instant defect alerts, telling managers a scanned receipt was read (../receipts reads
+// them), and nightly copies to Dropbox and restoring from them (at the bottom).
 //
 // Instant defect alerts: when a defect is reported on a vehicle or a chainsaw/rope,
 // send a push notification to the fleet's managers (except whoever reported it).
@@ -16,6 +16,7 @@ const { getStorage } = require('firebase-admin/storage');
 const logger = require('firebase-functions/logger');
 const { buildAlert, buildReceiptAlert, isDeadTokenError, chunk } = require('./alerts');
 const { connectionRef, copyFleet, disconnected, requestAll } = require('./dropboxCopy');
+const { runRestore } = require('./restore');
 
 initializeApp();
 
@@ -73,7 +74,7 @@ exports.onVehicleDefect = onDocumentCreated(
   async (event) => {
     const { fleetId, vehicleId, defectId } = event.params;
     const defect = event.data?.data();
-    if (!defect) return;
+    if (!defect || defect.restoredAt) return; // put back from a copy, not a new problem
     const db = getFirestore();
     const [fleet, vehicle, devices] = await Promise.all([
       db.doc(`fleets/${fleetId}`).get(),
@@ -95,7 +96,7 @@ exports.onEquipmentDefect = onDocumentCreated(
   async (event) => {
     const { fleetId, equipmentId, defectId } = event.params;
     const defect = event.data?.data();
-    if (!defect) return;
+    if (!defect || defect.restoredAt) return; // put back from a copy, not a new problem
     const db = getFirestore();
     const equipment = await db.doc(`fleets/${fleetId}/equipment/${equipmentId}`).get();
     const vehicleId = equipment.get('vehicleId');
@@ -177,6 +178,23 @@ exports.nightlyDropboxCopies = onSchedule(
   { schedule: '30 2 * * *', timeZone: 'America/New_York', region: REGION },
   async () => {
     logger.info('Nightly Dropbox copies', { fleets: await requestAll(getFirestore()) });
+  },
+);
+
+// ---------- Putting records back from a copy ----------
+// Each step the manager takes on the website changes fleets/{id}/restores/{id} (see restore.js).
+exports.onRestore = onDocumentWritten(
+  { document: 'fleets/{fleetId}/restores/{restoreId}', region: REGION, timeoutSeconds: 540, memory: '1GiB', concurrency: 1, maxInstances: 5 },
+  async (event) => {
+    const { fleetId, restoreId } = event.params;
+    const restore = event.data?.after.data();
+    if (!['checking', 'confirmed'].includes(restore?.status)) return;
+    const db = getFirestore();
+    const result = await runRestore({ db, bucket: getStorage().bucket(), fleetId, id: restoreId });
+    if (!result || !(result.added + result.replaced)) return;
+    const person = await db.doc(`fleets/${fleetId}/members/${restore.confirmedBy}`).get();
+    const parts = [result.added && `${result.added} missing`, result.replaced && `${result.replaced} changed`].filter(Boolean).join(' and ');
+    await tellManagers(db, fleetId, 'Records restored', `${person.get('displayName') ?? 'A manager'} put back ${parts} records from a copy.`);
   },
 );
 

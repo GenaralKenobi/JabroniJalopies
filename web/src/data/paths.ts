@@ -16,6 +16,7 @@ export const P = {
   checklists: (f: string) => collection(db(), 'fleets', f, 'checklists'),
   dropboxConnection: (f: string) => doc(db(), 'fleets', f, 'integrations', 'dropbox'),
   dropboxStatus: (f: string) => doc(db(), 'fleets', f, 'backups', 'dropbox'),
+  restores: (f: string) => collection(db(), 'fleets', f, 'restores'),
   itemMoves: (f: string) => collection(db(), 'fleets', f, 'itemMoves'),
   vehicles: (f: string) => collection(db(), 'fleets', f, 'vehicles'),
   vehicle: (f: string, v: string) => doc(db(), 'fleets', f, 'vehicles', v),

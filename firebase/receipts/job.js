@@ -59,8 +59,8 @@ async function runReceipt({ db, bucket, client, logger, fleetId, vehicleId, rece
   let update;
   try {
     const pages = await pdfPages(await loadPdf(bucket, path, receipt.fileId));
-    const { result, flags, flagsChecked, cost } = await readReceipt(client, pages, (error) => {
-      logger.error('Double-charge check failed', { ...where, status: error?.status, reason: error?.name });
+    const { result, flags, flagsChecked, cost } = await readReceipt(client, pages, (error, step) => {
+      logger.error('Part of the reading failed', { ...where, step, status: error?.status, reason: error?.name });
     });
     logger.info('Receipt read', { ...where, pages: pages.length, lines: result.lineItems.length, flags: flags.length, costUsd: Number(cost.toFixed(4)) });
     update = { status: 'needsReview', result, flags, flagsChecked, readAt: FieldValue.serverTimestamp() };
