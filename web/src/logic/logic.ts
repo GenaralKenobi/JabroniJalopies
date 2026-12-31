@@ -116,6 +116,15 @@ export const dueLabel = (s: DueStatus) => (s === 2 ? 'Overdue' : s === 1 ? 'Due 
 
 const SOON_DISTANCE = 500;
 const SOON_DAYS = 30;
+/** Hour meters: managers are told this many hours before something is due. */
+const HOURS_NOTICE = 60;
+
+/** 60 hours, or half the interval for a service due every 60 hours or less (it would always be due soon). */
+const hoursNotice = (interval?: number) =>
+  (interval && interval > 0 && interval <= HOURS_NOTICE ? Math.max(1, Math.floor(interval / 2)) : HOURS_NOTICE);
+
+/** How far ahead of its due reading a maintenance reminder counts as "due soon". */
+export const soonDistance = (unit: DistanceUnit, interval?: number) => (unit === 'hr' ? hoursNotice(interval) : SOON_DISTANCE);
 
 export function nextDueDate(lastDate: Date, intervalMonths?: number): Date | undefined {
   return intervalMonths && intervalMonths > 0 ? addMonths(lastDate, intervalMonths) : undefined;
@@ -126,7 +135,7 @@ export function nextDueOdometer(lastOdometer: number, intervalDistance?: number)
 }
 
 export function dueStatus(dueDate: Date | undefined, dueOdometer: number | undefined, currentOdometer: number,
-  now = new Date()): DueStatus {
+  now = new Date(), soon = SOON_DISTANCE): DueStatus {
   let result: DueStatus = DUE_OK;
   if (dueDate) {
     if (dueDate <= now) result = DUE_OVERDUE;
@@ -134,21 +143,21 @@ export function dueStatus(dueDate: Date | undefined, dueOdometer: number | undef
   }
   if (dueOdometer != null) {
     if (currentOdometer >= dueOdometer) result = DUE_OVERDUE;
-    else if (dueOdometer - currentOdometer <= SOON_DISTANCE) result = Math.max(result, DUE_SOON) as DueStatus;
+    else if (dueOdometer - currentOdometer <= soon) result = Math.max(result, DUE_SOON) as DueStatus;
   }
   return result;
 }
 
 export const reminderNextDate = (r: Reminder) => nextDueDate(r.lastServiceDate, r.intervalMonths);
 export const reminderNextOdometer = (r: Reminder) => nextDueOdometer(r.lastServiceOdometer, r.intervalDistance);
-export const reminderStatus = (r: Reminder, odometer: number, now = new Date()) =>
-  dueStatus(reminderNextDate(r), reminderNextOdometer(r), odometer, now);
+export const reminderStatus = (r: Reminder, odometer: number, unit: DistanceUnit, now = new Date()) =>
+  dueStatus(reminderNextDate(r), reminderNextOdometer(r), odometer, now, soonDistance(unit, r.intervalDistance));
 
 /** The fleet-list maintenance badge from a truck's summary (nil when it has no reminders). */
-export function summaryReminderStatus(summary: VehicleSummary | undefined, odometer: number,
+export function summaryReminderStatus(summary: VehicleSummary | undefined, odometer: number, unit: DistanceUnit,
   now = new Date()): DueStatus | undefined {
   if (!summary || !(summary.hasReminders || summary.nextDueDate || summary.nextDueOdometer != null)) return undefined;
-  return dueStatus(summary.nextDueDate, summary.nextDueOdometer, odometer, now);
+  return dueStatus(summary.nextDueDate, summary.nextDueOdometer, odometer, now, soonDistance(unit));
 }
 
 // ---------- Vehicle condition ----------
@@ -249,11 +258,13 @@ export function dueReading(interval: number, lastReading: number | undefined, cu
   return Math.max(interval, Math.ceil(current / interval) * interval);
 }
 
-export const alertMargin = (interval: number) => Math.max(1, Math.floor(interval / 10));
+/** How far ahead managers are alerted: 60 hours on an hour meter, or a tenth of the interval in miles or km. */
+export const alertMargin = (interval: number, unit: DistanceUnit) =>
+  (unit === 'hr' ? hoursNotice(interval) : Math.max(1, Math.floor(interval / 10)));
 
-export function readingStatus(due: number, interval: number, current: number): ScheduleStatus {
+export function readingStatus(due: number, interval: number, current: number, unit: DistanceUnit): ScheduleStatus {
   if (current >= due) return 2;
-  if (current >= due - alertMargin(interval)) return 1;
+  if (current >= due - alertMargin(interval, unit)) return 1;
   return 0;
 }
 
@@ -282,7 +293,7 @@ now = new Date()): ScheduledDue | undefined {
     return {
       checklist, vehicleId: vehicle.id, dueReading: due, currentReading: vehicle.odometer, unit, lastDone,
       plannedFor: activePlanForReading(plan, due),
-      status: readingStatus(due, checklist.readingInterval, vehicle.odometer),
+      status: readingStatus(due, checklist.readingInterval, vehicle.odometer, unit),
     };
   }
   if (!checklist.schedule) return undefined;

@@ -36,6 +36,21 @@ enum DueStatus: Int, Comparable, CaseIterable {
 struct DueCalculator {
     /// Within this distance of the next due odometer counts as "due soon".
     var soonDistance: Int = 500
+    /// Hour meters: managers are told this many hours before something is due.
+    private static let standardHoursNotice = 60
+
+    /// How far ahead of a due hour-meter reading it counts as "due soon": 60 hours. A service due
+    /// every 60 hours or less would then always be due soon, so those use half their interval.
+    static func hoursNotice(interval: Int?) -> Int {
+        guard let interval, interval > 0, interval <= standardHoursNotice else { return standardHoursNotice }
+        return max(1, interval / 2)
+    }
+
+    /// The calculator for a vehicle's own unit: 500 miles or km ahead, or 60 hours.
+    static func forUnit(_ unit: DistanceUnit, interval: Int? = nil) -> DueCalculator {
+        unit == .hours ? DueCalculator(soonDistance: hoursNotice(interval: interval)) : DueCalculator()
+    }
+
     /// Within this many days of the next due date counts as "due soon".
     var soonDays: Int = 30
     var calendar: Calendar = .current

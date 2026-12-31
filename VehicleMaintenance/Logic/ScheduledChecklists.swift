@@ -74,12 +74,15 @@ enum ScheduledChecklists {
         return max(interval, ((current + interval - 1) / interval) * interval)
     }
 
-    /// Managers are alerted when the reading is within a tenth of the interval of the due reading.
-    static func alertMargin(interval: Int) -> Int { max(1, interval / 10) }
+    /// How far ahead of the due reading managers are alerted: 60 hours on an hour meter
+    /// (the same as maintenance reminders), or a tenth of the interval in miles or km.
+    static func alertMargin(interval: Int, unit: DistanceUnit) -> Int {
+        unit == .hours ? DueCalculator.hoursNotice(interval: interval) : max(1, interval / 10)
+    }
 
-    static func readingStatus(due: Int, interval: Int, current: Int) -> ScheduleStatus {
+    static func readingStatus(due: Int, interval: Int, current: Int, unit: DistanceUnit) -> ScheduleStatus {
         if current >= due { return .overdue }
-        if current >= due - alertMargin(interval: interval) { return .dueSoon }
+        if current >= due - alertMargin(interval: interval, unit: unit) { return .dueSoon }
         return .later
     }
 
@@ -110,7 +113,7 @@ enum ScheduledChecklists {
             return ScheduledDue(checklist: checklist, vehicleId: vehicleId, due: nil, dueReading: due,
                                 currentReading: vehicle.odometer, unit: vehicle.unit, lastDone: lastDone,
                                 plannedFor: activePlan(vehicle.checklistPlans?[checklistId], dueReading: due),
-                                status: readingStatus(due: due, interval: interval, current: vehicle.odometer))
+                                status: readingStatus(due: due, interval: interval, current: vehicle.odometer, unit: vehicle.unit))
         }
         guard let schedule = checklist.schedule else { return nil }
         guard let due = dueDate(schedule: schedule, firstDue: checklist.firstDue, lastDone: lastDone, calendar: calendar) else {

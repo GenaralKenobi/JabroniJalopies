@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Banner, Chevron, Empty, OfflineBanner, Page, Section, Spinner, useFleet } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { ConditionBadge, DueBadge, EquipmentBadge, OverdueBadge, VehicleThumb, vehicleCondition } from './common';
-import { formatDistance, relativeTime, sameDay, summaryReminderStatus } from '../logic/logic';
+import { formatDistance, relativeTime, sameDay, reminderStatus, summaryReminderStatus, type DueStatus } from '../logic/logic';
 import { moveNoticeTitle, vehicleName, yearMakeModel, type Vehicle } from '../logic/model';
 import { photoQueue } from '../data/photos';
 import { useObservable } from '../data/store';
@@ -79,7 +79,10 @@ const matches = (v: Vehicle, query: string) => [vehicleName(v), yearMakeModel(v)
 function VehicleRow({ vehicle: v, open }: { vehicle: Vehicle; open?: boolean }) {
   const fleet = useFleet();
   const condition = vehicleCondition(v, fleet.openDefects[v.id]);
-  const reminders = summaryReminderStatus(v.summary, v.odometer);
+  const unit = fleet.unitOf(v);
+  const loaded = fleet.reminders[v.id];
+  const reminders = loaded ? Math.max(0, ...loaded.map((r) => reminderStatus(r, v.odometer, unit))) as DueStatus
+    : summaryReminderStatus(v.summary, v.odometer, unit);
   const lastAt = v.summary?.lastChecklistAt;
   return (
     <Link to={`/v/${v.id}`} className="row link" aria-current={open ? 'page' : undefined}>

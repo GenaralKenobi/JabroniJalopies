@@ -24,9 +24,17 @@ extension Reminder {
         DueCalculator().nextDueOdometer(lastOdometer: lastServiceOdometer, intervalDistance: intervalDistance)
     }
 
-    func status(currentOdometer: Int, now: Date = .now) -> DueStatus {
-        DueCalculator().status(nextDueDate: nextDueDate, nextDueOdometer: nextDueOdometer,
-                               currentOdometer: currentOdometer, now: now)
+    func status(currentOdometer: Int, unit: DistanceUnit, now: Date = .now) -> DueStatus {
+        DueCalculator.forUnit(unit, interval: intervalDistance)
+            .status(nextDueDate: nextDueDate, nextDueOdometer: nextDueOdometer, currentOdometer: currentOdometer, now: now)
+    }
+
+    /// For machines on an hour meter: the reading this is due at, once it's close enough to tell
+    /// managers. Nil when it's further off, has no hours interval, or notifications are off.
+    func hoursAlertReading(currentHours: Int) -> Int? {
+        guard notificationsEnabled, let due = nextDueOdometer,
+              due - currentHours <= DueCalculator.hoursNotice(interval: intervalDistance) else { return nil }
+        return due
     }
 
     /// Whether a logged service of the given type/title should reset this reminder.

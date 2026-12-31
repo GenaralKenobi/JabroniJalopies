@@ -49,9 +49,10 @@ export function UpcomingPage() {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const scheduled = fleet.allScheduledChecklists().filter((e) => (fleet.isManager ? e.status !== 0 : e.status === 2));
   const groups = fleet.sortedVehicles.map((vehicle) => {
-    const reminders = [...(fleet.reminders[vehicle.id] ?? [])].sort((a, b) => reminderStatus(b, vehicle.odometer) - reminderStatus(a, vehicle.odometer));
+    const unit = fleet.unitOf(vehicle);
+    const reminders = [...(fleet.reminders[vehicle.id] ?? [])].sort((a, b) => reminderStatus(b, vehicle.odometer, unit) - reminderStatus(a, vehicle.odometer, unit));
     const checklists = scheduled.filter((e) => e.vehicleId === vehicle.id);
-    const statuses: DueStatus[] = [...checklists.map((e) => toDue(e.status)), ...reminders.map((r) => reminderStatus(r, vehicle.odometer))];
+    const statuses: DueStatus[] = [...checklists.map((e) => toDue(e.status)), ...reminders.map((r) => reminderStatus(r, vehicle.odometer, unit))];
     return { vehicle, reminders, checklists, statuses, worst: Math.max(0, ...statuses) as DueStatus };
   }).filter((g) => g.reminders.length || g.checklists.length)
     .sort((a, b) => b.worst - a.worst);
@@ -91,7 +92,7 @@ export function UpcomingPage() {
               </div>
             ))}
             {isOpenGroup && g.reminders.map((r) => {
-              const status = reminderStatus(r, g.vehicle.odometer);
+              const status = reminderStatus(r, g.vehicle.odometer, unit);
               const dueOdo = reminderNextOdometer(r);
               const dueDate = reminderNextDate(r);
               const parts = [dueOdo != null ? formatDistance(dueOdo, unit) : '', dueDate ? mediumDate(dueDate) : ''].filter(Boolean);
