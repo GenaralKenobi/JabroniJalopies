@@ -553,7 +553,7 @@ struct DataStorageView: View {
             }
 
             Section {
-                Label("Records are deleted automatically 5 years after they're created (defects: 5 years after they're closed).",
+                Label("Records and photos are kept until someone deletes them. Nothing is erased for being old.",
                       systemImage: "clock.arrow.circlepath")
                     .font(.subheadline)
             }

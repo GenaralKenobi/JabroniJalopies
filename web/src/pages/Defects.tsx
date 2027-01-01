@@ -136,7 +136,7 @@ type Step = 'confirmed' | 'reportedFixed' | 'repaired' | 'notDefect' | 'reopened
 const STEPS: Record<Step, { title: string; noteRequired: boolean; footer?: string }> = {
   confirmed: { title: 'Still a Problem', noteRequired: false },
   reportedFixed: { title: 'Looks Fixed', noteRequired: true, footer: 'A manager or mechanic will review and close it.' },
-  repaired: { title: 'Mark Repaired', noteRequired: false, footer: 'Closes the defect. Records are kept for 5 years.' },
+  repaired: { title: 'Mark Repaired', noteRequired: false, footer: 'Closes the defect. It stays in the history.' },
   notDefect: { title: 'Not a Defect', noteRequired: true, footer: 'Closes the defect without a repair.' },
   reopened: { title: 'Reopen', noteRequired: false },
 };

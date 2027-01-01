@@ -277,7 +277,7 @@ struct DefectDetailView: View {
                 } footer: {
                     switch type {
                     case .reportedFixed: Text("A manager or mechanic will review and close it.")
-                    case .repaired: Text("Closes the defect. Records are kept for 5 years.")
+                    case .repaired: Text("Closes the defect. It stays in the history.")
                     case .notDefect: Text("Closes the defect without a repair.")
                     default: EmptyView()
                     }
