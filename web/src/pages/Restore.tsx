@@ -8,7 +8,7 @@ import {
 } from '../data/restore';
 import { friendlyError } from '../data/store';
 import type { RestoreFile, RestoreItem, RestorePreview } from '../logic/restore';
-import { Banner, Empty, Page, Row, Section, Spinner, ToggleRow, confirmAction, useFleet, useOnline, useSafeNavigate } from '../ui/kit';
+import { Banner, Empty, Page, Row, Section, Spinner, ToggleRow, useFleet, useOnline, useSafeNavigate } from '../ui/kit';
 
 // Settings > Data & Storage > Restore From a Copy. Website only, managers only.
 
@@ -136,20 +136,25 @@ function Choose({ restore, preview }: { restore: Restore; preview: RestorePrevie
     .filter((i) => (restore.undoOf ? i.restoreId === restore.undoOf : i.state === 'missing')).map((i) => i.id)));
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string>();
+  // Asked on the page, not with window.confirm: some browsers inside other apps never show that, and the button would seem dead.
+  const [asking, setAsking] = useState(false);
   const missing = useMemo(() => new Map(items.filter((i) => i.state === 'missing').map((i) => [i.id, i])), [items]);
   // A missing truck comes back with anything that belongs to it.
   const needed = useMemo(() => new Set([...chosen].filter((id) => parentOf(id) !== id && missing.has(parentOf(id))).map(parentOf)), [chosen, missing]);
   const all = new Set([...chosen, ...needed]);
   const replacing = items.filter((i) => i.state === 'changed' && all.has(i.id)).length;
 
-  const set = (ids: string[], on: boolean) => setChosen((before) => {
-    const next = new Set(before);
-    for (const id of ids) if (on) next.add(id); else next.delete(id);
-    return next;
-  });
+  const set = (ids: string[], on: boolean) => {
+    setAsking(false);
+    setChosen((before) => {
+      const next = new Set(before);
+      for (const id of ids) if (on) next.add(id); else next.delete(id);
+      return next;
+    });
+  };
 
   async function putBack() {
-    if (replacing && !confirmAction(`${count(replacing, 'record')} in the app will be replaced with the older version from the copy. You can undo this for ${UNDO_DAYS} days.`)) return;
+    setAsking(false);
     setWorking(true);
     setError(undefined);
     try { await confirmRestore(fleet, restore.id, [...all]); } catch (e) { setError(friendlyError(e)); setWorking(false); }
@@ -179,6 +184,7 @@ function Choose({ restore, preview }: { restore: Restore; preview: RestorePrevie
           {sections('missing')}
         </>
       )}
+      {items.length > 0 && !missing.size && !restore.undoOf && <Banner color="blue">Nothing in this copy is missing from the app. Some records are different now.</Banner>}
       {items.length > missing.size && (
         <>
           <div className="section-header">Changed since the copy ({(items.length - missing.size).toLocaleString()})</div>
@@ -193,11 +199,21 @@ function Choose({ restore, preview }: { restore: Restore; preview: RestorePrevie
         </Section>
       )}
       {error && <Banner color="red">{error}</Banner>}
-      <Section plain footer={online ? (items.length > 0 && files.length > 0 ? 'Missing photos and receipts come next.' : undefined) : 'Needs a connection.'}>
-        <button className="btn" disabled={working || !online || (items.length > 0 && !all.size)} onClick={putBack}>
-          {working ? 'Starting…' : !items.length ? 'Continue to Photos' : all.size ? `Put Back ${count(all.size, 'Record')}` : 'Nothing Chosen'}
-        </button>
-      </Section>
+      {asking ? (
+        <>
+          <Banner color="orange">{count(replacing, 'record')} in the app will be replaced with the older version from the copy. You can undo this for {UNDO_DAYS} days.</Banner>
+          <div className="btn-row" style={{ margin: '0 16px 22px' }}>
+            <button className="btn secondary" onClick={() => setAsking(false)}>Cancel</button>
+            <button className="btn" disabled={!online} onClick={putBack}>Replace</button>
+          </div>
+        </>
+      ) : (
+        <Section plain footer={!online ? 'Needs a connection.' : items.length > 0 && !all.size ? 'Turn on what should go back.' : items.length > 0 && files.length > 0 ? 'Missing photos and receipts come next.' : undefined}>
+          <button className="btn" disabled={working || !online || (items.length > 0 && !all.size)} onClick={() => (replacing ? setAsking(true) : void putBack())}>
+            {working ? 'Starting…' : !items.length ? 'Continue to Photos' : all.size ? `Put Back ${count(all.size, 'Record')}` : 'Nothing Chosen'}
+          </button>
+        </Section>
+      )}
     </>
   );
 }
