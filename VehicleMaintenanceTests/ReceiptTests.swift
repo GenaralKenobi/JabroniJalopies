@@ -134,6 +134,25 @@ struct ReceiptReviewTests {
     }
 }
 
+struct DeletedReceiptTests {
+    /// The security rules refuse a receipt that's still being read, or already deleted.
+    @Test func onlyAFinishedReceiptCanBeDeleted() {
+        var receipt = ScannedReceipt(createdBy: "u", createdByName: "U", createdAt: now, status: .approved, fileId: "f", pageCount: 1)
+        for status in [ReceiptStatus.needsReview, .failed, .approved, .setAside] {
+            receipt.status = status
+            #expect(receipt.canBeDeleted)
+        }
+        for status in [ReceiptStatus.waiting, .reading, .deleted] {
+            receipt.status = status
+            #expect(!receipt.canBeDeleted)
+        }
+    }
+
+    @Test func aDeletedReceiptIsNotWaitingForAnyone() {
+        #expect(!ReceiptStatus.open.contains(.deleted))
+    }
+}
+
 struct ReceiptPDFTests {
     private func photo(_ size: CGSize) -> UIImage {
         let format = UIGraphicsImageRendererFormat.default()

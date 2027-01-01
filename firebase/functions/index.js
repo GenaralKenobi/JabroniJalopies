@@ -1,6 +1,6 @@
-// Five jobs: instant defect alerts, telling managers a scanned receipt was read (../receipts reads
-// them), telling the app's owner about crash reports, and nightly copies to Dropbox and restoring from
-// them (at the bottom).
+// Six jobs: instant defect alerts, telling managers a scanned receipt was read (../receipts reads
+// them), deleting receipts, telling the app's owner about crash reports, and nightly copies to Dropbox
+// and restoring from them (at the bottom).
 //
 // Instant defect alerts: when a defect is reported on a vehicle or a chainsaw/rope,
 // send a push notification to the fleet's managers (except whoever reported it).
@@ -17,6 +17,7 @@ const { getStorage } = require('firebase-admin/storage');
 const logger = require('firebase-functions/logger');
 const { buildAlert, buildReceiptAlert, buildCrashAlert, isDeadTokenError, chunk } = require('./alerts');
 const { connectionRef, copyFleet, disconnected, requestAll } = require('./dropboxCopy');
+const { eraseOld, settle } = require('./deletedReceipts');
 const { runRestore } = require('./restore');
 
 initializeApp();
@@ -142,6 +143,25 @@ exports.onReceiptRead = onDocumentUpdated(
       receipt,
     });
     await send(devices, { title, body, data: { fleetId, vehicleId, receiptId, kind: 'receipt' } });
+  },
+);
+
+// A manager deleted a receipt, or put one back: its services leave the truck's history, or return to it.
+exports.onReceiptDeleted = onDocumentWritten(
+  // Tried again if it fails, so a deleted receipt's costs don't stay in the history.
+  { document: 'fleets/{fleetId}/vehicles/{vehicleId}/receipts/{receiptId}', region: REGION, retry: true },
+  async (event) => {
+    const after = event.data?.after.data();
+    if (!after || (after.status === 'deleted' ? event.data.before.data()?.status === 'deleted' : !after.removed)) return;
+    const services = await settle(getFirestore(), event.data.after.ref);
+    logger.info('Receipt deleted or put back', { ...event.params, status: after.status, services });
+  },
+);
+
+exports.nightlyReceiptErase = onSchedule(
+  { schedule: '30 3 * * *', timeZone: 'America/New_York', region: REGION },
+  async () => {
+    logger.info('Receipts erased', { receipts: await eraseOld({ db: getFirestore(), bucket: getStorage().bucket() }) });
   },
 );
 

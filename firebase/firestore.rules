@@ -119,9 +119,15 @@ service cloud.firestore {
       return can(fleetId, 'seeCosts') && (can(fleetId, 'approve') || can(fleetId, 'logServices'));
     }
 
-    // Receipts show prices.
+    // can('seeCosts') and can('approve'), which only managers have unless an owner says otherwise.
+    // Written out because one request may only check so much. Receipts show prices.
     function canReviewReceipts(fleetId) {
-      return can(fleetId, 'seeCosts') && can(fleetId, 'approve');
+      let member = me(fleetId);
+      let manager = member.role == 'manager';
+      let abilities = member.get('can', {});
+      return (manager || member.get('kind', 'driver') != 'viewer')
+        && abilities.get('seeCosts', manager) == true
+        && abilities.get('approve', manager) == true;
     }
 
     function isKind(value) {
@@ -557,26 +563,56 @@ service cloud.firestore {
             && request.resource.data.pageCount >= 1
             && request.resource.data.pageCount <= 20;
 
-          allow update: if
-            // A manager's decision, once. A receipt set aside by mistake can still be approved,
-            // and one that couldn't be read (or is still waiting to be) can be typed in by hand.
-            (canReviewReceipts(fleetId) && canSeeVehicle(fleetId, vehicleId)
+          // What can change, apart from who may do it. These only look at the receipt, and come first
+          // below, because checking a person's abilities is costly and one request may only do so much.
+
+          // A manager's decision, once. A receipt set aside by mistake can still be approved,
+          // and one that couldn't be read (or is still waiting to be) can be typed in by hand.
+          function isDecision() {
+            return request.resource.data.status in ['approved', 'setAside']
+              && !(resource.data.status in ['approved', 'deleted'])
               && onlyChanges(['status', 'reviewedBy', 'reviewedByName', 'reviewedAt', 'serviceIds'])
-              && request.resource.data.reviewedBy == request.auth.uid
-              && request.resource.data.status in ['approved', 'setAside']
-              && resource.data.status != 'approved')
-            // Try again, after a failure or if reading never finished.
-            || ((canReviewReceipts(fleetId)
-                || (canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId) && resource.data.createdBy == request.auth.uid))
-              && get(fleetPath(fleetId)).data.get('receiptScanning', false) == true
+              && request.resource.data.reviewedBy == request.auth.uid;
+          }
+
+          // It moves to Recently Deleted with the person's own name and the server's time, and the
+          // server takes its services out of the history (functions/deletedReceipts.js). Erased after 30 days.
+          function isDeletion() {
+            return request.resource.data.status == 'deleted'
+              && resource.data.status in ['needsReview', 'failed', 'approved', 'setAside']
+              && onlyChanges(['status', 'statusBefore', 'deletedBy', 'deletedByName', 'deletedAt'])
+              && request.resource.data.statusBefore == resource.data.status
+              && request.resource.data.deletedBy == request.auth.uid
+              && request.resource.data.deletedAt == request.time;
+          }
+
+          // Put back, exactly as it was.
+          function isUndeletion() {
+            return resource.data.status == 'deleted'
+              && request.resource.data.status == resource.data.statusBefore
+              && onlyChanges(['status', 'statusBefore', 'deletedBy', 'deletedByName', 'deletedAt'])
+              && !request.resource.data.keys().hasAny(['statusBefore', 'deletedBy', 'deletedByName', 'deletedAt']);
+          }
+
+          // After a failure, or if reading never finished.
+          function isRetry() {
+            return request.resource.data.status == 'waiting'
               && onlyChanges(['status', 'requestedAt'])
-              && request.resource.data.status == 'waiting'
               && request.resource.data.requestedAt == request.time
               && (resource.data.status == 'failed'
                 || (resource.data.status in ['waiting', 'reading']
-                  && resource.data.requestedAt < request.time - duration.value(10, 'm'))));
+                  && resource.data.requestedAt < request.time - duration.value(10, 'm')));
+          }
 
-          // Only for deleting a whole truck; the app has no button to delete a receipt.
+          allow update: if
+            ((isDecision() || isDeletion() || isUndeletion())
+              && canReviewReceipts(fleetId) && canSeeVehicle(fleetId, vehicleId))
+            || (isRetry()
+              && get(fleetPath(fleetId)).data.get('receiptScanning', false) == true
+              && canSeeVehicle(fleetId, vehicleId)
+              && ((resource.data.createdBy == request.auth.uid && canContribute(fleetId)) || canReviewReceipts(fleetId)));
+
+          // Only for deleting a whole truck. Deleting one receipt marks it instead (above).
           allow delete: if isOwner(fleetId);
         }
 

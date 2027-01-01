@@ -553,6 +553,30 @@ describe('scanned receipts', () => {
     await assertFails(retry('mia', 'done'));
   });
 
+  it('lets a manager delete one honestly and put it back as it was, but not erase it or its marks', async () => {
+    await seed('r1', { status: 'approved', serviceIds: ['s1'] });
+    const at = (uid) => doc(db(uid), `${receipts}/r1`);
+    const remove = (uid, extra = {}) => updateDoc(at(uid),
+      { status: 'deleted', statusBefore: 'approved', deletedBy: uid, deletedByName: uid, deletedAt: serverTimestamp(), ...extra });
+    const gone = { statusBefore: deleteField(), deletedBy: deleteField(), deletedByName: deleteField(), deletedAt: deleteField() };
+    await assertFails(remove('dan'));
+    await assertFails(remove('mia', { deletedBy: 'dan' }));
+    await assertFails(remove('mia', { deletedAt: new Date(0) }));
+    await assertFails(remove('mia', { statusBefore: 'failed' }));
+    await assertFails(remove('mia', { serviceIds: ['s2'] }));
+    await assertFails(remove('mia', { removed: [] }));
+    await assertSucceeds(remove('mia'));
+    await assertFails(remove('mia'));
+    await assertFails(updateDoc(at('mia'), { deletedAt: new Date(0) }));
+    await assertFails(updateDoc(at('mia'), { status: 'approved', reviewedBy: 'mia' }));
+    await assertFails(updateDoc(at('mia'), { status: 'needsReview', ...gone }));
+    await assertFails(updateDoc(at('dan'), { status: 'approved', ...gone }));
+    await assertSucceeds(updateDoc(at('mia'), { status: 'approved', ...gone }));
+    await seed('r2', { status: 'reading' });
+    await assertFails(updateDoc(doc(db('mia'), `${receipts}/r2`),
+      { status: 'deleted', statusBefore: 'reading', deletedBy: 'mia', deletedByName: 'mia', deletedAt: serverTimestamp() }));
+  });
+
   it("keeps the daily count out of everyone's reach", async () => {
     await assertFails(getDoc(doc(db('mia'), `receiptUsage/${FLEET}`)));
     await assertFails(setDoc(doc(db('mia'), `receiptUsage/${FLEET}`), { count: 0 }));
