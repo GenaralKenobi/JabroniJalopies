@@ -2,7 +2,7 @@ rules_version = '2';
 
 // Defect photos live at fleets/{fleetId}/vehicles/{vehicleId}/defects/{defectId}/{photoId}.jpg
 // Access mirrors Firestore: anyone who can see the vehicle can view and add photos;
-// only managers can delete them.
+// only an owner can delete them. Viewers can look but not add.
 service firebase.storage {
   match /b/{bucket}/o {
     match /fleets/{fleetId}/vehicles/{vehicleId}/defects/{defectId}/{photoId} {
@@ -16,6 +16,16 @@ service firebase.storage {
           && firestore.exists(/databases/(default)/documents/fleets/$(fleetId)/members/$(request.auth.uid));
       }
 
+      function canContribute() {
+        return isMember() && (member().role == 'manager' || member().get('kind', 'driver') != 'viewer');
+      }
+
+      // The fleet's owners, or its creator if nobody is named (as in firestore.rules).
+      function isOwner() {
+        let fleet = firestore.get(/databases/(default)/documents/fleets/$(fleetId)).data;
+        return isMember() && member().role == 'manager' && request.auth.uid in fleet.get('ownerUids', [fleet.createdBy]);
+      }
+
       function canSeeVehicle() {
         return isMember() && (
           member().role == 'manager'
@@ -26,14 +36,14 @@ service firebase.storage {
 
       allow read: if canSeeVehicle();
 
-      allow create: if canSeeVehicle()
+      allow create: if canContribute() && canSeeVehicle()
         && request.resource.size < 10 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
 
-      allow delete: if isMember() && member().role == 'manager';
+      allow delete: if isOwner();
     }
 
-    // Scanned service receipts, one PDF each. They show prices, so only managers can open them.
+    // Scanned service receipts, one PDF each. They show prices, so only people who can see costs can open them.
     // A receipt can't be replaced once it's there.
     match /fleets/{fleetId}/vehicles/{vehicleId}/receipts/{receiptId}/{fileName} {
 
@@ -46,6 +56,16 @@ service firebase.storage {
           && firestore.exists(/databases/(default)/documents/fleets/$(fleetId)/members/$(request.auth.uid));
       }
 
+      function canContribute() {
+        return isMember() && (member().role == 'manager' || member().get('kind', 'driver') != 'viewer');
+      }
+
+      // The fleet's owners, or its creator if nobody is named (as in firestore.rules).
+      function isOwner() {
+        let fleet = firestore.get(/databases/(default)/documents/fleets/$(fleetId)).data;
+        return isMember() && member().role == 'manager' && request.auth.uid in fleet.get('ownerUids', [fleet.createdBy]);
+      }
+
       function canSeeVehicle() {
         return isMember() && (
           member().role == 'manager'
@@ -54,29 +74,34 @@ service firebase.storage {
         );
       }
 
-      allow read: if isMember() && member().role == 'manager';
+      function canSeeCosts() {
+        return canContribute() && member().get('can', {}).get('seeCosts', member().role == 'manager') == true;
+      }
 
-      allow create: if canSeeVehicle()
+      allow read: if canSeeVehicle() && canSeeCosts();
+
+      allow create: if canContribute() && canSeeVehicle()
         && resource == null
         && request.resource.size < 20 * 1024 * 1024
         && request.resource.contentType == 'application/pdf';
 
-      allow delete: if isMember() && member().role == 'manager';
+      allow delete: if isOwner();
     }
 
-    // Putting records back from a copy (firebase/functions/restore.js). Managers upload the copy and
+    // Putting records back from a copy (firebase/functions/restore.js). An owner uploads the copy and
     // what they chose; the server writes the rest. The files hold contact details and costs.
     match /fleets/{fleetId}/restores/{restoreId}/{fileName} {
 
-      function isManager() {
-        return request.auth != null
-          && firestore.exists(/databases/(default)/documents/fleets/$(fleetId)/members/$(request.auth.uid))
-          && firestore.get(/databases/(default)/documents/fleets/$(fleetId)/members/$(request.auth.uid)).data.role == 'manager';
+      function isOwner() {
+        let member = firestore.get(/databases/(default)/documents/fleets/$(fleetId)/members/$(request.auth.uid)).data;
+        let fleet = firestore.get(/databases/(default)/documents/fleets/$(fleetId)).data;
+        return request.auth != null && member.role == 'manager'
+          && request.auth.uid in fleet.get('ownerUids', [fleet.createdBy]);
       }
 
-      allow get: if isManager() && fileName == 'preview.restore.json';
+      allow get: if isOwner() && fileName == 'preview.restore.json';
 
-      allow create: if isManager()
+      allow create: if isOwner()
         && resource == null
         && fileName in ['source.restore.json', 'choice.restore.json']
         && request.resource.size < 100 * 1024 * 1024
@@ -94,6 +119,16 @@ service firebase.storage {
           && firestore.exists(/databases/(default)/documents/fleets/$(fleetId)/members/$(request.auth.uid));
       }
 
+      function canContribute() {
+        return isMember() && (member().role == 'manager' || member().get('kind', 'driver') != 'viewer');
+      }
+
+      // The fleet's owners, or its creator if nobody is named (as in firestore.rules).
+      function isOwner() {
+        let fleet = firestore.get(/databases/(default)/documents/fleets/$(fleetId)).data;
+        return isMember() && member().role == 'manager' && request.auth.uid in fleet.get('ownerUids', [fleet.createdBy]);
+      }
+
       function canSeeEquipment() {
         let vehicleId = firestore.get(/databases/(default)/documents/fleets/$(fleetId)/equipment/$(equipmentId)).data.vehicleId;
         return isMember() && (
@@ -105,11 +140,11 @@ service firebase.storage {
 
       allow read: if canSeeEquipment();
 
-      allow create: if canSeeEquipment()
+      allow create: if canContribute() && canSeeEquipment()
         && request.resource.size < 10 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
 
-      allow delete: if isMember() && member().role == 'manager';
+      allow delete: if isOwner();
     }
   }
 }

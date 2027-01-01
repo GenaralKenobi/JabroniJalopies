@@ -10,6 +10,8 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   addDoc,
+  deleteField,
+  Timestamp,
   arrayUnion,
   collection,
   doc,
@@ -592,6 +594,49 @@ describe('defect photos (Storage)', () => {
     await assertSucceeds(uploadBytes(ref(storage('dan'), path), image, meta));
     await assertFails(deleteObject(ref(storage('dan'), path)));
     await assertSucceeds(deleteObject(ref(storage('mia'), path)));
+  });
+});
+
+describe('recently deleted vehicles', () => {
+  const truck = `fleets/${FLEET}/vehicles/${VEHICLE}`;
+  const deletion = (uid) => ({ deletedBy: uid, deletedByName: 'Mia', deletedAt: serverTimestamp() });
+  const deletedDaysAgo = (days) => env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), truck), {
+    deletedBy: 'mia', deletedByName: 'Mia', deletedAt: Timestamp.fromMillis(Date.now() - days * 86400_000),
+  }));
+
+  it('lets managers delete and restore, and keeps the records', async () => {
+    const d = db('mia');
+    await assertSucceeds(updateDoc(doc(d, truck), deletion('mia')));
+    await assertSucceeds(getDoc(doc(d, `${truck}/defects/d1`)));
+    await assertSucceeds(updateDoc(doc(d, truck), { name: 'Still editable' }));
+    await assertSucceeds(updateDoc(doc(d, truck), { deletedBy: deleteField(), deletedByName: deleteField(), deletedAt: deleteField() }));
+  });
+
+  it('refuses drivers', async () => {
+    await assertFails(updateDoc(doc(db('dan'), truck), deletion('dan')));
+    await deletedDaysAgo(1);
+    await assertFails(updateDoc(doc(db('dan'), truck), { deletedBy: deleteField(), deletedByName: deleteField(), deletedAt: deleteField() }));
+    await assertFails(updateDoc(doc(db('dan'), truck), { eraseStartedAt: serverTimestamp() }));
+  });
+
+  it("refuses blaming someone else and backdating", async () => {
+    const d = db('mia');
+    await assertFails(updateDoc(doc(d, truck), deletion('dan')));
+    const old = Timestamp.fromMillis(Date.now() - 40 * 86400_000);
+    await assertFails(updateDoc(doc(d, truck), { ...deletion('mia'), deletedAt: old }));
+    await assertSucceeds(updateDoc(doc(d, truck), deletion('mia')));
+    await assertFails(updateDoc(doc(d, truck), { deletedAt: old }));
+    await assertFails(updateDoc(doc(d, truck), { deletedAt: old, eraseStartedAt: serverTimestamp() }));
+  });
+
+  it('starts erasing only after 30 days', async () => {
+    const d = db('mia');
+    await assertFails(updateDoc(doc(d, truck), { eraseStartedAt: serverTimestamp() }));
+    await deletedDaysAgo(29);
+    await assertFails(updateDoc(doc(d, truck), { eraseStartedAt: serverTimestamp() }));
+    await deletedDaysAgo(31);
+    await assertSucceeds(updateDoc(doc(d, truck), { eraseStartedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(d, truck), { eraseStartedAt: serverTimestamp() })); // tried again after losing signal
   });
 });
 

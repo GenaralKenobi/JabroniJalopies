@@ -33,7 +33,13 @@ rules_version = '2';
 //     .../defects/{id}                           equipment problems
 //     .../lengthChanges/{id}                     rope length reductions awaiting approval
 //
-// Roles: "manager" and "driver". Drivers see every vehicle unless a manager
+// Roles and abilities. A member's `role` is "manager" or "driver" (all that older app versions
+// understand), and `kind` narrows a driver down to "mechanic" or "viewer". Each kind comes with
+// abilities (see defaultCan); an owner can turn single ones on or off for a person in `can`,
+// e.g. { seeCosts: false }. Viewers never change anything, whatever `can` says.
+// Owners are the managers listed in the fleet's ownerUids, or its creator if there's no list.
+// Only owners change roles and abilities, remove managers, or permanently delete records.
+// Drivers see every vehicle unless a manager
 // turns off seesAllVehicles for them, in which case they only see vehicles
 // whose assignedUids contains their uid.
 
@@ -76,6 +82,52 @@ service cloud.firestore {
       return isMember(fleetId) && me(fleetId).role == 'manager';
     }
 
+    function fleetData(fleetId) {
+      return get(fleetPath(fleetId)).data;
+    }
+
+    // If the fleet's creator is gone and nobody was named instead, any manager counts as an owner,
+    // so a fleet is never stuck without one.
+    function isOwner(fleetId) {
+      return isManager(fleetId) && (
+        request.auth.uid in fleetData(fleetId).get('ownerUids', [fleetData(fleetId).createdBy])
+        || (!('ownerUids' in fleetData(fleetId))
+          && !exists(/databases/$(database)/documents/fleets/$(fleetId)/members/$(fleetData(fleetId).createdBy)))
+      );
+    }
+
+    // Everyone but viewers: checklists, problems, mileage, and entries that wait for approval.
+    function canContribute(fleetId) {
+      return isMember(fleetId)
+        && (me(fleetId).role == 'manager' || me(fleetId).get('kind', 'driver') != 'viewer');
+    }
+
+    function defaultCan(member, ability) {
+      return member.role == 'manager'
+        || (member.get('kind', 'driver') == 'mechanic'
+          && ability in ['closeProblems', 'logServices', 'editTrucks', 'editReminders', 'editEquipment']);
+    }
+
+    // Abilities: closeProblems, logServices (no approval needed), approve, seeCosts, editTrucks,
+    // editReminders, editChecklists, editContents, editEquipment, invite.
+    function can(fleetId, ability) {
+      return canContribute(fleetId)
+        && me(fleetId).get('can', {}).get(ability, defaultCan(me(fleetId), ability)) == true;
+    }
+
+    function canEditCosts(fleetId) {
+      return can(fleetId, 'seeCosts') && (can(fleetId, 'approve') || can(fleetId, 'logServices'));
+    }
+
+    // Receipts show prices.
+    function canReviewReceipts(fleetId) {
+      return can(fleetId, 'seeCosts') && can(fleetId, 'approve');
+    }
+
+    function isKind(value) {
+      return value in ['manager', 'mechanic', 'driver', 'viewer'];
+    }
+
     function vehicleData(fleetId, vehicleId) {
       return get(/databases/$(database)/documents/fleets/$(fleetId)/vehicles/$(vehicleId)).data;
     }
@@ -89,8 +141,8 @@ service cloud.firestore {
     }
 
     function canEditContents(fleetId, vehicleId) {
-      return isManager(fleetId)
-        || (canSeeVehicle(fleetId, vehicleId)
+      return (can(fleetId, 'editContents') && canSeeVehicle(fleetId, vehicleId))
+        || (canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId)
           && vehicleData(fleetId, vehicleId).get('contentsEditorUid', null) == request.auth.uid);
     }
 
@@ -147,10 +199,14 @@ service cloud.firestore {
     // ---------- invites ----------
 
     match /invites/{inviteId} {
-      allow read: if isManager(resource.data.fleetId)
+      allow read: if can(resource.data.fleetId, 'invite')
         || (emailVerified() && resource.data.email == myEmail());
 
-      allow create: if isManager(request.resource.data.fleetId)
+      // Only owners hand out more than a driver or viewer can do.
+      allow create: if can(request.resource.data.fleetId, 'invite')
+        && ((request.resource.data.role == 'driver' && request.resource.data.get('kind', 'driver') in ['driver', 'viewer'])
+          || isOwner(request.resource.data.fleetId))
+        && isKind(request.resource.data.get('kind', request.resource.data.role))
         && request.resource.data.status == 'pending'
         && isRole(request.resource.data.role)
         && request.resource.data.email is string
@@ -159,7 +215,7 @@ service cloud.firestore {
 
       allow update: if
         // Manager revokes
-        (isManager(resource.data.fleetId)
+        (can(resource.data.fleetId, 'invite')
           && onlyChanges(['status', 'respondedAt'])
           && request.resource.data.status == 'revoked')
         // Invitee accepts or declines a pending invite
@@ -169,7 +225,7 @@ service cloud.firestore {
           && onlyChanges(['status', 'respondedAt', 'acceptedBy'])
           && request.resource.data.status in ['accepted', 'declined']);
 
-      allow delete: if isManager(resource.data.fleetId);
+      allow delete: if can(resource.data.fleetId, 'invite');
     }
 
     // ---------- fleets ----------
@@ -227,20 +283,49 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && existsAfter(memberPath(fleetId));
 
-      allow update: if isManager(fleetId)
-        // Any member may bump the usage counters (photo uploads, new records).
-        || (isMember(fleetId) && onlyChanges(['usage']));
+      // Managers change the fleet's settings, but not who owns it. An owner can share or hand
+      // over ownership, as long as somebody has it.
+      allow update: if (isManager(fleetId)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerUids', 'createdBy']))
+        || (isOwner(fleetId)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdBy'])
+          && request.resource.data.ownerUids is list
+          && request.resource.data.ownerUids.size() > 0
+          && request.resource.data.ownerUids.size() <= 20)
+        // Anyone who adds records may bump the usage counters (photo uploads, new records).
+        || (canContribute(fleetId) && onlyChanges(['usage']));
 
-      allow delete: if isManager(fleetId);
+      allow delete: if isOwner(fleetId);
 
       // ----- members (per-fleet profiles) -----
       match /members/{uid} {
+        // App versions from before mechanics and viewers leave `kind` out. A mechanic can still
+        // join with one, as a driver for now; a viewer can't, since that would give them more.
+        function invitedKindMatches(invite) {
+          let invited = invite.get('kind', invite.role);
+          let joining = request.resource.data.get('kind', request.resource.data.role);
+          return joining == invited || (invited == 'mechanic' && joining == 'driver');
+        }
+
+        // Managers can remove anyone but other managers.
+        function managerMayRemove() {
+          return isManager(fleetId) && can(fleetId, 'invite')
+            && get(/databases/$(database)/documents/fleets/$(fleetId)/members/$(uid)).data.role != 'manager';
+        }
+
+        // Someone named as an owner is taken off that list before (or as) they go.
+        function notLeftAsOwner() {
+          return !existsAfter(fleetPath(fleetId))
+            || !(uid in getAfter(fleetPath(fleetId)).data.get('ownerUids', []));
+        }
+
         allow read: if isMember(fleetId);
 
         // Profiles are visible to the whole fleet, so they must never hold contact
         // details; email and phone go in /contacts (managers and the person only).
+        // Abilities are only ever set by an owner, afterwards.
         allow create: if signedIn() && request.auth.uid == uid
-          && !request.resource.data.keys().hasAny(['email', 'phone']) && (
+          && !request.resource.data.keys().hasAny(['email', 'phone', 'can']) && (
           // The fleet's creator becomes its first manager, in the same batch as the fleet.
           (!exists(fleetPath(fleetId))
             && getAfter(fleetPath(fleetId)).data.createdBy == request.auth.uid
@@ -252,17 +337,23 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteId)).data.email == myEmail()
             && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteId)).data.status == 'pending'
             && request.resource.data.role == get(/databases/$(database)/documents/invites/$(request.resource.data.inviteId)).data.role
+            && invitedKindMatches(get(/databases/$(database)/documents/invites/$(request.resource.data.inviteId)).data)
             && request.resource.data.seesAllVehicles == true)
         );
 
         allow update: if !request.resource.data.keys().hasAny(['email', 'phone']) && (
-          (isManager(fleetId) && isRole(request.resource.data.role))
+          (isOwner(fleetId) && isRole(request.resource.data.role)
+            && isKind(request.resource.data.get('kind', 'driver'))
+            && request.resource.data.get('can', {}) is map)
+          // Managers choose which vehicles people see.
+          || (isManager(fleetId) && onlyChanges(['seesAllVehicles', 'updatedAt']))
           // Members can edit their own profile, but not their role or visibility.
           || (signedIn() && request.auth.uid == uid
             && onlyChanges(['displayName', 'updatedAt'])));
 
-        // Managers remove members; members can leave.
-        allow delete: if isManager(fleetId) || (signedIn() && request.auth.uid == uid);
+        // Owners and managers remove members; members can leave.
+        allow delete: if ((signedIn() && request.auth.uid == uid) || isOwner(fleetId) || managerMayRemove())
+          && notLeftAsOwner();
       }
 
       // ----- contact details (email, phone): the person and managers only -----
@@ -278,16 +369,19 @@ service cloud.firestore {
         allow update: if signedIn() && request.auth.uid == uid
           && onlyChanges(['phone', 'updatedAt']);
 
-        allow delete: if isManager(fleetId) || (signedIn() && request.auth.uid == uid);
+        allow delete: if (signedIn() && request.auth.uid == uid)
+          || isOwner(fleetId)
+          || (isManager(fleetId) && can(fleetId, 'invite')
+            && get(/databases/$(database)/documents/fleets/$(fleetId)/members/$(uid)).data.role != 'manager');
       }
 
-      // ----- nightly copy to a manager's Dropbox -----
-      // Holds the key to the manager's Dropbox app folder, so nobody can read it back; only
-      // the copy function does, with admin access. Any manager can start a copy
+      // ----- nightly copy to an owner's Dropbox -----
+      // Holds the key to the owner's Dropbox app folder, so nobody can read it back; only
+      // the copy function does, with admin access. Any owner can start a copy
       // (requestedAt) or disconnect (delete).
       match /integrations/dropbox {
         allow read: if false;
-        allow create, update: if isManager(fleetId) && (
+        allow create, update: if isOwner(fleetId) && (
           (request.resource.data.keys().hasOnly(['refreshToken', 'appKey', 'connectedBy', 'timeZone', 'requestedAt'])
             && request.resource.data.connectedBy == request.auth.uid
             && request.resource.data.refreshToken is string
@@ -296,7 +390,7 @@ service cloud.firestore {
             && request.resource.data.requestedAt == request.time)
           || (resource != null && onlyChanges(['requestedAt'])
             && request.resource.data.requestedAt == request.time));
-        allow delete: if isManager(fleetId);
+        allow delete: if isOwner(fleetId);
       }
 
       // How the last copy went. Written only by the copy function.
@@ -306,11 +400,11 @@ service cloud.firestore {
       }
 
       // ----- putting records back from a copy -----
-      // A manager starts one and confirms it; the server does the work with admin access
+      // An owner starts one and confirms it; the server does the work with admin access
       // (firebase/functions/restore.js). Kept as a log, so nobody can change or delete one.
       match /restores/{restoreId} {
-        allow read: if isManager(fleetId);
-        allow create: if isManager(fleetId)
+        allow read: if isOwner(fleetId);
+        allow create: if isOwner(fleetId)
           && request.resource.data.keys().hasOnly(['status', 'fileName', 'undoOf', 'requestedBy', 'requestedByName', 'requestedAt'])
           && request.resource.data.status == 'checking'
           && request.resource.data.fileName is string
@@ -318,7 +412,7 @@ service cloud.firestore {
           && request.resource.data.get('undoOf', 'x').matches('[A-Za-z0-9]{1,64}')
           && request.resource.data.requestedBy == request.auth.uid
           && request.resource.data.requestedAt == request.time;
-        allow update: if isManager(fleetId)
+        allow update: if isOwner(fleetId)
           && resource.data.status == 'ready'
           && onlyChanges(['status', 'confirmedBy', 'confirmedAt'])
           && request.resource.data.status == 'confirmed'
@@ -330,7 +424,7 @@ service cloud.firestore {
       // ----- checklist templates -----
       match /checklists/{checklistId} {
         allow read: if isMember(fleetId);
-        allow write: if isManager(fleetId);
+        allow write: if can(fleetId, 'editChecklists');
       }
 
       // ----- items moved between trucks -----
@@ -358,56 +452,99 @@ service cloud.firestore {
           || request.auth.uid in resource.data.assignedUids
         );
 
-        allow create, delete: if isManager(fleetId);
+        allow create: if isManager(fleetId) && can(fleetId, 'editTrucks');
+        allow delete: if isOwner(fleetId);
 
-        // Anyone who can see the truck may record the odometer, update its summary
+        // A manager's delete only moves the truck to Recently Deleted (deletedBy is set).
+        // It must carry the manager's own name and the server's time, so nobody can blame
+        // someone else or backdate it, and erasing can't start for 30 days.
+        function deletionIsHonest() {
+          let before = resource.data;
+          let after = request.resource.data;
+          let marks = ['deletedBy', 'deletedByName', 'deletedAt'];
+          let changed = after.diff(before).affectedKeys();
+          return (
+            !changed.hasAny(marks)
+            || !after.keys().hasAny(marks)
+            || (after.deletedBy == request.auth.uid && after.deletedAt == request.time)
+          ) && (
+            !changed.hasAny(['eraseStartedAt'])
+            || !('eraseStartedAt' in after)
+            || (after.eraseStartedAt == request.time
+              && !changed.hasAny(marks)
+              && before.deletedAt is timestamp
+              && request.time > before.deletedAt + duration.value(30, 'd'))
+          );
+        }
+
+        // Anyone who can see the truck (except viewers) may record the odometer, update its summary
         // (badge counts and last checklist, kept so lists don't load every record) and
-        // its checklist schedule state. Everything else is for managers.
-        allow update: if isManager(fleetId)
-          || (canSeeVehicle(fleetId, vehicleId)
-            && onlyChanges(['odometer', 'odometerUpdatedAt', 'odometerUpdatedBy', 'summary', 'checklistState'])
-            && request.resource.data.odometer is int);
+        // its checklist schedule state. The rest depends on what each person can do.
+        function vehicleChangeAllowed() {
+          let changed = request.resource.data.diff(resource.data).affectedKeys();
+          let everyday = ['odometer', 'odometerUpdatedAt', 'odometerUpdatedBy', 'summary', 'checklistState'];
+          let people = ['assignedUids', 'contentsEditorUid', 'contentsEditorName'];
+          let deleting = ['deletedBy', 'deletedByName', 'deletedAt'];
+          return (!changed.hasAny(people) || isManager(fleetId))
+            && (!changed.hasAny(['checklistPlans']) || can(fleetId, 'editReminders'))
+            && (!changed.hasAny(deleting) || (isManager(fleetId) && can(fleetId, 'editTrucks')))
+            && (!changed.hasAny(['eraseStartedAt']) || isOwner(fleetId))
+            && (changed.hasOnly(everyday.concat(people).concat(deleting).concat(['checklistPlans', 'eraseStartedAt']))
+              || can(fleetId, 'editTrucks'))
+            && (!changed.hasAny(['odometer']) || request.resource.data.odometer is int);
+        }
+
+        allow update: if canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId)
+          && vehicleChangeAllowed() && deletionIsHonest();
 
         match /reminders/{reminderId} {
           allow read: if canSeeVehicle(fleetId, vehicleId);
-          allow write: if isManager(fleetId);
+          allow write: if can(fleetId, 'editReminders') && canSeeVehicle(fleetId, vehicleId);
+          // A service that counts straight away, or an approved one, resets its reminder.
+          allow update: if (can(fleetId, 'approve') || can(fleetId, 'logServices'))
+            && canSeeVehicle(fleetId, vehicleId)
+            && onlyChanges(['lastServiceDate', 'lastServiceOdometer']);
         }
 
         match /services/{serviceId} {
           allow read: if canSeeVehicle(fleetId, vehicleId);
 
-          allow create: if isManager(fleetId)
-            || (canSeeVehicle(fleetId, vehicleId)
-              && request.resource.data.status == 'pending'
-              && request.resource.data.createdBy == request.auth.uid);
+          allow create: if canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId) && (
+            can(fleetId, 'approve')
+            || (request.resource.data.createdBy == request.auth.uid
+              && (request.resource.data.status == 'pending'
+                || (request.resource.data.status == 'approved' && can(fleetId, 'logServices')))));
 
-          allow update: if isManager(fleetId)
-            // Drivers may edit their own entry until a manager reviews it.
-            || (canSeeVehicle(fleetId, vehicleId)
-              && resource.data.createdBy == request.auth.uid
-              && resource.data.status == 'pending'
-              && request.resource.data.status == 'pending'
-              && request.resource.data.createdBy == request.auth.uid);
+          allow update: if canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId) && (
+            can(fleetId, 'approve')
+            // Their own entry: any time if theirs don't need approval, otherwise until it's reviewed.
+            || (resource.data.createdBy == request.auth.uid
+              && request.resource.data.createdBy == request.auth.uid
+              && (can(fleetId, 'logServices')
+                || (resource.data.status == 'pending' && request.resource.data.status == 'pending'))));
 
-          allow delete: if isManager(fleetId)
-            || (canSeeVehicle(fleetId, vehicleId)
+          // Service history is permanent; only an owner can delete from it.
+          allow delete: if isOwner(fleetId)
+            || (canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId)
               && resource.data.createdBy == request.auth.uid
               && resource.data.status == 'pending');
         }
 
         match /costs/{serviceId} {
-          allow read, write: if isManager(fleetId);
+          allow read: if can(fleetId, 'seeCosts') && canSeeVehicle(fleetId, vehicleId);
+          allow create, update, delete: if isOwner(fleetId)
+            || (canEditCosts(fleetId) && canSeeVehicle(fleetId, vehicleId));
         }
 
-        // Scanned service receipts. They hold prices, so only managers and whoever scanned
-        // one can read it. The server (firebase/receipts) reads the PDF and fills in
-        // `result` and `flags`; nobody can write those from an app, and what was read is
+        // Scanned service receipts. They hold prices, so only people who can see costs, and
+        // whoever scanned one, can read it. The server (firebase/receipts) reads the PDF and fills
+        // in `result` and `flags`; nobody can write those from an app, and what was read is
         // never editable afterwards.
         match /receipts/{receiptId} {
-          allow read: if isManager(fleetId)
+          allow read: if (can(fleetId, 'seeCosts') && canSeeVehicle(fleetId, vehicleId))
             || (canSeeVehicle(fleetId, vehicleId) && resource.data.createdBy == request.auth.uid);
 
-          allow create: if canSeeVehicle(fleetId, vehicleId)
+          allow create: if canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId)
             && get(fleetPath(fleetId)).data.get('receiptScanning', false) == true
             && request.resource.data.keys().hasOnly(
               ['createdBy', 'createdByName', 'createdAt', 'requestedAt', 'status', 'fileId', 'pageCount', 'expireAt'])
@@ -423,14 +560,14 @@ service cloud.firestore {
           allow update: if
             // A manager's decision, once. A receipt set aside by mistake can still be approved,
             // and one that couldn't be read (or is still waiting to be) can be typed in by hand.
-            (isManager(fleetId)
+            (canReviewReceipts(fleetId) && canSeeVehicle(fleetId, vehicleId)
               && onlyChanges(['status', 'reviewedBy', 'reviewedByName', 'reviewedAt', 'serviceIds'])
               && request.resource.data.reviewedBy == request.auth.uid
               && request.resource.data.status in ['approved', 'setAside']
               && resource.data.status != 'approved')
             // Try again, after a failure or if reading never finished.
-            || ((isManager(fleetId)
-                || (canSeeVehicle(fleetId, vehicleId) && resource.data.createdBy == request.auth.uid))
+            || ((canReviewReceipts(fleetId)
+                || (canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId) && resource.data.createdBy == request.auth.uid))
               && get(fleetPath(fleetId)).data.get('receiptScanning', false) == true
               && onlyChanges(['status', 'requestedAt'])
               && request.resource.data.status == 'waiting'
@@ -440,51 +577,53 @@ service cloud.firestore {
                   && resource.data.requestedAt < request.time - duration.value(10, 'm'))));
 
           // Only for deleting a whole truck; the app has no button to delete a receipt.
-          allow delete: if isManager(fleetId);
+          allow delete: if isOwner(fleetId);
         }
 
         match /inspections/{inspectionId} {
           allow read: if canSeeVehicle(fleetId, vehicleId);
-          allow create: if canSeeVehicle(fleetId, vehicleId)
+          allow create: if canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId)
             && request.resource.data.performedBy == request.auth.uid;
-          // Completed inspections are permanent records; only managers may delete them.
+          // Completed inspections are permanent records; only an owner may delete them.
           allow update: if false;
-          allow delete: if isManager(fleetId);
+          allow delete: if isOwner(fleetId);
         }
 
         match /defects/{defectId} {
           allow read: if canSeeVehicle(fleetId, vehicleId);
 
-          allow create: if canSeeVehicle(fleetId, vehicleId)
+          allow create: if canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId)
             && request.resource.data.reportedBy == request.auth.uid
             && request.resource.data.status == 'open';
 
-          allow update: if isManager(fleetId)
-            || (canSeeVehicle(fleetId, vehicleId) && memberDefectUpdateAllowed());
+          allow update: if canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId)
+            && (can(fleetId, 'closeProblems') || memberDefectUpdateAllowed());
 
-          allow delete: if isManager(fleetId);
+          allow delete: if isOwner(fleetId);
         }
 
         // When each repeating (weekly / monthly / every N days) checklist item was
         // last done on this truck. Written alongside each completed checklist.
         match /checklistState/{docId} {
-          allow read, create, update: if canSeeVehicle(fleetId, vehicleId);
-          allow delete: if isManager(fleetId);
+          allow read: if canSeeVehicle(fleetId, vehicleId);
+          allow create, update: if canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId);
+          allow delete: if isOwner(fleetId);
         }
 
         // Chain sizes and current counts for this truck (doc id "inventory").
         match /chains/{docId} {
           allow read: if canSeeVehicle(fleetId, vehicleId);
-          allow create, delete: if isManager(fleetId);
+          allow create: if can(fleetId, 'editEquipment') && canSeeVehicle(fleetId, vehicleId);
+          allow delete: if isOwner(fleetId);
           // Anyone on the truck adds a log's change (changes.<logId>); the app works out the
-          // count as the manager's last count plus changes logged after it. Only managers
-          // change sizes or set counted totals.
-          allow update: if isManager(fleetId)
-            || (canSeeVehicle(fleetId, vehicleId) && onlyChanges(['changes', 'updatedAt']));
+          // count as the manager's last count plus changes logged after it. Only people
+          // who manage equipment change sizes or set counted totals.
+          allow update: if canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId)
+            && (can(fleetId, 'editEquipment') || onlyChanges(['changes', 'updatedAt']));
         }
 
         // What's kept on the truck. Everyone who can see the truck can read it;
-        // managers and the truck's lead (contentsEditorUid, set by a manager) edit it.
+        // people who can edit contents, and the truck's lead (contentsEditorUid, set by a manager), edit it.
         match /contents/{itemId} {
           allow read: if canSeeVehicle(fleetId, vehicleId);
           allow create, update: if canEditContents(fleetId, vehicleId)
@@ -497,16 +636,16 @@ service cloud.firestore {
         // Used-chain-box emptying and chains added. Permanent records.
         match /chainLogs/{logId} {
           allow read: if canSeeVehicle(fleetId, vehicleId);
-          allow create: if canSeeVehicle(fleetId, vehicleId)
+          allow create: if canContribute(fleetId) && canSeeVehicle(fleetId, vehicleId)
             && request.resource.data.loggedBy == request.auth.uid
-            && (request.resource.data.kind in ['usedBox', 'added'] || isManager(fleetId));
+            && (request.resource.data.kind in ['usedBox', 'added'] || can(fleetId, 'editEquipment'));
           allow update: if false;
-          allow delete: if isManager(fleetId);
+          allow delete: if isOwner(fleetId);
         }
       }
 
       // ----- equipment (chainsaws, ropes) -----
-      // Lives at fleet level so managers can move it between trucks; visible to
+      // Lives at fleet level so it can be moved between trucks; visible to
       // anyone who can see the truck it's on.
       match /equipment/{equipmentId} {
         allow read: if isMember(fleetId) && (
@@ -514,37 +653,41 @@ service cloud.firestore {
           || me(fleetId).seesAllVehicles == true
           || request.auth.uid in vehicleData(fleetId, resource.data.vehicleId).assignedUids
         );
-        allow create, delete: if isManager(fleetId);
+        allow create: if can(fleetId, 'editEquipment') && canSeeVehicle(fleetId, request.resource.data.vehicleId);
+        // Removing a saw or rope erases its history.
+        allow delete: if isOwner(fleetId);
         // Anyone who can see it may update its summary (open defect / pending counts).
-        allow update: if isManager(fleetId)
-          || (canSeeEquipment(fleetId, equipmentId) && onlyChanges(['summary']));
+        allow update: if canContribute(fleetId) && canSeeEquipment(fleetId, equipmentId)
+          && (onlyChanges(['summary'])
+            || (can(fleetId, 'editEquipment') && canSeeVehicle(fleetId, request.resource.data.vehicleId)));
 
         match /defects/{defectId} {
           allow read: if canSeeEquipment(fleetId, equipmentId);
 
-          // Only managers may mark a rope "do not use".
-          allow create: if canSeeEquipment(fleetId, equipmentId)
+          // Only people who close problems may mark a rope "do not use".
+          allow create: if canContribute(fleetId) && canSeeEquipment(fleetId, equipmentId)
             && request.resource.data.reportedBy == request.auth.uid
             && request.resource.data.status == 'open'
             && (request.resource.data.unsafe == false
-              || isManager(fleetId)
+              || can(fleetId, 'closeProblems')
               || equipmentData(fleetId, equipmentId).type != 'rope');
 
-          allow update: if isManager(fleetId)
-            || (canSeeEquipment(fleetId, equipmentId) && memberDefectUpdateAllowed());
+          allow update: if canContribute(fleetId) && canSeeEquipment(fleetId, equipmentId)
+            && (can(fleetId, 'closeProblems') || memberDefectUpdateAllowed());
 
-          allow delete: if isManager(fleetId);
+          allow delete: if isOwner(fleetId);
         }
 
-        // Rope length reductions: anyone submits, managers approve. No cancelling.
+        // Rope length reductions: anyone submits, people who manage equipment approve. No cancelling.
         match /lengthChanges/{changeId} {
           allow read: if canSeeEquipment(fleetId, equipmentId);
-          allow create: if canSeeEquipment(fleetId, equipmentId)
+          allow create: if canContribute(fleetId) && canSeeEquipment(fleetId, equipmentId)
             && request.resource.data.submittedBy == request.auth.uid
             && request.resource.data.status == 'pending'
             && request.resource.data.amountFeet is number
             && request.resource.data.amountFeet > 0;
-          allow update, delete: if isManager(fleetId);
+          allow update: if can(fleetId, 'editEquipment') && canSeeEquipment(fleetId, equipmentId);
+          allow delete: if isOwner(fleetId);
         }
       }
     }
