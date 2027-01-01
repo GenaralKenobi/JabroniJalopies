@@ -13,7 +13,7 @@ Decisions for you to check are in [DECISIONS.md](DECISIONS.md). Anything marked 
 - GitHub repository renamed to `JabroniJalopies`, and GitHub Pages is publishing the support and privacy pages.
 - Company contact email added to the support page and privacy policy.
 - Firebase project created, iOS app added, and `GoogleService-Info.plist` is in the repository.
-- Email/Password sign-in, the Firestore database (us-central1), the security rules and the 5-year automatic deletion are set up and deployed. GitHub redeploys them whenever they change.
+- Email/Password sign-in, the Firestore database (us-central1), the security rules and the automatic deletion settings (crash reports and item move notices only) are set up and deployed. GitHub redeploys them whenever they change.
 - Blaze plan, Cloud Storage and the photo permissions are set up, with a budget alert for surprise charges.
 - Apple developer account approved, bundle ID registered, app created in App Store Connect, API key made, and the four GitHub secrets added.
 - TestFlight upload works, and the app is installed on your iPhone.

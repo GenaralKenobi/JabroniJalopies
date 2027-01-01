@@ -5,7 +5,7 @@ permalink: /privacy
 
 # Jabroni Jalopies Privacy Policy
 
-**Effective date:** December 31, 2026
+**Effective date:** January 1, 2027
 
 This policy explains how **Tailgate Labs** ("we") handles information in the **Jabroni Jalopies** app ("the app"), which fleets use to track vehicle checklists, defects, equipment and maintenance.
 
@@ -64,13 +64,13 @@ Members of one fleet can't see another fleet's data through the app. This is enf
 
 ## How long we keep it
 
-- Inspection records, closed defect reports and their photos, service records, scanned receipts, chain logs and rope length changes are **deleted automatically five years** after they're created. Defects are deleted five years after they're closed.
+- Inspection records, closed defect reports and their photos, service records, scanned receipts, chain logs and rope length changes are **kept until the fleet deletes them** or the fleet itself is deleted. They aren't deleted automatically.
 - App crash and problem reports are **deleted automatically six months** after they're sent.
 - Other records, such as vehicles, truck contents, checklists, maintenance reminders and member profiles, are kept until the fleet deletes them or the fleet is deleted.
-- Managers can delete records earlier.
+- A fleet can delete old records at any time.
 - **When you leave a fleet or delete your account:**
   - Your login, your profile, and your membership in each fleet are deleted.
-  - Inspections and reports you submitted stay in the fleet's records, labelled with your name, until they're deleted under the schedule above. They're part of the fleet's vehicle history.
+  - Inspections and reports you submitted stay in the fleet's records, labelled with your name, until they're deleted as described above. They're part of the fleet's vehicle history.
   - If you were the only member of a fleet, all of that fleet's data is deleted.
 
 ## Your choices and rights

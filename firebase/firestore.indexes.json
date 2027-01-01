@@ -3,15 +3,15 @@
   "fieldOverrides": [
     { "collectionGroup": "crashReports", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "crashReports", "fieldPath": "log", "indexes": [] },
-    { "collectionGroup": "inspections", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "inspections", "fieldPath": "expireAt", "ttl": false, "indexes": [] },
     { "collectionGroup": "itemMoves", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
-    { "collectionGroup": "defects", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
-    { "collectionGroup": "services", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
-    { "collectionGroup": "costs", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
-    { "collectionGroup": "receipts", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "defects", "fieldPath": "expireAt", "ttl": false, "indexes": [] },
+    { "collectionGroup": "services", "fieldPath": "expireAt", "ttl": false, "indexes": [] },
+    { "collectionGroup": "costs", "fieldPath": "expireAt", "ttl": false, "indexes": [] },
+    { "collectionGroup": "receipts", "fieldPath": "expireAt", "ttl": false, "indexes": [] },
     { "collectionGroup": "receipts", "fieldPath": "deletedAt", "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }] },
     { "collectionGroup": "receipts", "fieldPath": "removed", "indexes": [] },
-    { "collectionGroup": "chainLogs", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
-    { "collectionGroup": "lengthChanges", "fieldPath": "expireAt", "ttl": true, "indexes": [] }
+    { "collectionGroup": "chainLogs", "fieldPath": "expireAt", "ttl": false, "indexes": [] },
+    { "collectionGroup": "lengthChanges", "fieldPath": "expireAt", "ttl": false, "indexes": [] }
   ]
 }

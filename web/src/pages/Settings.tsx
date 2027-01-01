@@ -177,7 +177,7 @@ export function DataStoragePage() {
         <div className="pad"><div>Photos</div><div className="caption">{usage.photoCount ?? 0} photos · {formatBytes(photoBytes)} of {formatBytes(PHOTO_ALLOWANCE)}</div>{bar(photoFraction)}</div>
         <div className="pad"><div>Records</div><div className="caption">{records} records · about {formatBytes(dbBytes)} of {formatBytes(DATABASE_ALLOWANCE)}</div>{bar(dbFraction)}</div>
       </Section>
-      <Section><div className="row"><span className="subtitle">🕘 Records are deleted automatically 5 years after they're created (defects: 5 years after they're closed).</span></div></Section>
+      <Section><div className="row"><span className="subtitle">🕘 Records and photos are kept until someone deletes them. Nothing is erased for being old.</span></div></Section>
       {fleet.isManager && <DownloadCopySection photoBytes={photoBytes} />}
       {fleet.isManager && <DropboxSection />}
       {fleet.isManager && (
