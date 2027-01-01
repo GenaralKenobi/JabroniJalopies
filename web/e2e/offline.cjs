@@ -182,6 +182,22 @@ const photoShows = (page) => page.waitForFunction(() => {
     assert(!(await serverDefect('Flat spare')), 'The problem reached the server while offline.');
     await page.close();
 
+    step = 'reports a Quick Defect with no signal';
+    await openWebsite(context);
+    await page.getByRole('link', { name: 'Quick Defect' }).click();
+    await page.getByLabel('Problem').fill('Horn dead');
+    await page.getByLabel('Truck').selectOption({ label: 'Van 7' });
+    // The picked truck is kept with the rest of a half-typed report.
+    await page.waitForTimeout(500);
+    await page.reload();
+    await until('the quick defect is filled in', async () => await page.getByLabel('Problem').inputValue() === 'Horn dead');
+    assert(await page.getByLabel('Truck').locator('option:checked').innerText() === 'Van 7', 'The picked truck was lost.');
+    await page.getByRole('button', { name: 'Report Problem' }).click();
+    await page.getByText('Reported on Van 7: Horn dead').waitFor();
+    await page.waitForTimeout(500);
+    assert(!(await serverDefect('Horn dead')), 'The quick defect reached the server while offline.');
+    await page.close();
+
     step = 'reopens on a half-typed problem, with its photo';
     await openWebsite(context, '/v/van-7/report');
     await page.getByLabel('Problem').fill('Loose bumper');
@@ -227,6 +243,7 @@ const photoShows = (page) => page.waitForFunction(() => {
     await context.setOffline(false);
     await openWebsite(context);
     await until('the problem and photo arrive', async () => photoStatus(await serverDefect('Flat spare')) === 'uploaded');
+    await until('the quick defect arrives', async () => !!(await serverDefect('Horn dead')));
     await until('the half-typed problem and its photo arrive', async () => photoStatus(await serverDefect('Loose bumper')) === 'uploaded');
     await page.getByText(/^Sending /).waitFor({ state: 'detached' });
 

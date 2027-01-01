@@ -1,9 +1,11 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Empty, OfflineBanner, Page, Section, Spinner, useFleet } from '../ui/kit';
+import { Banner, Empty, OfflineBanner, Page, Section, Spinner, useFleet } from '../ui/kit';
 import { ConditionBadge, DueBadge, OverdueBadge, VehicleThumb, vehicleCondition } from './common';
 import { relativeTime, sameDay, reminderStatus, summaryReminderStatus, type DueStatus } from '../logic/logic';
 import { moveNoticeTitle, vehicleName, yearMakeModel } from '../logic/model';
 import { photoQueue } from '../data/photos';
+import { justReported } from '../data/justReported';
 import { useObservable } from '../data/store';
 
 export function FleetListPage() {
@@ -15,6 +17,10 @@ export function FleetListPage() {
       actions={fleet.isManager ? <Link className="btn small secondary" to="/v/new">＋ Add Vehicle</Link> : undefined}>
       <OfflineBanner />
       <MovedItemsBanner />
+      <JustReportedBanner />
+      {vehicles.length > 0 && (
+        <Section plain><Link className="btn" to="/report"><span aria-hidden>⚠︎ </span>Quick Defect</Link></Section>
+      )}
       {photoQueue.pending.length > 0 && (
         <div className="banner blue">📷 {photoQueue.pending.length} photo{photoQueue.pending.length === 1 ? '' : 's'} waiting to upload. {photoQueue.lastError ?? ''}</div>
       )}
@@ -53,6 +59,24 @@ export function FleetListPage() {
         </Section>
       )}
     </Page>
+  );
+}
+
+/** Confirms a Quick Defect report, with a link to the truck it went to. */
+function JustReportedBanner() {
+  const fleet = useFleet();
+  const { report } = useObservable(justReported);
+  const vehicle = report && fleet.vehicle(report.vehicleId);
+  useEffect(() => {
+    if (!report) return;
+    const timer = setTimeout(() => justReported.clear(), 9000);
+    return () => clearTimeout(timer);
+  }, [report]);
+  if (!vehicle) return null;
+  return (
+    <div role="status">
+      <Banner color="green" action={<Link to={`/v/${vehicle.id}`}>View</Link>}>✓ Reported on {vehicleName(vehicle)}: {report.title}</Banner>
+    </div>
   );
 }
 

@@ -316,13 +316,17 @@ struct DefectDetailView: View {
 
 /// Report a problem on a truck (outside a checklist) or on a chainsaw or rope.
 struct ReportDefectView: View {
-    let owner: DefectOwner
+    /// Nil for the home screen's Quick Defect button: describe the problem first, then pick the truck.
+    let owner: DefectOwner?
     /// Whether this person may mark it unsafe / do not use.
     var allowUnsafe = true
     var unsafeLabel = "Unsafe to drive"
+    /// Called after a report is saved, with the truck or equipment it went to and its title.
+    var onReported: (DefectOwner, String) -> Void = { _, _ in }
 
     @Environment(FleetModel.self) private var fleet
     @Environment(\.dismiss) private var dismiss
+    @State private var pickedVehicleId = ""
     @State private var title = ""
     @State private var details = ""
     @State private var priority: DefectPriority = .soon
@@ -330,9 +334,20 @@ struct ReportDefectView: View {
     @State private var photos: [String: Data] = [:]
     @State private var errorMessage: String?
 
+    /// Never guesses between trucks: only a fleet with a single truck has it filled in.
+    private var quickVehicleId: String {
+        let ids = fleet.sortedVehicles.compactMap(\.id)
+        if ids.count == 1 { return ids[0] }
+        return ids.contains(pickedVehicleId) ? pickedVehicleId : ""
+    }
+
+    private var reportOwner: DefectOwner? {
+        owner ?? (quickVehicleId.isEmpty ? nil : .vehicle(quickVehicleId))
+    }
+
     private var placeholder: String {
         switch owner {
-        case .vehicle: return "What's wrong? (e.g. Cracked windshield)"
+        case nil, .vehicle: return "What's wrong? (e.g. Cracked windshield)"
         case .equipment(let id):
             return fleet.equipment(id)?.type == .rope
                 ? "What's wrong? (e.g. Glazed section near the eye)"
@@ -344,10 +359,27 @@ struct ReportDefectView: View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("For", value: fleet.context(for: owner))
+                    if let owner {
+                        LabeledContent("For", value: fleet.context(for: owner))
+                    }
                     TextField(placeholder, text: $title)
                     TextField("Details", text: $details, axis: .vertical)
                         .lineLimit(3...6)
+                    if owner == nil {
+                        Picker("Truck", selection: Binding(get: { quickVehicleId }, set: { pickedVehicleId = $0 })) {
+                            if quickVehicleId.isEmpty {
+                                Text("Choose a truck").tag("")
+                            }
+                            ForEach(fleet.sortedVehicles) { vehicle in
+                                Text(vehicle.displayName).tag(vehicle.id ?? "")
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                } footer: {
+                    if owner == nil, reportOwner == nil, !title.trimmed.isEmpty {
+                        Text("Choose a truck to report this.")
+                    }
                 }
                 Section {
                     Picker(selection: $priority) {
@@ -383,22 +415,26 @@ struct ReportDefectView: View {
                     Text(errorMessage).foregroundStyle(.red)
                 }
             }
-            .navigationTitle("Report a Problem")
+            .navigationTitle(owner == nil ? "Quick Defect" : "Report a Problem")
             .navigationBarTitleDisplayMode(.inline)
+            // A swipe down mustn't throw away what's been typed.
+            .interactiveDismissDisabled(!title.trimmed.isEmpty || !details.trimmed.isEmpty || !photoIds.isEmpty)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Report") {
+                        guard let reportOwner else { return }
                         do {
-                            try fleet.reportDefect(owner: owner, title: title, details: details,
+                            try fleet.reportDefect(owner: reportOwner, title: title, details: details,
                                                    priority: allowUnsafe || priority != .unsafe ? priority : .immediately,
                                                    photos: photos.filter { photoIds.contains($0.key) })
+                            onReported(reportOwner, title.trimmed)
                             dismiss()
                         } catch {
                             errorMessage = error.localizedDescription
                         }
                     }
-                    .disabled(title.trimmed.isEmpty)
+                    .disabled(title.trimmed.isEmpty || reportOwner == nil)
                 }
             }
         }

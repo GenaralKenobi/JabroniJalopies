@@ -492,6 +492,22 @@ async function emulatorUser(email, password) {
     await page.getByLabel('Problem').fill('Door won\'t lock');
     await page.getByRole('button', { name: 'Report Problem' }).click();
     await check('driver-report');
+    // Quick Defect from the home screen: the problem first, then the truck, which is never guessed.
+    await page.goto(BASE + '/');
+    await page.getByRole('link', { name: 'Quick Defect' }).waitFor();
+    await check('quick-defect-home');
+    await page.getByRole('link', { name: 'Quick Defect' }).click();
+    await page.getByLabel('Problem').fill('Wiper torn');
+    await page.getByLabel('Details').fill('Driver side, streaks badly');
+    if (await page.getByRole('button', { name: 'Report Problem' }).isEnabled()) failures.push('[quick-defect] could be reported without choosing a truck');
+    await page.getByLabel('Truck').selectOption({ label: 'Van 12' });
+    await check('quick-defect-form');
+    await page.getByRole('button', { name: 'Report Problem' }).click();
+    await page.getByText('Reported on Van 12: Wiper torn').waitFor();
+    await check('quick-defect-reported');
+    const quick = await (await fetch(`${FIRESTORE}/vehicles/van-12/defects?pageSize=100`, { headers: { Authorization: 'Bearer owner' } })).json();
+    if (!(quick.documents ?? []).some((d) => d.fields.title.stringValue === 'Wiper torn')) failures.push('[quick-defect] not saved on Van 12');
+    await page.goto(BASE + '/v/van-7');
     await page.getByText('Log a Service').click();
     await page.getByRole('button', { name: 'Save' }).click();
     await check('driver-service');

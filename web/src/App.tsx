@@ -105,6 +105,7 @@ function Main() {
         <Route path="/v/:vehicleId/specs" element={<SpecsPage />} />
         <Route path="/v/:vehicleId/specs/edit" element={<SpecsEditPage />} />
         <Route path="/v/:vehicleId/contents" element={<ContentsPage />} />
+        <Route path="/report" element={<ReportDefectPage key="quick" quick />} />
         <Route path="/v/:vehicleId/report" element={<ReportDefectPage />} />
         <Route path="/v/:vehicleId/reminders/:reminderId" element={<ReminderFormPage />} />
         <Route path="/v/:vehicleId/services/:serviceId" element={<ServiceFormPage />} />

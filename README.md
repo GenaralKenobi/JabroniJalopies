@@ -46,6 +46,7 @@ A SwiftUI app for running a vehicle fleet. It covers morning checklists, defect 
 - **Daily reminder:** a manager can turn on a daily checklist reminder at a set time. It appears on every member's phone.
 
 ### Defects
+- **Quick Defect** on the home screen reports a problem in one form: type what's wrong, pick the truck, choose how urgent it is. The Report button stays off until a truck is picked, so a problem can't land on the wrong one by default. It works without signal.
 - Defects can only be closed by a manager, as **Repaired** or **Not a defect**.
 - Each defect keeps a full history of who reported, confirmed or reported it fixed, and when.
 - When a report reaches the server late, the defect shows both the time it was reported on the phone and the time it reached the server.
