@@ -367,6 +367,48 @@ describe('push notification tokens', () => {
   });
 });
 
+describe('each person\'s own area', () => {
+  it('holds only known, small details about their phones', async () => {
+    const at = (token) => doc(db('mia'), `users/mia/devices/${token}`);
+    const phone = { token: 'abc', platform: 'ios', appVersion: '1.3', updatedAt: serverTimestamp() };
+    await assertSucceeds(setDoc(at('abc'), phone));
+    await assertSucceeds(setDoc(at('abc'), phone)); // the app saves it again at every start
+    await assertFails(setDoc(at('abc'), { ...phone, extra: 'x' }));
+    await assertFails(setDoc(at('abc'), { ...phone, appVersion: 'x'.repeat(101) }));
+    await assertFails(setDoc(at('other'), phone));
+    await assertFails(setDoc(at('x'.repeat(1001)), { ...phone, token: 'x'.repeat(1001) }));
+  });
+
+  it('lists only fleets they belong to', async () => {
+    const mine = (uid, fleet = FLEET) => doc(db(uid), `users/${uid}/memberships/${fleet}`);
+    await assertSucceeds(setDoc(mine('dan'), { fleetName: 'Acme', joinedAt: serverTimestamp() }));
+    await assertSucceeds(setDoc(mine('dan'), { fleetName: 'Acme 2' }, { merge: true }));
+    await assertFails(setDoc(mine('dan'), { fleetName: 'Acme', extra: 'x' }));
+    await assertFails(setDoc(mine('dan'), { fleetName: 'x'.repeat(1001) }));
+    await assertFails(setDoc(mine('olly'), { fleetName: 'Acme' }));
+    await assertFails(setDoc(mine('olly', 'made-up'), { fleetName: 'Mine' }));
+    await assertFails(setDoc(doc(db('mia'), `users/dan/memberships/${FLEET}`), { fleetName: 'Acme' }));
+  });
+
+  it('can be tidied after losing access, and when deleting an account', async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'users/olly/memberships/old'), { fleetName: 'Old' }));
+    await assertSucceeds(getDocs(collection(db('olly'), 'users/olly/memberships')));
+    await assertSucceeds(deleteDoc(doc(db('olly'), 'users/olly/memberships/old')));
+    await assertSucceeds(deleteDoc(doc(db('olly'), 'users/olly')));
+    await assertFails(setDoc(doc(db('olly'), 'users/olly'), { anything: 'x' }));
+  });
+
+  it('a new fleet is listed in the same step that creates it', async () => {
+    const d = db('newbie', { email: 'newbie@example.com' });
+    const batch = writeBatch(d);
+    batch.set(doc(d, 'fleets/brandnew'), { name: 'New', createdBy: 'newbie' });
+    batch.set(doc(d, 'fleets/brandnew/members/newbie'), { role: 'manager', displayName: 'N', seesAllVehicles: true });
+    batch.set(doc(d, 'fleets/brandnew/contacts/newbie'), { email: 'newbie@example.com', phone: '' });
+    batch.set(doc(d, 'users/newbie/memberships/brandnew'), { fleetName: 'New', joinedAt: serverTimestamp() });
+    await assertSucceeds(batch.commit());
+  });
+});
+
 describe('truck summaries', () => {
   const truck = `fleets/${FLEET}/vehicles/${VEHICLE}`;
 
