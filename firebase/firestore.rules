@@ -187,18 +187,36 @@ service cloud.firestore {
 
     // ---------- users ----------
 
+    // Nothing is kept in users/{uid} itself; the apps only clear it when an account is deleted.
     match /users/{uid} {
-      allow read, write: if signedIn() && request.auth.uid == uid;
+      allow read, delete: if signedIn() && request.auth.uid == uid;
 
+      // The fleets this person is in, so only for a fleet they belong to (or are joining in
+      // the same batch). They can always tidy one away after losing access.
       match /memberships/{fleetId} {
-        allow read, write: if signedIn() && request.auth.uid == uid;
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['fleetName', 'joinedAt'])
+          && request.resource.data.fleetName is string
+          && request.resource.data.fleetName.size() <= 1000
+          && request.resource.data.get('joinedAt', request.time) is timestamp
+          && existsAfter(memberPath(fleetId));
       }
 
       // Push notification tokens for this person's phones (managers' phones get
       // instant defect alerts). Only the person can read or change them; the
       // alert function reads them with admin access.
       match /devices/{token} {
-        allow read, write: if signedIn() && request.auth.uid == uid;
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && token.size() <= 1000
+          && request.resource.data.keys().hasOnly(['token', 'platform', 'appVersion', 'updatedAt'])
+          && request.resource.data.token == token
+          && request.resource.data.get('platform', '') is string
+          && request.resource.data.get('platform', '').size() <= 20
+          && request.resource.data.get('appVersion', '') is string
+          && request.resource.data.get('appVersion', '').size() <= 100
+          && request.resource.data.get('updatedAt', request.time) is timestamp;
       }
     }
 
@@ -252,7 +270,8 @@ service cloud.firestore {
 
     // Sent from the app after a crash, or from Settings → Report an App Problem. Anyone signed
     // in can send one; only the app's owner can read them, and nobody can change or delete one.
-    // Erased automatically after 6 months (expireAt).
+    // Erased automatically after 6 months (expireAt). The server limits how many it keeps from one
+    // person (firebase/functions/crashReports.js).
     match /crashReports/{reportId} {
       allow read: if signedIn() && exists(/databases/$(database)/documents/appOwners/$(request.auth.uid));
       allow create: if signedIn()

@@ -17,6 +17,7 @@ const { getStorage } = require('firebase-admin/storage');
 const logger = require('firebase-functions/logger');
 const { buildAlert, buildReceiptAlert, buildCrashAlert, isDeadTokenError, chunk } = require('./alerts');
 const { connectionRef, copyFleet, disconnected, requestAll } = require('./dropboxCopy');
+const { accept } = require('./crashReports');
 const { eraseOld, settle } = require('./deletedReceipts');
 const { runRestore } = require('./restore');
 
@@ -167,11 +168,14 @@ exports.nightlyReceiptErase = onSchedule(
 
 // Someone sent in a crash or an app problem: tell the app's owner (appOwners), whichever fleet it came from.
 exports.onCrashReport = onDocumentCreated(
-  { document: 'crashReports/{reportId}', region: REGION },
+  { document: 'crashReports/{reportId}', region: REGION, maxInstances: 5 },
   async (event) => {
     const report = event.data?.data();
     if (!report) return;
     const db = getFirestore();
+    const { kept, alert } = await accept(db, event.data.ref, report.reportedBy);
+    logger.info('App report received', { reportId: event.params.reportId, kept, alert });
+    if (!alert) return;
     const owners = await db.collection('appOwners').get();
     const { devices } = await devicesOf(db, owners.docs.map((doc) => doc.id));
     const { title, body } = buildCrashAlert(report);
