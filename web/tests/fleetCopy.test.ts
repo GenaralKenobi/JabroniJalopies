@@ -80,6 +80,14 @@ describe('copy contents', () => {
     expect(typed.changedAt).toBe(at);
     expect(read.text.split('\n')).toEqual(["Van: 12 2021 Ford Transit X", "2026-12-20 Joe's Tire/Brake Joe's Tire/Brake", 'Oil Change', 'Tire Rotation', 'Oil 40.00', 'Total 412.50']);
   });
+  test('a deleted receipt leaves the spreadsheets, so nothing is counted twice, but its PDF is still copied', () => {
+    const records = data();
+    records.vehicles[0].receipts[0].status = 'deleted';
+    const sheets = spreadsheets(records, new Map());
+    expect(sheets['Receipts.csv']).not.toContain('r1');
+    expect(sheets['Receipt Lines.csv']).not.toContain('r1');
+    expect(receiptsToCopy(records).map((r) => r.id)).toEqual(['r1', 'r2']);
+  });
   test('the full records keep every field, with truck pictures as text', () => {
     const json = JSON.parse(recordsJson(data({ photo: new Uint8Array([255, 216, 0]) })));
     expect(json.vehicles[0].vehicle.photo).toBe('/9gA');
