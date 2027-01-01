@@ -32,6 +32,7 @@ If you use the app as a member of a fleet, your fleet's managers can see the inf
 | **Service records** | Service type, date, odometer, shop, notes, and costs (costs are visible only to managers and people your fleet's owner allows to see them) | Maintenance history and sign-off. |
 | **Scanned receipts** | A PDF of each service receipt someone chooses to scan or add, and what was read from it: shop, date, reading, work, prices, and any names or addresses printed on it. Only managers and people your fleet's owner allows to see costs can open the PDF; the person who scanned it can see its details until a manager deals with it. | Service history, and spotting possible double charges. |
 | **Notification token** | For managers who turn on instant defect alerts: a code that identifies their phone to Apple's notification service. It's deleted when they sign out, turn the alerts off or delete their account. | To send instant alerts when a driver reports a problem. |
+| **App crash and problem reports** | Only if you tap Send after the app crashes, or use Report an App Problem: your name and account ID, what you wrote, the app version, iPhone model and iOS version, and for a crash, the iPhone's own report of where in the app it happened. Your fleet's managers don't see these. | So we can fix the app. |
 | **Technical data** | Information our providers need to deliver the service, such as IP addresses in server logs, and records of each instant alert sent (the fleet and account IDs involved and whether delivery worked), which our hosting provider keeps for about 30 days | Security, reliability and fixing delivery problems. |
 
 **Inspection records show who did what and when.** If you use the app at work, your inspections and reports are visible to your fleet's managers.
@@ -65,6 +66,7 @@ Members of one fleet can't see another fleet's data through the app. This is enf
 ## How long we keep it
 
 - Inspection records, closed defect reports and their photos, service records, scanned receipts, chain logs and rope length changes are **deleted automatically five years** after they're created. Defects are deleted five years after they're closed.
+- App crash and problem reports are **deleted automatically six months** after they're sent.
 - Other records, such as vehicles, truck contents, checklists, maintenance reminders and member profiles, are kept until the fleet deletes them or the fleet is deleted.
 - Fleet owners can delete records earlier.
 - **When you leave a fleet or delete your account:**

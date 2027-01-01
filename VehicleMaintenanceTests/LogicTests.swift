@@ -123,3 +123,30 @@ struct ChecklistReadingTests {
         #expect(InspectionPlanner.readingRequired(lastReadingAt: day(18), readingBasedChecklist: true, now: day(18), calendar: calendar))
     }
 }
+
+struct CrashLogTests {
+    private func report(otherThreadLength: Int) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["callStackTree": ["callStacks": [
+            ["threadAttributed": true, "name": "crashed"],
+            ["threadAttributed": false, "name": String(repeating: "x", count: otherThreadLength)],
+        ]]])
+    }
+
+    @Test func aNormalReportIsSentWhole() throws {
+        let data = try report(otherThreadLength: 10)
+        #expect(CrashLog.text(from: data) == String(data: data, encoding: .utf8))
+    }
+
+    @Test func aHugeReportKeepsTheThreadThatCrashed() throws {
+        let text = try #require(CrashLog.text(from: try report(otherThreadLength: 2_000), limit: 500))
+        #expect(text.contains("crashed"))
+        #expect(!text.contains("xxx"))
+        #expect((try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil)
+        #expect(CrashLog.text(from: Data(repeating: 65, count: 600), limit: 500) == nil)
+    }
+
+    @Test func notesAreCutToWhatTheServerAccepts() {
+        #expect(CrashLog.clipped("  hello ", to: 3) == "hel")
+        #expect(CrashLog.clipped(String(repeating: "👨‍👩‍👧", count: 10), to: 7).unicodeScalars.count == 7)
+    }
+}
