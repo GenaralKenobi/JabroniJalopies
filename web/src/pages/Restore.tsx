@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { doc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { useParams } from 'react-router-dom';
 import { docData } from '../data/convert';
 import { P } from '../data/paths';
 import {
-  UNDO_DAYS, confirmRestore, hasStopped, isBusy, loadPreview, openPicked, photosInZip, restoreFiles, startRestore, undoRestore, type Restore,
+  UNDO_DAYS, confirmRestore, hasStopped, isBusy, loadPreview, openPicked, photosInZip, restoreFiles, startRestore, undoRestore, watchRestore, type Restore,
 } from '../data/restore';
 import { friendlyError } from '../data/store';
 import type { RestoreFile, RestoreItem, RestorePreview } from '../logic/restore';
@@ -79,8 +79,8 @@ export function RestoreReviewPage() {
   const [error, setError] = useState<string>();
   useEffect(() => {
     if (!fleet.isManager) return;
-    return onSnapshot(doc(P.restores(fleet.fleetId), restoreId),
-      (snapshot) => setRestore(snapshot.exists() ? docData<Restore>(snapshot) : null), (e) => setError(friendlyError(e)));
+    setRestore(undefined);
+    return watchRestore(fleet.fleetId, restoreId, setRestore, (e) => setError(friendlyError(e)));
   }, [fleet.fleetId, fleet.isManager, restoreId]);
   const hasList = restore?.status === 'ready' || restore?.status === 'done';
   useEffect(() => {
