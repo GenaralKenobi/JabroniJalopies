@@ -259,6 +259,9 @@ jobs:
           shoot 14-equipment light -initialTab settings -demoScreen equipment
           shoot 14b-recently-deleted light -initialTab settings -demoScreen deleted
           shoot 14c-new-vehicle light -initialTab fleet -demoScreen newvehicle
+          shoot 14d-app-problem light -initialTab settings -demoScreen appproblem
+          shoot 14e-app-reports light -initialTab settings -demoScreen appreports
+          shoot 14f-app-crash light -initialTab fleet -demoScreen crash
           shoot 15-fleet-dark dark -initialTab fleet
           shoot 16-vehicle-dark dark -initialTab fleet -demoScreen vehicle
 

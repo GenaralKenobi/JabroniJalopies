@@ -14,6 +14,8 @@ final class SessionModel {
     private(set) var invites: [Invite] = []
     /// Only accounts the app's owner has allowed can create fleets; everyone else joins by invite.
     private(set) var canCreateFleets = false
+    /// Whether this account gets the app's crash reports.
+    private(set) var isAppOwner = false
     private(set) var fleetModel: FleetModel?
 
     private var listeners: [ListenerRegistration] = []
@@ -43,6 +45,11 @@ final class SessionModel {
         listeners.append(FS.fleetCreator(uid).addSnapshotListener { [weak self] snapshot, _ in
             let allowed = snapshot?.exists == true
             Task { @MainActor in self?.canCreateFleets = allowed }
+        })
+
+        listeners.append(FS.appOwner(uid).addSnapshotListener { [weak self] snapshot, _ in
+            let isOwner = snapshot?.exists == true
+            Task { @MainActor in self?.isAppOwner = isOwner }
         })
     }
 

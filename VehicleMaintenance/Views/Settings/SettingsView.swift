@@ -27,6 +27,7 @@ struct SettingsView: View {
     @State private var photoCache = PhotoCache.shared
     @State private var receiptQueue = ReceiptUploadQueue.shared
     @State private var confirmingClearPhotos = false
+    @State private var reportingProblem = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -97,6 +98,9 @@ struct SettingsView: View {
                     Link(destination: AppLinks.support) {
                         Label("Help & Support", systemImage: "questionmark.circle")
                     }
+                    Button { reportingProblem = true } label: {
+                        Label("Report an App Problem", systemImage: "ladybug")
+                    }
                     Link(destination: AppLinks.privacyPolicy) {
                         Label("Privacy Policy", systemImage: "hand.raised")
                     }
@@ -112,6 +116,9 @@ struct SettingsView: View {
 
                 Section {
                     LabeledContent("Jabroni Jalopies", value: Bundle.main.appVersion)
+                    if session.isAppOwner {
+                        NavigationLink("App Reports", value: "appreports")
+                    }
                     NavigationLink("Open-Source Licenses") { AcknowledgementsView() }
                     Text("Made by Tailgate Labs")
                         .font(.footnote)
@@ -144,10 +151,12 @@ struct SettingsView: View {
                 case "checklists": ChecklistTemplatesView()
                 case "equipment": EquipmentListView()
                 case "chains": ChainTotalsView()
+                case "appreports": AppReportsView()
                 default: EmptyView()
                 }
             }
             .sheet(isPresented: $editingProfile) { ProfileEditView() }
+            .sheet(isPresented: $reportingProblem) { SendAppReportView(isCrash: false) }
             .alert("Rename Fleet", isPresented: $renamingFleet) {
                 TextField("Fleet name", text: $fleetName)
                 Button("Save") { if !fleetName.trimmed.isEmpty { fleet.renameFleet(fleetName) } }
@@ -372,7 +381,8 @@ struct SettingsView: View {
     }
 
     private func openDemoScreenIfNeeded() {
-        guard path.isEmpty, let screen = DemoConfig.screen, ["members", "storage", "deleted", "checklists", "equipment", "chains"].contains(screen) else { return }
+        if DemoConfig.screen == "appproblem" { reportingProblem = true }
+        guard path.isEmpty, let screen = DemoConfig.screen, ["members", "storage", "deleted", "checklists", "equipment", "chains", "appreports"].contains(screen) else { return }
         path.append(screen)
     }
 }
