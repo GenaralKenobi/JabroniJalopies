@@ -1,8 +1,8 @@
 name: Deploy Firebase Rules
 
-# Deploys Firestore security rules and indexes (including the 5-year TTL
-# policies), and — once Cloud Storage is enabled — Storage rules and the photo
-# retention lifecycle rule. See FIREBASE_SETUP.md for the one-time setup.
+# Deploys Firestore security rules and indexes (including which records
+# are erased automatically), and — once Cloud Storage is enabled — Storage rules and
+# the file cleanup rule. See FIREBASE_SETUP.md for the one-time setup.
 
 on:
   workflow_dispatch:
@@ -74,7 +74,7 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v3
         if: env.SKIP != '1' && env.STORAGE_BUCKET != ''
 
-      - name: Apply 5-year photo retention
+      - name: Apply file cleanup rule (temporary restore files only)
         working-directory: firebase
         if: env.SKIP != '1' && env.STORAGE_BUCKET != ''
         run: gcloud storage buckets update "gs://$STORAGE_BUCKET" --lifecycle-file=storage-lifecycle.json

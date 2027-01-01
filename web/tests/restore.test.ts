@@ -22,9 +22,9 @@ describe('comparing a copy', () => {
     const item = { id: 'i', name: 'Rake' };
     expect(compare(again(fleet(truck('a', { contents: [item] }), truck('b'))), fleet(truck('a'), truck('b', { contents: [item] })))).toEqual([]);
   });
-  test('records past their 5 years are not brought back', () => {
+  test('records older than 5 years are brought back too', () => {
     const inspections = [{ id: 'old', expireAt: new Date('2020-01-01T00:00:00.000Z') }, { id: 'new', expireAt: new Date('2090-01-01T00:00:00.000Z') }];
-    expect(compare(again(fleet(truck('a', { inspections }))), fleet(truck('a'))).map((i) => i.id)).toEqual(['vehicles/a/inspections/new']);
+    expect(compare(again(fleet(truck('a', { inspections }))), fleet(truck('a'))).map((i) => i.id)).toEqual(['vehicles/a/inspections/old', 'vehicles/a/inspections/new']);
   });
   test('a truck in Recently Deleted is explained, and everyday mileage is not a change', () => {
     const live = truck('a');

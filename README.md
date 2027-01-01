@@ -84,7 +84,7 @@ A SwiftUI app for running a vehicle fleet. It covers morning checklists, defect 
 - Costs, the 12-month cost chart and cost totals are visible to managers only. Service history can be exported as CSV.
 
 ### Data, storage and privacy
-- Records are deleted automatically after 5 years. Managers can delete old records earlier.
+- Records are kept until the fleet deletes them.
 - Storage use is tracked against Firebase's free allowances. Managers get an in-app warning and a notification at 80%.
 - In-app account deletion is included.
 - Signing out wipes the on-device copy of the fleet's data. It warns first if checklists or photos haven't synced yet.
@@ -119,8 +119,8 @@ VehicleMaintenance/
 VehicleMaintenanceTests/   Swift Testing unit tests
 firebase/
 ├── firestore.rules, storage.rules   Security rules (roles, visibility, defect lifecycle)
-├── firestore.indexes.json           5-year TTL policies
-├── storage-lifecycle.json           5-year photo retention
+├── firestore.indexes.json           Which records are erased automatically
+├── storage-lifecycle.json           Cleanup of temporary restore files
 ├── tests/                           Rules tests run against the emulators
 └── scripts/seed-demo.mjs            Demo data for screenshots
 ```
@@ -133,4 +133,4 @@ firebase/
 2. The app build and **unit tests** on an iPhone simulator, plus an unsigned **Release** build.
 3. **Screenshots:** starts the Firebase emulators, seeds a demo fleet, and screenshots the main screens. They're published to the [`ci-screenshots`](../../tree/ci-screenshots) branch.
 
-`.github/workflows/firebase-deploy.yml` deploys the rules, TTL policies and photo lifecycle once it's configured. `.github/workflows/testflight.yml` uploads builds to TestFlight.
+`.github/workflows/firebase-deploy.yml` deploys the rules, automatic deletion settings and file cleanup once it's configured. `.github/workflows/testflight.yml` uploads builds to TestFlight.

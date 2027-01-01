@@ -43,7 +43,7 @@ The rules control who can see and change what. They're in `firebase/firestore.ru
 
 ### Option A: automatic (recommended)
 
-GitHub deploys the rules and the 5-year automatic deletion settings, and redeploys whenever they change.
+GitHub deploys the rules and the automatic deletion settings, and redeploys whenever they change.
 
 1. In the [Google Cloud console](https://console.cloud.google.com/iam-admin/serviceaccounts), select your Firebase project.
 2. Click **Create service account**, name it `github-deploy`, and give it the **Firebase Admin** role. Add **Storage Admin** too if you'll use photos.
@@ -57,12 +57,10 @@ GitHub deploys the rules and the 5-year automatic deletion settings, and redeplo
 
 1. Go to **Firestore Database** → **Rules**, paste the contents of `firebase/firestore.rules`, and click **Publish**.
 2. Go to **Firestore Database** → **Time-to-live (TTL)**. Create one policy for each of these collection groups, all using the field `expireAt`:
-   - `inspections`
-   - `defects`
-   - `services`
-   - `costs`
+   - `crashReports` (erased after 6 months)
+   - `itemMoves` (notices that an item moved to another truck, erased after 30 days)
 
-   These policies delete records automatically after 5 years.
+   Don't add one for any other collection. Older records there carry an `expireAt` date 5 years after they were made, so a policy would erase them. They're kept until the fleet deletes them.
 
 ## 6. Optional: defect photos ✅ done
 
@@ -75,8 +73,8 @@ Blaze includes the same free allowances as the free plan, plus about 5 GB of pho
 3. Go to **Build** → **Storage** → **Get started**. Choose **us-central1** and production mode.
 4. Copy the bucket name shown at the top, for example `fleet-maintenance.firebasestorage.app`.
 5. Deploy the photo settings:
-   - **If you used Option A:** add a GitHub variable `FIREBASE_STORAGE_BUCKET` with the bucket name and re-run **Deploy Firebase Rules**. This deploys `storage.rules` and a lifecycle rule that deletes photos after 5 years.
-   - **If you used Option B:** paste `firebase/storage.rules` into **Storage** → **Rules**. Then, in the Google Cloud console, open the bucket's **Lifecycle** tab and add a rule to delete objects older than 1,827 days.
+   - **If you used Option A:** add a GitHub variable `FIREBASE_STORAGE_BUCKET` with the bucket name and re-run **Deploy Firebase Rules**. This deploys `storage.rules` and a rule that deletes the temporary files of a restore after 30 days. Photos are kept.
+   - **If you used Option B:** paste `firebase/storage.rules` into **Storage** → **Rules**. Then, in the Google Cloud console, open the bucket's **Lifecycle** tab and add a rule to delete objects older than 30 days whose name ends in `.restore.json`.
 6. In the app, a manager turns on **Settings** → **Defect Photos**.
 
 7. **Let Storage read the member list.** The photo permissions check the fleet's member list in the database, and Google requires a separate permission for that. Without it every upload fails with "permission denied" (error `-13021`).
@@ -130,7 +128,7 @@ The app keeps a running estimate under **Settings** → **Data & Storage**:
 - At 80% of the free allowance, it shows a warning banner.
 - Managers also get a notification on their phone.
 - From that screen, a manager can delete records older than any date.
-- Records are deleted automatically after 5 years either way.
+- Otherwise records are kept for good.
 
 The budget alert from step 6 is your backstop: it emails you if real charges ever start.
 
