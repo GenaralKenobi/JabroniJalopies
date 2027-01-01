@@ -1,6 +1,8 @@
 {
   "indexes": [],
   "fieldOverrides": [
+    { "collectionGroup": "crashReports", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "crashReports", "fieldPath": "log", "indexes": [] },
     { "collectionGroup": "inspections", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "itemMoves", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "defects", "fieldPath": "expireAt", "ttl": true, "indexes": [] },
