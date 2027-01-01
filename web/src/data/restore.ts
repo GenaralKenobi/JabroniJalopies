@@ -1,6 +1,7 @@
-import { doc, increment, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, increment, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { getDownloadURL, getMetadata, ref, uploadBytes } from 'firebase/storage';
-import { fb } from './firebase';
+import { docData } from './convert';
+import { fb, usingEmulator } from './firebase';
 import type { FleetStore } from './fleet';
 import { P, newId } from './paths';
 import { matchFiles, parseCopy, type RestoreFile, type RestorePreview } from '../logic/restore';
@@ -35,6 +36,53 @@ export const UNDO_DAYS = 29;
 
 export const isBusy = (r: Restore) => ['checking', 'comparing', 'confirmed', 'restoring'].includes(r.status);
 export const hasStopped = (r: Restore) => isBusy(r) && Date.now() - ((r.confirmedAt ?? r.requestedAt)?.getTime() ?? Date.now()) > STOPPED_MS;
+
+const STEPS: Restore['status'][] = ['checking', 'comparing', 'ready', 'confirmed', 'restoring', 'done', 'failed'];
+
+/** The fields of a restore as Firestore's web address gives them: { status: { stringValue: 'done' }, … } */
+function fromRest(id: string, fields: Record<string, Record<string, string>>): Restore {
+  return Object.fromEntries([['id', id], ...Object.entries(fields).map(([key, value]) => {
+    const [[type, v]] = Object.entries(value);
+    return [key, type === 'timestampValue' ? new Date(v) : type === 'integerValue' ? Number(v) : v];
+  })]) as Restore;
+}
+
+async function askOnce(fleetId: string, id: string): Promise<Restore | undefined> {
+  const { app, auth } = fb();
+  const host = usingEmulator ? `http://${window.location.hostname || '127.0.0.1'}:8080` : 'https://firestore.googleapis.com';
+  const path = `v1/projects/${app.options.projectId}/databases/(default)/documents/fleets/${fleetId}/restores/${id}`;
+  const response = await fetch(`${host}/${path}`, {
+    headers: { Authorization: `Bearer ${await auth.currentUser?.getIdToken()}` }, cache: 'no-store', signal: AbortSignal.timeout(5000),
+  });
+  return response.ok ? fromRest(id, (await response.json()).fields) : undefined;
+}
+
+const ASK_MS = 3000;
+
+/**
+ * Follows a restore. Firestore's live connection can go quiet for a minute or so on a phone that was in
+ * another app for a moment, so while the server is working this also asks directly every few seconds.
+ */
+export function watchRestore(fleetId: string, id: string, next: (restore: Restore | null) => void, failed: (error: unknown) => void): () => void {
+  let latest: Restore | undefined;
+  let ended = false;
+  const take = (restore: Restore, live: boolean) => {
+    // Whichever way is slower mustn't turn the page back, except when the server refused the confirmation.
+    const refused = live && latest?.status === 'confirmed' && restore.status === 'ready';
+    if (ended || (latest && !refused && STEPS.indexOf(restore.status) < STEPS.indexOf(latest.status))) return;
+    latest = restore;
+    next(restore);
+  };
+  const ask = () => {
+    if (latest && isBusy(latest) && document.visibilityState === 'visible') askOnce(fleetId, id).then((r) => { if (r) take(r, false); }, () => undefined);
+  };
+  const stop = onSnapshot(doc(P.restores(fleetId), id), (snapshot) => {
+    if (snapshot.exists()) take(docData<Restore>(snapshot), true); else if (!latest) next(null);
+  }, failed);
+  const timer = setInterval(ask, ASK_MS);
+  document.addEventListener('visibilitychange', ask);
+  return () => { ended = true; stop(); clearInterval(timer); document.removeEventListener('visibilitychange', ask); };
+}
 
 interface Picked { name: string; read(): Promise<Blob> }
 /** Photos in the zip that was chosen, kept until the website is closed. */
@@ -129,7 +177,7 @@ export async function restoreFiles(fleetId: string, missing: RestoreFile[], pick
     }
   };
   await Promise.all([worker(), worker(), worker()]);
-  if (photos) await updateDoc(P.fleet(fleetId), { 'usage.photoBytes': increment(bytes), 'usage.photoCount': increment(photos) }).catch(() => undefined);
+  if (photos) updateDoc(P.fleet(fleetId), { 'usage.photoBytes': increment(bytes), 'usage.photoCount': increment(photos) }).catch(() => undefined);
   if (problem && !back.length) throw problem;
   return back;
 }

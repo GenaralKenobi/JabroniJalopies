@@ -31,12 +31,15 @@ jobs:
     env:
       PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
       SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-      CREATOR_EMAIL: ${{ inputs.email }}
       CREATOR_ACTION: ${{ inputs.action }}
       CREATOR_PERMISSION: ${{ inputs.permission }}
     steps:
       - name: Hide the email in logs
-        run: echo "::add-mask::$CREATOR_EMAIL"
+        # Read from the event file, because anything in `env` is printed before it can be hidden.
+        run: |
+          email=$(jq -r '.inputs.email' "$GITHUB_EVENT_PATH")
+          echo "::add-mask::$email"
+          echo "CREATOR_EMAIL=$email" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:

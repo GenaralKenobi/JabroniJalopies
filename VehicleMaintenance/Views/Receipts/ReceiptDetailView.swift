@@ -48,6 +48,7 @@ private struct ReceiptStatusView: View {
                 case .needsReview: Text("A manager will check it.")
                 case .failed: Text("\(receipt.error ?? "") The receipt is saved, and a manager can type in the details.")
                 case .approved, .setAside: Text("A manager has dealt with this one.")
+                case .deleted: Text("A manager deleted this one.")
                 }
             }
             if receipt.status == .failed || receipt.isTakingTooLong() {
@@ -66,6 +67,7 @@ private struct ReceiptReviewView: View {
     @State private var draft: ReceiptDraft
     @State private var typingItIn = false
     @State private var confirmingSetAside = false
+    @State private var confirmingDelete = false
     @State private var errorMessage: String?
     @State private var sameInvoice = false
 
@@ -79,7 +81,7 @@ private struct ReceiptReviewView: View {
     }
 
     private var isBeingRead: Bool { receipt.status == .waiting || receipt.status == .reading }
-    private var showsForm: Bool { receipt.status != .approved && (!isBeingRead || typingItIn) }
+    private var showsForm: Bool { receipt.status != .approved && receipt.status != .deleted && (!isBeingRead || typingItIn) }
     private var canApprove: Bool { draft.hasWork }
 
     var body: some View {
@@ -99,6 +101,11 @@ private struct ReceiptReviewView: View {
                     linesSection(lines)
                 }
             }
+            if receipt.canBeDeleted {
+                Section {
+                    Button("Delete Receipt", role: .destructive) { confirmingDelete = true }
+                }
+            }
         }
         .readableWidth()
         .dismissesKeyboardOnScroll()
@@ -109,6 +116,16 @@ private struct ReceiptReviewView: View {
             }
         } message: {
             Text("Nothing is added to the service history. The receipt stays in All Receipts, where you can still approve it.")
+        }
+        .confirmationDialog("Delete this receipt?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete Receipt", role: .destructive) {
+                fleet.delete(receipt, vehicleId: vehicleId)
+                dismiss()
+            }
+        } message: {
+            Text(receipt.status == .approved
+                ? "The services it added leave the history, with their costs. You can restore all of it for \(RecentlyDeleted.days) days from All Receipts. Reminders and mileage stay as they are."
+                : "You can restore it for \(RecentlyDeleted.days) days from All Receipts.")
         }
         // Just read: fill in the form, unless someone is already typing the details in.
         .onChange(of: receipt.result) { _, result in
@@ -167,9 +184,16 @@ private struct ReceiptReviewView: View {
             Label(decision("Approved"), systemImage: "checkmark.seal.fill").foregroundStyle(.green)
         case .setAside:
             Label(decision("Set aside"), systemImage: "archivebox").foregroundStyle(Color.secondary)
+        case .deleted:
+            Label(deletion, systemImage: "trash").foregroundStyle(Color.secondary)
+            Button("Restore Receipt") { fleet.restore(receipt, vehicleId: vehicleId) }
         case .needsReview:
             EmptyView()
         }
+    }
+
+    private var deletion: String {
+        "Deleted by \(receipt.deletedByName ?? "a manager")\(receipt.deletedAt.map { " \(Formatting.dayAndTime($0))" } ?? "")"
     }
 
     private func decision(_ word: String) -> String {
@@ -449,6 +473,9 @@ private struct ReceiptReviewView: View {
         guard receipt.status != .approved, let invoice = receipt.result?.invoiceNumber, !invoice.isEmpty else { return }
         let query = FS.receipts(fleet.fleetId, vehicleId).whereField("result.invoiceNumber", isEqualTo: invoice)
         guard let snapshot = try? await query.getDocuments() else { return }
-        sameInvoice = snapshot.documents.contains { $0.documentID != receipt.id && $0.get("status") as? String != ReceiptStatus.setAside.rawValue }
+        sameInvoice = snapshot.documents.contains { document in
+            let status = (document.get("status") as? String).flatMap(ReceiptStatus.init)
+            return document.documentID != receipt.id && status != .setAside && status != .deleted
+        }
     }
 }

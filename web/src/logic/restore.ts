@@ -187,6 +187,8 @@ export function compare(copy: FleetRecords, live: FleetRecords, now = new Date()
   const current = new Map(restorable(live).map((r) => [r.id, r]));
   // Something moved to another truck since then isn't missing.
   const contents = new Set([...current.keys()].filter((id) => collectionOf(id) === 'contents').map((id) => id.split('/').at(-1)));
+  // A deleted receipt holds the services it added, so they aren't missing either.
+  const withReceipt = new Set(live.vehicles.flatMap((v) => v.receipts.filter((r) => r.status === 'deleted').flatMap((r) => r.serviceIds ?? [])));
   const items: RestoreItem[] = [];
   for (const { id, owner, label, data } of restorable(copy)) {
     const kind = collectionOf(id);
@@ -194,6 +196,7 @@ export function compare(copy: FleetRecords, live: FleetRecords, now = new Date()
     if (!there) {
       if (data.expireAt instanceof Date && data.expireAt <= now) continue; // past the 5 years records are kept
       if (kind === 'contents' && contents.has(id.split('/').at(-1))) continue;
+      if ((kind === 'services' || kind === 'costs') && withReceipt.has(id.split('/').at(-1)!)) continue;
       items.push({ id, owner, label, state: 'missing' });
     } else if (!ONLY_MISSING.has(kind)) {
       const changes = differences(kind, data, there.data);
@@ -212,6 +215,11 @@ export function restoredData(record: CopyRecord, live?: Data): Data {
     for (const key of KEPT[kind] ?? []) {
       if (live[key] === undefined) delete data[key]; else data[key] = live[key];
     }
+  }
+  // Someone wants a receipt that was deleted and erased. The server puts its services back too.
+  if (kind === 'receipts' && data.status === 'deleted') {
+    data.status = data.statusBefore;
+    for (const key of ['statusBefore', 'deletedBy', 'deletedByName', 'deletedAt']) delete data[key];
   }
   // The server would start reading it again before its PDF is back. A manager can still tap Try Again.
   if (kind === 'receipts' && ['waiting', 'reading'].includes(data.status as string)) data.status = 'failed';

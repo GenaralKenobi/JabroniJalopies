@@ -38,6 +38,8 @@ export interface Receipt {
   readAt?: Date;
   /** The service records a manager's approval made. Their costs add up to the receipt's total. */
   serviceIds?: string[];
+  /** What it was before a manager deleted it (status "deleted"). Its services are in `removed` until it's erased. */
+  statusBefore?: string;
   reviewedByName?: string;
   reviewedAt?: Date;
 }
@@ -182,7 +184,7 @@ export function spreadsheets(data: FleetRecords, fileNames: Map<string, string[]
   const defects = allDefects(data).sort(byDate((r) => r.defect.reportedAt));
   const perTruck = <T>(rows: (v: VehicleRecords, truck: string) => T[]) => vehicles.flatMap((v) => rows(v, vehicleName(v.vehicle)));
   const inspections = perTruck((v, truck) => v.inspections.map((i) => ({ truck, i }))).sort(byDate((r) => r.i.completedAt));
-  const receipts = perTruck((v, truck) => v.receipts.map((r) => ({ truck, r, d: receiptDetails(v, r) }))).sort(byDate((x) => x.r.createdAt));
+  const receipts = perTruck((v, truck) => v.receipts.filter((r) => r.status !== 'deleted').map((r) => ({ truck, r, d: receiptDetails(v, r) }))).sort(byDate((x) => x.r.createdAt));
 
   return {
     'Trucks.csv': csv(

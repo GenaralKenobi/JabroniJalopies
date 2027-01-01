@@ -32,6 +32,13 @@ describe('comparing a copy', () => {
     expect(compare(again(fleet(truck('a'))), fleet(live))[0]).toMatchObject({ state: 'changed', changes: ['It was deleted since then'] });
     expect(restoredData({ id: 'vehicles/a', owner: '', label: '', data: { odometer: 10, name: 'a' } }, { odometer: 99, deletedBy: 'u2' })).toEqual({ odometer: 99, name: 'a' });
   });
+  test('services held by a deleted receipt are not missing, and an erased one comes back as it was', () => {
+    const before = fleet(truck('a', { services: [{ id: 's', serviceType: 'oilChange', date: at }], costs: [{ id: 's', amount: 5 }], receipts: [{ id: 'r', status: 'approved', serviceIds: ['s'] }] }));
+    const deleted = { id: 'r', status: 'deleted', statusBefore: 'approved', deletedBy: 'u', deletedAt: at, serviceIds: ['s'], removed: [{ id: 's' }] };
+    expect(compare(again(before), fleet(truck('a', { receipts: [deleted] })))).toEqual([]);
+    const { id: _id, ...data } = deleted;
+    expect(restoredData({ id: 'vehicles/a/receipts/r', owner: '', label: '', data })).toEqual({ status: 'approved', serviceIds: ['s'], removed: [{ id: 's' }] });
+  });
   test('ids that would write somewhere else are left out', () => {
     expect(parseCopy(JSON.stringify(fleet(truck('a/b/c'), truck('..'), truck('ok')))).vehicles.map((v) => v.vehicle.id)).toEqual(['ok']);
   });

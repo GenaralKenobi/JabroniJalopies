@@ -146,7 +146,7 @@ struct VehicleListView: View {
             showingQuickDefect = true
         }
         guard !didOpenDemoScreen, let screen = DemoConfig.screen,
-              ["vehicle", "specs", "contents", "checklist", "checklistdone", "defect", "truckchains", "equipment-detail", "receipt"].contains(screen),
+              ["vehicle", "specs", "contents", "checklist", "checklistdone", "defect", "truckchains", "equipment-detail", "receipt", "receiptjobs", "receipts"].contains(screen),
               !fleet.vehicles.isEmpty, fleet.openDefects.count >= fleet.vehicles.count,
               let worst = fleet.sortedVehicles.max(by: { fleet.condition(of: $0.id) < fleet.condition(of: $1.id) }),
               let id = worst.id else { return }

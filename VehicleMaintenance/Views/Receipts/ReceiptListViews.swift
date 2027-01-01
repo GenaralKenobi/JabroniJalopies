@@ -44,6 +44,10 @@ struct ReceiptRow: View {
             Label("Approved", systemImage: "checkmark.seal").labelStyle(.tight).foregroundStyle(.green)
         case .setAside:
             Label("Set aside", systemImage: "archivebox").labelStyle(.tight).foregroundStyle(Color.secondary)
+        case .deleted:
+            let days = RecentlyDeleted.daysLeft(deletedAt: receipt.deletedAt ?? .now)
+            Text("Deleted by \(receipt.deletedByName ?? "a manager"), \(days == 0 ? "being erased soon" : "\(days) day\(days == 1 ? "" : "s") left")")
+                .foregroundStyle(days <= 5 ? Color.warning : Color.secondary)
         }
     }
 }
@@ -152,11 +156,17 @@ struct ReceiptListView: View {
     }
 
     var body: some View {
-        List(filtered) { receipt in
-            NavigationLink {
-                ReceiptDetailView(vehicleId: vehicleId, receiptId: receipt.id ?? "")
-            } label: {
-                ReceiptRow(receipt: receipt)
+        let deleted = filtered.filter { $0.status == .deleted }
+        List {
+            ForEach(filtered.filter { $0.status != .deleted }) { row($0) }
+            if !deleted.isEmpty {
+                Section {
+                    ForEach(deleted) { row($0) }
+                } header: {
+                    Text("Recently Deleted")
+                } footer: {
+                    Text("Open one to restore it, with the services it added. After \(RecentlyDeleted.days) days it's erased for good.")
+                }
             }
         }
         .overlay {
@@ -180,6 +190,14 @@ struct ReceiptListView: View {
         .onDisappear {
             listener?.remove()
             listener = nil
+        }
+    }
+
+    private func row(_ receipt: ScannedReceipt) -> some View {
+        NavigationLink {
+            ReceiptDetailView(vehicleId: vehicleId, receiptId: receipt.id ?? "")
+        } label: {
+            ReceiptRow(receipt: receipt)
         }
     }
 }

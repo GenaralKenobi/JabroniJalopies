@@ -15,6 +15,8 @@ struct VehicleDetailView: View {
     @State private var showingLogService = false
     @State private var showingScanReceipt = false
     @State private var demoReceipt = false
+    @State private var demoReceiptId = "demo-receipt"
+    @State private var demoReceipts = false
     @State private var editingService: ServiceRecord?
     @State private var reviewingService: ServiceRecord?
     @State private var showingAddReminder = false
@@ -125,7 +127,8 @@ struct VehicleDetailView: View {
         .sheet(item: $addingEquipment) { EquipmentFormView(item: $0) }
         .sheet(isPresented: $showingReportProblem) { ReportDefectView(owner: .vehicle(vehicleId)) }
         .sheet(isPresented: $showingScanReceipt) { ReceiptScanView(vehicle: vehicle) }
-        .navigationDestination(isPresented: $demoReceipt) { ReceiptDetailView(vehicleId: vehicleId, receiptId: "demo-receipt") }
+        .navigationDestination(isPresented: $demoReceipt) { ReceiptDetailView(vehicleId: vehicleId, receiptId: demoReceiptId) }
+        .navigationDestination(isPresented: $demoReceipts) { ReceiptListView(vehicleId: vehicleId) }
         .sheet(isPresented: $showingLogService) { ServiceRecordFormView(vehicle: vehicle) }
         .sheet(item: $editingService) { ServiceRecordFormView(vehicle: vehicle, record: $0, cost: records?.cost(of: $0)) }
         .sheet(item: $reviewingService) { ServiceReviewView(vehicle: vehicle, record: $0) }
@@ -729,6 +732,10 @@ struct VehicleDetailView: View {
         case "contents": demoContents = true
         case "checklist", "checklistdone": activeChecklist = primaryChecklist(checklists)
         case "receipt": demoReceipt = true
+        case "receiptjobs":
+            demoReceiptId = "demo-approved"
+            demoReceipt = true
+        case "receipts": demoReceipts = true
         case "truckchains": demoChains = true
         case "equipment-detail":
             demoEquipmentId = fleet.equipment(on: vehicleId, type: .rope).first?.id ?? fleet.equipment(on: vehicleId).first?.id
