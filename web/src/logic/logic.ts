@@ -42,7 +42,8 @@ export function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
-/** Records are kept five years, then deleted automatically. */
+/** Nothing is erased at this date any more: records are kept until the fleet deletes them. It's still saved because older
+ * versions of the iPhone app can't read a record without it. */
 export const retentionExpiry = (from: Date) => addYears(from, 5);
 
 // ---------- Numbers ----------

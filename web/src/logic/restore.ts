@@ -183,7 +183,7 @@ function differences(kind: string, before: Data, now: Data): string[] {
 }
 
 /** What's in the copy but not in the app, or different there. */
-export function compare(copy: FleetRecords, live: FleetRecords, now = new Date()): RestoreItem[] {
+export function compare(copy: FleetRecords, live: FleetRecords): RestoreItem[] {
   const current = new Map(restorable(live).map((r) => [r.id, r]));
   // Something moved to another truck since then isn't missing.
   const contents = new Set([...current.keys()].filter((id) => collectionOf(id) === 'contents').map((id) => id.split('/').at(-1)));
@@ -194,7 +194,6 @@ export function compare(copy: FleetRecords, live: FleetRecords, now = new Date()
     const kind = collectionOf(id);
     const there = current.get(id);
     if (!there) {
-      if (data.expireAt instanceof Date && data.expireAt <= now) continue; // past the 5 years records are kept
       if (kind === 'contents' && contents.has(id.split('/').at(-1))) continue;
       if ((kind === 'services' || kind === 'costs') && withReceipt.has(id.split('/').at(-1)!)) continue;
       items.push({ id, owner, label, state: 'missing' });
