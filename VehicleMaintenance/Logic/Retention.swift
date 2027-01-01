@@ -1,7 +1,8 @@
 import Foundation
 
-/// Records are kept for five years, then deleted automatically by Firestore's
-/// TTL policy (documents) and a Cloud Storage lifecycle rule (photos).
+/// The date saved as `expireAt` on records. Nothing is erased at this date any more:
+/// records are kept until the fleet deletes them. It's still saved because older app
+/// versions can't read a record without it.
 enum Retention {
     static let years = 5
 

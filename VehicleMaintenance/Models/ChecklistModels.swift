@@ -240,7 +240,7 @@ struct Defect: Codable, Identifiable, Hashable {
     var history: [DefectEvent]
     /// Keyed by photo id.
     var photos: [String: DefectPhoto]
-    /// Set when closed; Firestore's TTL policy deletes the record after this date.
+    /// Set when closed. Nothing is erased at this date any more (see `Retention`).
     var expireAt: Date?
     var updatedAt: Date?
     /// How urgent it is (`DefectPriority` raw value). Stored as text so older app versions,
