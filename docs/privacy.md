@@ -51,7 +51,7 @@ If you use the app as a member of a fleet, your fleet's managers can see the inf
   - Mechanics, drivers and viewers can see the vehicles they have access to, those vehicles' defects and checklists, and fellow members' names and roles. They can't see other members' email addresses or phone numbers; only managers can. They can't see service costs unless an owner allows it.
 - **Our service providers:** Google Firebase (Google Cloud) hosts the database, authentication, photo storage and notification delivery on our behalf, under Google's data processing terms. Apple delivers notifications to iPhones. Under Google's terms, Google doesn't use this data to target ads.
 - **Anthropic**, only if a manager turns on receipt scanning: each scanned receipt is sent to Claude, Anthropic's AI service, which reads it. The app asks each person to agree before their first scan. Only the receipt itself is sent, not the fleet's other records. Anthropic says it deletes what its business customers send within 30 days, except where the law or enforcing its usage rules requires keeping it longer. A person, not the AI, decides what's added to a truck's records.
-- **The US government's vehicle database (NHTSA):** when a manager scans or types a VIN while adding or editing a vehicle, the app sends that VIN to NHTSA's public database to look up the vehicle's details. Only the VIN is sent, with no name, email or fleet information; as with any internet request, NHTSA can see the device's IP address. VINs and tire stickers are read on the phone, and those pictures aren't saved or sent.
+- **The US government's vehicle database (NHTSA):** when someone scans or types a VIN while adding or editing a vehicle in the iPhone app, the app sends that VIN to NHTSA's public database to look up the vehicle's details. Only the VIN is sent, with no name, email or fleet information; as with any internet request, NHTSA can see the device's IP address. VINs and tire stickers are read on the phone, and those pictures aren't saved or sent.
 - **Us (Tailgate Labs):** as the people who run the app, we can technically access the database and file storage, including every fleet's records, photos and receipts. We only do so to operate, support and secure the app, for example to fix a problem you report, at a fleet's request, or to investigate misuse. We don't browse fleets' data for any other reason, and we don't sell it or use it for advertising.
 - **Legal requirements:** we, or our providers, may disclose information if required by law.
 
@@ -65,13 +65,13 @@ Members of one fleet can't see another fleet's data through the app. This is enf
 
 ## How long we keep it
 
-- Inspection records, closed defect reports and their photos, service records, scanned receipts, chain logs and rope length changes are **deleted automatically five years** after they're created. Defects are deleted five years after they're closed.
+- Inspection records, closed defect reports and their photos, service records, scanned receipts, chain logs and rope length changes are **kept until the fleet deletes them** or the fleet itself is deleted. They aren't deleted automatically.
 - App crash and problem reports are **deleted automatically six months** after they're sent.
 - Other records, such as vehicles, truck contents, checklists, maintenance reminders and member profiles, are kept until the fleet deletes them or the fleet is deleted.
-- Fleet owners can delete records earlier.
+- Fleet owners can delete old records at any time.
 - **When you leave a fleet or delete your account:**
   - Your login, your profile, and your membership in each fleet are deleted.
-  - Inspections and reports you submitted stay in the fleet's records, labelled with your name, until they're deleted under the schedule above. They're part of the fleet's vehicle history.
+  - Inspections and reports you submitted stay in the fleet's records, labelled with your name, until they're deleted as described above. They're part of the fleet's vehicle history.
   - If you were the only member of a fleet, all of that fleet's data is deleted.
 
 ## Your choices and rights
