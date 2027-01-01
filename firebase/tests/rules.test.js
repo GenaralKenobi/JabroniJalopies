@@ -83,6 +83,44 @@ beforeEach(async () => {
   });
 });
 
+describe('app crash reports', () => {
+  const report = (uid, extra = {}) => ({
+    kind: 'crash', note: 'Taking a photo', reportedBy: uid, reportedByName: 'Dan', createdAt: new Date(),
+    receivedAt: serverTimestamp(), expireAt: new Date(Date.now() + 180 * 86_400_000),
+    appVersion: '1.3 (30.1)', osVersion: 'iOS 27.3', device: 'iPhone17,1', summary: 'Signal 5', log: '{}', ...extra,
+  });
+
+  it('anyone signed in can send one, as themselves', async () => {
+    await assertSucceeds(setDoc(doc(db('dan'), 'crashReports/r1'), report('dan')));
+    const { summary, log, ...plain } = report('olly', { kind: 'problem' });
+    await assertSucceeds(setDoc(doc(db('olly'), 'crashReports/r2'), plain));
+    await assertFails(setDoc(doc(db('dan'), 'crashReports/r3'), report('mia')));
+    await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'crashReports/r4'), report('dan')));
+  });
+
+  it('rejects oversized or unexpected contents', async () => {
+    await assertFails(setDoc(doc(db('dan'), 'crashReports/r1'), report('dan', { note: 'x'.repeat(2001) })));
+    await assertFails(setDoc(doc(db('dan'), 'crashReports/r1'), report('dan', { log: 'x'.repeat(500_001) })));
+    await assertFails(setDoc(doc(db('dan'), 'crashReports/r1'), report('dan', { extra: true })));
+    await assertFails(setDoc(doc(db('dan'), 'crashReports/r1'), report('dan', { expireAt: new Date('2099-01-01') })));
+  });
+
+  it('only the owner reads them, and nobody changes them', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'appOwners/mia'), { addedAt: new Date() });
+      await setDoc(doc(ctx.firestore(), 'crashReports/r1'), report('dan'));
+    });
+    await assertSucceeds(getDocs(collection(db('mia'), 'crashReports')));
+    await assertFails(getDoc(doc(db('dan'), 'crashReports/r1')));
+    await assertFails(getDocs(collection(db('dan'), 'crashReports')));
+    await assertFails(updateDoc(doc(db('mia'), 'crashReports/r1'), { note: 'changed' }));
+    await assertFails(deleteDoc(doc(db('mia'), 'crashReports/r1')));
+    await assertSucceeds(getDoc(doc(db('dan'), 'appOwners/dan')));
+    await assertFails(setDoc(doc(db('dan'), 'appOwners/dan'), { addedAt: new Date() }));
+    await assertFails(getDoc(doc(db('dan'), 'appOwners/mia')));
+  });
+});
+
 describe('fleets and members', () => {
   it('only lets allowed accounts create fleets', async () => {
     const d = db('olly', verified('olly@example.com'));
