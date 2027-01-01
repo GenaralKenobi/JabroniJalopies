@@ -1,3 +1,4 @@
+import { allows, memberLevel, storedLevel, type Ability, type AccessLevel } from '../logic/abilities';
 import { nothingOpen } from '../logic/jokes';
 import {
   deleteField, doc, getDocFromServer, limit, onSnapshot, orderBy, query, updateDoc, waitForPendingWrites, where, type Query, type Unsubscribe,
@@ -83,11 +84,38 @@ export class FleetStore extends Observable {
   // ---------- Who's looking ----------
 
   get isManager() { return this.me?.role === 'manager'; }
+  get isOwner() { return this.myLevel === 'owner'; }
+  get myLevel(): AccessLevel { return this.me ? this.levelOf(this.me) : 'driver'; }
+  levelOf(member: Member) { return memberLevel(this.fleet, member, this.members); }
+  can(ability: Ability) { return !!this.me && allows(this.me, ability); }
+  /** Everyone but viewers: checklists, problems, mileage and services for approval. */
+  get canContribute() { return this.myLevel !== 'viewer'; }
+  get canEditCosts() { return this.can('seeCosts') && (this.can('approve') || this.can('logServices')); }
+  /** Doesn't need a manager's approval for services. */
+  get servicesCountImmediately() { return this.can('logServices') || this.can('approve'); }
+  /** People who deal with what others report load every truck's details, to keep the counts right. */
+  private get overseesFleet() { return this.isManager || this.can('closeProblems') || this.can('approve') || this.can('editEquipment'); }
+
+  /** Approvers can change any entry. Others only their own, until it's reviewed (or any time if it needed no approval). */
+  canEditService(record: ServiceRecord) {
+    return this.canContribute && (this.can('approve') || (record.createdBy === this.uid && (this.can('logServices') || record.status === 'pending')));
+  }
+
+  /** Service history is permanent, so only an owner can delete from it. */
+  canDeleteService(record: ServiceRecord) {
+    return this.isOwner || (this.canContribute && record.createdBy === this.uid && record.status === 'pending');
+  }
+
+  /** Owners can remove anyone; managers who can invite can remove anyone but other managers. */
+  canRemove(member: Member) { return this.isOwner || (this.isManager && this.can('invite') && member.role !== 'manager'); }
+  /** Only owners hand out more than a driver or viewer can do. Owners are named after they've joined. */
+  get invitableLevels(): AccessLevel[] { return this.isOwner ? ['manager', 'mechanic', 'driver', 'viewer'] : ['driver', 'viewer']; }
   get myName() { return this.me?.displayName || this.email; }
   get person(): Person { return { uid: this.uid, name: this.myName }; }
   get photosEnabled() { return this.fleet?.photosEnabled ?? false; }
   get fleetUnit(): DistanceUnit { return this.fleet?.distanceUnit === 'km' ? 'km' : 'mi'; }
   get managers() { return this.members.filter((m) => m.role === 'manager'); }
+  get owners() { return this.members.filter((m) => this.levelOf(m) === 'owner'); }
 
   member(uid: string) { return this.members.find((m) => m.id === uid); }
   vehicle(id: string | undefined) { return this.vehicles.find((v) => v.id === id); }
@@ -129,12 +157,12 @@ export class FleetStore extends Observable {
   }
 
   canEditContents(vehicle: Vehicle | undefined) {
-    return !!vehicle && (this.isManager || (!!vehicle.contentsEditorUid && vehicle.contentsEditorUid === this.uid));
+    return !!vehicle && (this.can('editContents') || (this.canContribute && !!vehicle.contentsEditorUid && vehicle.contentsEditorUid === this.uid));
   }
 
   /** Who can be picked as a truck's lead: drivers, plus the current lead (in case they've since become a manager). */
   leadOptions(vehicle: Vehicle): Member[] {
-    const options = this.members.filter((m) => m.role !== 'manager');
+    const options = this.members.filter((m) => m.role !== 'manager' && storedLevel(m) !== 'viewer');
     const current = vehicle.contentsEditorUid ? this.member(vehicle.contentsEditorUid) : undefined;
     if (current && !options.some((m) => m.id === current.id)) options.push(current);
     return options;
@@ -321,7 +349,7 @@ export class FleetStore extends Observable {
    * phones do in the app (FleetModel+Summary.swift). Quiet: a summary that can't be fixed now is fixed later.
    */
   private reconcile(owner: 'vehicle' | 'equipment', id: string, fields: Record<string, unknown>) {
-    if (!this.isManager || !Object.keys(fields).length) return;
+    if (!this.overseesFleet || !Object.keys(fields).length) return;
     const ref = owner === 'vehicle' ? P.vehicle(this.fleetId, id) : P.equipment(this.fleetId, id);
     updateDoc(ref, fields).catch(() => undefined);
   }
@@ -476,10 +504,11 @@ export class FleetStore extends Observable {
         }, () => undefined);
     }
 
-    if (asManager && !this.inviteListener) {
+    const canInvite = this.can('invite');
+    if (canInvite && !this.inviteListener) {
       const q = query(P.invites(), where('fleetId', '==', this.fleetId), where('status', '==', 'pending'));
       this.inviteListener = this.listen<Invite>(q, (items) => { this.invites = items.sort((a, b) => a.email.localeCompare(b.email)); });
-    } else if (!asManager && this.inviteListener) {
+    } else if (!canInvite && this.inviteListener) {
       this.inviteListener();
       this.inviteListener = undefined;
       this.invites = [];
@@ -509,7 +538,7 @@ export class FleetStore extends Observable {
     this.equipment = [...this.equipmentByQuery.entries()].filter(([k]) => wanted.has(k)).flatMap(([, v]) => v);
   }
 
-  /** What's loaded for each truck: defects when it has any (all for managers), reminders, and pending services for managers. */
+  /** What's loaded for each truck: defects when it has any (all for people who deal with them), reminders, and pending services for them too. */
   private updatePerVehicle() {
     const byId = new Map(this.vehicles.map((v) => [v.id, v]));
     for (const [vehicleId, feeds] of this.perVehicle) {
@@ -536,8 +565,8 @@ export class FleetStore extends Observable {
 
   private wantedFeeds(vehicle: Vehicle): Set<string> {
     const feeds = new Set<string>(['reminders']);
-    if (this.isManager || (vehicle.summary?.openDefects ?? 1) !== 0) feeds.add('defects');
-    if (this.isManager) feeds.add('pending');
+    if (this.overseesFleet || (vehicle.summary?.openDefects ?? 1) !== 0) feeds.add('defects');
+    if (this.overseesFleet) feeds.add('pending');
     return feeds;
   }
 
@@ -602,8 +631,8 @@ export class FleetStore extends Observable {
 
   private wantedEquipmentFeeds(item: Equipment): Set<string> {
     const feeds = new Set<string>();
-    if (this.isManager || (item.summary?.openDefects ?? 1) !== 0) feeds.add('defects');
-    if (this.isManager && item.type === 'rope') feeds.add('lengths');
+    if (this.overseesFleet || (item.summary?.openDefects ?? 1) !== 0) feeds.add('defects');
+    if (this.overseesFleet && item.type === 'rope') feeds.add('lengths');
     return feeds;
   }
 }

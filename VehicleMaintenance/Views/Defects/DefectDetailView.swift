@@ -58,7 +58,7 @@ struct DefectDetailView: View {
                             InProgressLabel(progress: progress)
                             Text("\(progress.byName), \(progress.since.formatted(date: .abbreviated, time: .shortened))")
                                 .font(.caption).foregroundStyle(Color.secondary)
-                            if fleet.isManager {
+                            if fleet.can(.closeProblems) {
                                 Button("Edit Note") { editWorkingNote(defect) }
                                     .font(.caption.weight(.semibold))
                                     .buttonStyle(.borderless)
@@ -82,7 +82,7 @@ struct DefectDetailView: View {
             }
 
             photosSection(defect)
-            actionsSection(defect)
+            if fleet.canContribute { actionsSection(defect) }
 
             Section("History") {
                 ForEach(Array(defect.history.enumerated().reversed()), id: \.offset) { _, event in
@@ -168,7 +168,8 @@ struct DefectDetailView: View {
     @ViewBuilder
     private func photosSection(_ defect: Defect) -> some View {
         let photos = defect.sortedPhotos
-        if !photos.isEmpty || fleet.photosEnabled {
+        let canAdd = fleet.photosEnabled && fleet.canContribute
+        if !photos.isEmpty || canAdd {
             Section {
                 if !photos.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -180,7 +181,7 @@ struct DefectDetailView: View {
                         .padding(.vertical, 4)
                     }
                 }
-                if fleet.photosEnabled {
+                if canAdd {
                     PhotoAttachmentControls(photoIds: $newPhotoIds, photos: $newPhotos)
                     if !newPhotoIds.isEmpty {
                         Button("Add \(newPhotoIds.count) Photo\(newPhotoIds.count == 1 ? "" : "s")") {
@@ -216,7 +217,7 @@ struct DefectDetailView: View {
                         Label("Looks Fixed", systemImage: "hand.thumbsup")
                     }
                 }
-                if fleet.isManager {
+                if fleet.can(.closeProblems) {
                     Button { action = .repaired } label: {
                         Label("Mark Repaired", systemImage: "checkmark.seal.fill")
                     }
@@ -251,7 +252,7 @@ struct DefectDetailView: View {
                         }
                     }
                 }
-            } else if fleet.isManager {
+            } else if fleet.can(.closeProblems) {
                 Button { action = .reopened } label: {
                     Label("Reopen", systemImage: "arrow.uturn.backward")
                 }
@@ -260,8 +261,8 @@ struct DefectDetailView: View {
                 Text(errorMessage).foregroundStyle(.red)
             }
         } footer: {
-            if defect.isOpen && !fleet.isManager {
-                Text("Only a manager can close a defect.")
+            if defect.isOpen && !fleet.can(.closeProblems) {
+                Text("A manager or mechanic closes a defect once it's repaired.")
             }
         }
     }
@@ -275,7 +276,7 @@ struct DefectDetailView: View {
                         .lineLimit(3...6)
                 } footer: {
                     switch type {
-                    case .reportedFixed: Text("A manager will review and close it.")
+                    case .reportedFixed: Text("A manager or mechanic will review and close it.")
                     case .repaired: Text("Closes the defect. Records are kept for 5 years.")
                     case .notDefect: Text("Closes the defect without a repair.")
                     default: EmptyView()

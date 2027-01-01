@@ -43,7 +43,7 @@ function ReminderForm({ vehicleId, reminderId }: { vehicleId: string; reminderId
   const saving = useUnsavedChanges(useChanged([type, title, distance, months, lastDate, lastOdometer, notify]));
   if (!vehicle) return <Page back title="Reminder"><Empty title="Vehicle not found" /></Page>;
   if (reminderId !== 'new' && !original) return <Page back title="Reminder"><Empty title="Reminder not found" /></Page>;
-  if (!fleet.isManager) return <Page back title="Reminder"><Empty title="Managers only" /></Page>;
+  if (!fleet.can('editReminders')) return <Page back title="Reminder"><Empty title="You can't edit reminders" /></Page>;
   const intervalDistance = parseIntLenient(distance) || undefined;
   const intervalMonths = parseIntLenient(months) || undefined;
   const valid = (type !== 'other' || title.trim()) && (intervalDistance || intervalMonths);
@@ -107,9 +107,10 @@ export function ServiceFormPage() {
   const fleet = useFleet();
   const navigate = useSafeNavigate();
   const vehicle = fleet.vehicle(vehicleId);
-  const records = useVehicleRecords(fleet.fleetId, vehicleId, fleet.isManager, 0);
+  const records = useVehicleRecords(fleet.fleetId, vehicleId, fleet.can('seeCosts'), 0);
   const original = records.services.items.find((s) => s.id === serviceId);
   if (!vehicle) return <Page back title="Service"><Empty title="Vehicle not found" /></Page>;
+  if (original ? !fleet.canEditService(original) : !fleet.canContribute) return <Page back title="Service"><Empty title="You can't change this" /></Page>;
   if (serviceId !== 'new' && !original) return <Page back title="Service">{records.services.loaded ? <Empty title="Service not found" /> : null}</Page>;
   return <ServiceForm key={original?.id ?? 'new'} vehicleId={vehicleId} original={original} cost={original ? records.costs[original.id] : undefined}
     onDone={() => navigate(-1)} />;
@@ -141,7 +142,7 @@ function ServiceForm({ vehicleId, original, cost, onDone }: {
     if (saved.notes != null) setNotes(saved.notes);
     if (saved.costText != null) setCostText(saved.costText);
   });
-  const canDelete = original && (fleet.isManager || (original.createdBy === fleet.uid && original.status === 'pending'));
+  const canDelete = original && fleet.canDeleteService(original);
 
   // An older service has an older reading, so a lower one is only odd today.
   const check = checkReading(odometer, vehicle.odometer, unit, vehicle.odometerUpdatedAt);
@@ -153,7 +154,7 @@ function ServiceForm({ vehicleId, original, cost, onDone }: {
     saving(); logService(fleet, vehicle, {
       ...(original ?? {}), id: original?.id, serviceType: type, title: title.trim(), date, odometer: parseIntLenient(odometer) ?? vehicle.odometer,
       shop: shop.trim(), notes: notes.trim(),
-    }, fleet.isManager ? parseDecimal(costText.replace(/[$\s]/g, '')) : undefined);
+    }, fleet.canEditCosts ? parseDecimal(costText.replace(/[$\s]/g, '')) : undefined);
     sent();
     onDone();
   }
@@ -162,7 +163,7 @@ function ServiceForm({ vehicleId, original, cost, onDone }: {
     <Page back title={original ? 'Edit Service' : 'Log a Service'} inlineTitle actions={<button className="btn plain strong" disabled={!valid} onClick={save}>Save</button>}>
       <h1 className="page-title" style={{ fontSize: 26 }}>{original ? 'Edit Service' : 'Log a Service'}</h1>
       <div className="page-subtitle">{vehicleName(vehicle)}</div>
-      {!fleet.isManager && !original && <Banner color="blue">A manager will review this before it counts toward maintenance reminders.</Banner>}
+      {!fleet.servicesCountImmediately && !original && <Banner color="blue">A manager will review this before it counts toward maintenance reminders.</Banner>}
       <Section>
         <Field label="Service"><select value={type} onChange={(e) => setType(e.target.value as ServiceType)}>{SERVICE_TYPES.map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></Field>
         <Field><input aria-label="What was done" placeholder={type === 'other' ? 'What was done' : 'Custom name (optional)'} value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
@@ -172,8 +173,8 @@ function ServiceForm({ vehicleId, original, cost, onDone }: {
         <Field><textarea rows={3} placeholder="Notes (optional)" aria-label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
       </Section>
       {question && <ReadingQuestion question={question} onYes={save} />}
-      {fleet.isManager && (
-        <Section footer="Costs are in US dollars and visible to managers only.">
+      {fleet.canEditCosts && (
+        <Section footer="Costs are in US dollars, and only people who can see costs see them.">
           <Field label="Cost"><input inputMode="decimal" className="right" placeholder="$0.00" value={costText} onChange={(e) => setCostText(e.target.value)} /></Field>
         </Section>
       )}
@@ -189,10 +190,11 @@ export function ServiceReviewPage() {
   const fleet = useFleet();
   const navigate = useSafeNavigate();
   const vehicle = fleet.vehicle(vehicleId);
-  const records = useVehicleRecords(fleet.fleetId, vehicleId, true, 0);
+  const records = useVehicleRecords(fleet.fleetId, vehicleId, false, 0);
   const record = records.services.items.find((s) => s.id === serviceId) ?? fleet.pendingServices[vehicleId]?.find((s) => s.id === serviceId);
   const [costText, setCostText] = useState('');
   const [note, setNote] = useState('');
+  if (!fleet.can('approve')) return <Page back title="Review"><Empty title="You can't approve services" /></Page>;
   if (!vehicle || !record) return <Page back title="Review">{records.services.loaded ? <Empty title="Service not found" /> : null}</Page>;
   const unit = fleet.unitOf(vehicle);
   return (
@@ -209,7 +211,7 @@ export function ServiceReviewPage() {
       {record.status === 'pending' ? (
         <>
           <Section footer="Approving resets matching maintenance reminders and updates the reading if it's higher.">
-            <Field label="Cost"><input inputMode="decimal" className="right" placeholder="$0.00 (optional)" value={costText} onChange={(e) => setCostText(e.target.value)} /></Field>
+            {fleet.canEditCosts && <Field label="Cost"><input inputMode="decimal" className="right" placeholder="$0.00 (optional)" value={costText} onChange={(e) => setCostText(e.target.value)} /></Field>}
             <Field><textarea rows={2} placeholder="Note (optional)" aria-label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
           </Section>
           <Section plain>

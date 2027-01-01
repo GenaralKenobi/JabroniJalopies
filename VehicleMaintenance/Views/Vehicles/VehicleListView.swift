@@ -43,7 +43,7 @@ struct VehicleListView: View {
                     }
                     // Floats above the tabs, within reach of a thumb, so the trucks start at the top.
                     .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
-                        if searchText.trimmed.isEmpty { quickDefectButton }
+                        if searchText.trimmed.isEmpty, fleet.canContribute { quickDefectButton }
                     }
                     .searchable(text: $searchText, prompt: "Search vehicles")
                 }
@@ -63,7 +63,7 @@ struct VehicleListView: View {
                         }
                     }
                 }
-                if fleet.isManager {
+                if fleet.isManager && fleet.can(.editTrucks) {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
                             showingAddVehicle = true
@@ -120,7 +120,7 @@ struct VehicleListView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if fleet.isManager {
+        if fleet.isManager && fleet.can(.editTrucks) {
             ContentUnavailableView {
                 Label("No Vehicles Yet", systemImage: "car.2")
             } description: {

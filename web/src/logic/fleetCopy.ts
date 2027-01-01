@@ -1,7 +1,8 @@
 // Turns a fleet's records into spreadsheets (CSV) for "Download a Copy" in Data & Storage.
+import { levelName, memberLevel } from './abilities';
 import {
   chainLogLabel, defectEventLabel, defectStatusLabel, defectTag, equipmentName, equipmentTypeName, frequencyLabel,
-  priorityLabel, reminderTitle, roleName, serviceTitle, unitName, vehicleName, vehicleUnit,
+  priorityLabel, reminderTitle, serviceTitle, unitName, vehicleName, vehicleUnit,
   type ChainInventory, type ChainLog, type ChecklistTemplate, type Defect, type Equipment, type Fleet, type Inspection,
   type LengthChange, type Member, type MemberContact, type Reminder, type ServiceRecord, type TruckItem, type Vehicle,
 } from './model';
@@ -259,7 +260,7 @@ export function spreadsheets(data: FleetRecords, fileNames: Map<string, string[]
         c.vehicleIds?.length ? c.vehicleIds.map((v) => truckNames.get(v) ?? 'Deleted truck').join('; ') : 'All trucks',
         i.title, i.frequency && frequencyLabel(i.frequency), i.unsafeIfFailed, i.requiresReading ? i.readingLabel || 'Yes' : '', (i.details ?? []).join('; ')]))),
     'Members.csv': csv(['Name', 'Role', 'Email', 'Phone', 'Sees all trucks', 'Joined'],
-      data.members.map((m) => [m.displayName, roleName(m.role), contacts.get(m.id)?.email, contacts.get(m.id)?.phone, m.seesAllVehicles || m.role === 'manager', m.joinedAt])),
+      data.members.map((m) => [m.displayName, levelName(memberLevel(data.fleet, m, data.members)), contacts.get(m.id)?.email, contacts.get(m.id)?.phone, m.seesAllVehicles || m.role === 'manager', m.joinedAt])),
   };
 }
 

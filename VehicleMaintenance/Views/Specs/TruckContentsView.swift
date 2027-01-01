@@ -137,7 +137,7 @@ struct TruckContentsView: View {
                     Label("Truck Lead", systemImage: "person.badge.key")
                 }
             } footer: {
-                Text("Managers and the truck lead can change this list. Everyone who can see \(vehicle.displayName) can look at it.")
+                Text("The truck lead can change this list, and so can people allowed to edit every truck's. Everyone who can see \(vehicle.displayName) can look at it.")
             }
         } else if let leadName = fleet.truckLeadName(of: vehicle) {
             Section {

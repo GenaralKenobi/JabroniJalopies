@@ -784,3 +784,48 @@ struct ElementBindingTests {
         #expect(rows.isEmpty)
     }
 }
+
+struct AccessTests {
+    private func member(_ id: String, _ role: FleetRole, kind: String? = nil, can: [String: Bool]? = nil) -> Member {
+        var member = Member(role: role, displayName: id, seesAllVehicles: true, kind: kind, can: can)
+        member.id = id
+        return member
+    }
+
+    @Test func rolesComeWithTheirAbilities() {
+        #expect(Ability.allCases.allSatisfy { member("a", .manager).allows($0) })
+        #expect(Ability.allCases.allSatisfy { !member("a", .driver).allows($0) })
+        let mechanic = member("a", .driver, kind: "mechanic")
+        #expect(mechanic.allows(.closeProblems) && mechanic.allows(.logServices) && !mechanic.allows(.seeCosts) && !mechanic.allows(.invite))
+        // A role from a newer version of the app gets no more than a driver.
+        #expect(member("a", .driver, kind: "somethingNew").level == .driver)
+        #expect(member("a", .manager, kind: "mechanic").level == .manager)
+    }
+
+    @Test func switchesChangeOneAbility() {
+        let manager = member("a", .manager, can: ["seeCosts": false])
+        #expect(!manager.allows(.seeCosts) && manager.allows(.approve))
+        let driver = member("a", .driver, can: ["closeProblems": true])
+        #expect(driver.allows(.closeProblems) && !driver.allows(.approve))
+        #expect(!member("a", .driver, kind: "viewer", can: ["editTrucks": true]).allows(.editTrucks))
+    }
+
+    @Test func ownersAreNamedOrTheCreator() {
+        let boss = member("boss", .manager), second = member("second", .manager), driver = member("dan", .driver)
+        var fleet = Fleet(name: "Acme", createdBy: "boss")
+        #expect(fleet.isOwner(boss, members: [boss, second]) && !fleet.isOwner(second, members: [boss, second]))
+        // The creator has left and nobody was named: managers stand in.
+        #expect(fleet.isOwner(second, members: [second, driver]) && !fleet.isOwner(driver, members: [second, driver]))
+        #expect(!fleet.isOwner(second, members: nil))
+        fleet.ownerUids = ["second"]
+        #expect(!fleet.isOwner(boss, members: [boss, second]) && fleet.isOwner(second, members: [boss, second]))
+    }
+
+    @Test @MainActor func theLastOwnerCantLeaveOthersBehind() {
+        let boss = member("boss", .manager), second = member("second", .manager)
+        let fleet = Fleet(name: "Acme", createdBy: "boss")
+        #expect(SessionModel.isOnlyOwner("boss", of: fleet, members: [boss, second]))
+        #expect(!SessionModel.isOnlyOwner("second", of: fleet, members: [boss, second]))
+        #expect(!SessionModel.isOnlyOwner("boss", of: fleet, members: [boss]))
+    }
+}

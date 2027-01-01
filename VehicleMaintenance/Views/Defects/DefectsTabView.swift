@@ -12,8 +12,8 @@ struct DefectsTabView: View {
     var body: some View {
         NavigationStack {
             List {
-                // What only a manager can move along comes first.
-                if fleet.isManager { approvalSections }
+                // What this person can move along comes first.
+                if approves { approvalSections }
                 let demoEmpty = DemoConfig.screen == "nodefects"
                 let groups = demoEmpty ? [] : defectGroups
                 if groups.isEmpty {
@@ -45,12 +45,12 @@ struct DefectsTabView: View {
                         if index == 0 { Text("Open Defects") }
                     } footer: {
                         if index == groups.count - 1 {
-                            Text("Tap a truck to see its problems. \(fleet.isManager ? "Only managers can close defects." : "A manager closes defects once they're repaired.")")
+                            Text("Tap a truck to see its problems. \(fleet.can(.closeProblems) ? "Close them once they're repaired." : "A manager or mechanic closes defects once they're repaired.")")
                         }
                     }
                 }
 
-                if !fleet.isManager { approvalSections }
+                if !approves { approvalSections }
             }
             .readableWidth()
             .navigationTitle("Defects")
@@ -71,7 +71,9 @@ struct DefectsTabView: View {
 }
 
 extension DefectsTabView {
-    /// Rope length changes and driver-logged services waiting for a manager.
+    private var approves: Bool { fleet.can(.approve) || fleet.can(.editEquipment) }
+
+    /// Rope length changes and driver-logged services waiting for approval.
     @ViewBuilder
     private var approvalSections: some View {
         let ropeChanges = fleet.allPendingLengthChanges
@@ -85,7 +87,7 @@ extension DefectsTabView {
                     }
                 }
             } header: {
-                Text(fleet.isManager ? "Needs Your Approval: Rope Lengths" : "Rope Length Changes Awaiting Approval")
+                Text(fleet.can(.editEquipment) ? "Needs Your Approval: Rope Lengths" : "Rope Length Changes Awaiting Approval")
             }
         }
 
@@ -107,20 +109,20 @@ extension DefectsTabView {
             Section {
                 ForEach(pending, id: \.record.id) { entry in
                     Button {
-                        if fleet.isManager {
+                        if fleet.can(.approve) {
                             reviewing = entry
                             showingReview = true
                         }
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(entry.vehicle.displayName).font(.caption.weight(.semibold)).foregroundStyle(Color.secondary)
-                            ServiceRecordRow(record: entry.record, cost: nil, showsReviewHint: fleet.isManager, unit: entry.vehicle.unit)
+                            ServiceRecordRow(record: entry.record, cost: nil, showsReviewHint: fleet.can(.approve), unit: entry.vehicle.unit)
                         }
                     }
-                    .disabled(!fleet.isManager)
+                    .disabled(!fleet.can(.approve))
                 }
             } header: {
-                Text(fleet.isManager ? "Needs Your Approval: Services" : "Services Awaiting Sign-Off")
+                Text(fleet.can(.approve) ? "Needs Your Approval: Services" : "Services Awaiting Sign-Off")
             }
         }
     }

@@ -32,6 +32,8 @@ struct Fleet: Codable, Identifiable, Hashable {
     var checklistReminderTime: String?
     /// Days the reminder goes out (Calendar weekdays, 1 = Sunday … 7 = Saturday). nil = every day.
     var checklistReminderDays: [Int]?
+    /// Who owns the fleet. Missing until ownership is first shared: then it's `createdBy`.
+    var ownerUids: [String]?
     /// Kits managers saved (e.g. "First-aid kit" with what's in it), to add to any truck.
     var kits: [TruckKit]?
 }
@@ -51,6 +53,10 @@ struct Member: Codable, Identifiable, Hashable {
     /// When false, the member only sees vehicles whose `assignedUids` include them.
     var seesAllVehicles: Bool
     var inviteId: String?
+    /// "mechanic" or "viewer" for drivers who are one; see `AccessLevel`.
+    var kind: String?
+    /// Abilities an owner switched on or off for this person; see `Ability`.
+    var can: [String: Bool]?
     @ServerTimestamp var joinedAt: Date?
 }
 
@@ -81,6 +87,8 @@ struct Invite: Codable, Identifiable, Hashable {
     /// Always lowercased.
     var email: String
     var role: FleetRole
+    /// "mechanic" or "viewer"; see `AccessLevel`.
+    var kind: String?
     var invitedBy: String
     var invitedByName: String
     @ServerTimestamp var createdAt: Date?

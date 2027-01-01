@@ -251,6 +251,7 @@ jobs:
           shoot 07-settings light -initialTab settings
           shoot 08-data-storage light -initialTab settings -demoScreen storage
           shoot 09-members light -initialTab settings -demoScreen members
+          shoot 09b-member light -initialTab settings -demoScreen member
           shoot 10-checklists light -initialTab settings -demoScreen checklists
           shoot 11-truck-chains light -initialTab fleet -demoScreen truckchains
           shoot 12-rope light -initialTab fleet -demoScreen equipment-detail

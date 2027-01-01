@@ -19,7 +19,7 @@ export function FleetListPage() {
   const others = found.filter((v) => !yours.includes(v));
   return (
     <Page title={fleet.fleet?.name ?? 'Fleet'}
-      actions={fleet.isManager ? <Link className="btn small secondary" to="/v/new"><Icon name="add" /> Add Vehicle</Link> : undefined}>
+      actions={fleet.isManager && fleet.can('editTrucks') ? <Link className="btn small secondary" to="/v/new"><Icon name="add" /> Add Vehicle</Link> : undefined}>
       <OfflineBanner />
       <MovedItemsBanner />
       {vehicles.length > 1 && (
@@ -33,14 +33,14 @@ export function FleetListPage() {
       )}
       {!fleet.vehiclesLoaded ? <Spinner /> : vehicles.length === 0 ? (
         <Empty icon="car" title="No Vehicles Yet">
-          {fleet.isManager ? <p>Add your first vehicle to get started.</p> : <p>Your manager hasn't added any vehicles you can see yet.</p>}
+          {fleet.isManager && fleet.can('editTrucks') ? <p>Add your first vehicle to get started.</p> : <p>Your manager hasn't added any vehicles you can see yet.</p>}
         </Empty>
       ) : (
         <>
           {yours.length > 0 && <Section header={yours.length === 1 ? 'Your Truck' : 'Your Trucks'}>{yours.map((v) => <VehicleRow key={v.id} vehicle={v} />)}</Section>}
           {others.length > 0 && <Section header={yours.length ? 'All Other Vehicles' : undefined}>{others.map((v) => <VehicleRow key={v.id} vehicle={v} />)}</Section>}
           {query && !found.length && <Empty icon="search" title="No Matches">No vehicle has “{search.trim()}” in its name, make, model or plate.</Empty>}
-          {!query && <Link className="btn floating" to="/report"><Icon name="warning" size={18} />Quick Defect</Link>}
+          {!query && fleet.canContribute && <Link className="btn floating" to="/report"><Icon name="warning" size={18} />Quick Defect</Link>}
         </>
       )}
     </Page>

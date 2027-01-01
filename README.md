@@ -1,6 +1,6 @@
 # Jabroni Jalopies (iOS)
 
-A SwiftUI app for running a vehicle fleet. It covers morning checklists, defect reporting, a quick-reference spec card for each vehicle, maintenance reminders, and service history. Managers and drivers share a fleet, and checklists work without signal.
+A SwiftUI app for running a vehicle fleet. It covers morning checklists, defect reporting, a quick-reference spec card for each vehicle, maintenance reminders, and service history. Managers, mechanics and drivers share a fleet, and checklists work without signal.
 
 **Built with:**
 - SwiftUI on iOS 17 or later
@@ -16,8 +16,12 @@ A SwiftUI app for running a vehicle fleet. It covers morning checklists, defect 
 - People are invited by email. Each person creates their own login and confirms their email.
 - One login can belong to several fleets. Each fleet has its own profile (name, phone) and role.
 - Roles:
-  - **Manager:** edits vehicles, checklists and specs; approves services; closes defects; manages members; sees costs.
+  - **Owner:** everything. Only owners change roles, remove managers, delete records for good, and manage the Dropbox copy. It's whoever created the fleet until they make someone else an owner too.
+  - **Manager:** runs the fleet day to day: edits vehicles, checklists and specs; approves services; closes defects; invites drivers; sees costs.
+  - **Mechanic:** closes defects, logs services without approval, and looks after specs, reminders, saws, ropes and chains. Usually doesn't see costs.
   - **Driver:** completes checklists, reports problems, logs services (which need sign-off) and updates the odometer.
+  - **Viewer:** can look, but not change anything.
+- **Switches per person:** on a member's page, an owner can turn ten abilities on or off, such as See Costs or Close Problems. The server enforces them, and **Reset to Usual** goes back to the role's own. Below, "managers" means anyone allowed to do that thing.
 - Everyone sees every vehicle by default. A manager can limit a driver to the vehicles assigned to them.
 
 ### Morning checklists
@@ -47,7 +51,7 @@ A SwiftUI app for running a vehicle fleet. It covers morning checklists, defect 
 
 ### Defects
 - **Quick Defect** on the home screen reports a problem in one form: type what's wrong, pick the truck, choose how urgent it is. The Report button stays off until a truck is picked, so a problem can't land on the wrong one by default. It works without signal.
-- Defects can only be closed by a manager, as **Repaired** or **Not a defect**.
+- Defects can only be closed by a manager or mechanic, as **Repaired** or **Not a defect**.
 - Each defect keeps a full history of who reported, confirmed or reported it fixed, and when.
 - When a report reaches the server late, the defect shows both the time it was reported on the phone and the time it reached the server.
 
@@ -72,7 +76,7 @@ A SwiftUI app for running a vehicle fleet. It covers morning checklists, defect 
 - **Chainsaws and ropes** are tracked individually on each truck. Only managers can add them, edit them, or move them between trucks, and each item's history moves with it.
 - **Equipment problems:** anyone on the truck can report a problem on a saw or rope, with an optional photo, even offline.
   - These problems don't flag the truck itself. Instead, an orange or red banner on the truck page, and a badge in the fleet list, warn everyone who uses that truck.
-  - Saws can be marked **Do not use** by anyone. Ropes can be marked **Do not use** by managers only.
+  - Saws can be marked **Do not use** by anyone. Ropes can be marked **Do not use** by managers and mechanics only.
 - **Rope length:** anyone can submit a length reduction, which applies only after a manager approves it. Submissions can't be withdrawn. A rope shorter than its optional minimum length is flagged.
 - **Chains:** each truck has its own chain sizes, set by managers, and shows how many sharp chains of each size it has.
   - **Empty Used Chain Box:** at the end of the day, record how many chains are dull and need resharpening, and how many are thrown away.
@@ -84,10 +88,10 @@ A SwiftUI app for running a vehicle fleet. It covers morning checklists, defect 
 ### Maintenance and services
 - Maintenance reminders can be based on distance, time, or whichever comes first. Managers get a notification when time-based reminders come due.
 - Drivers can log services, but they count only after a manager signs off. An approved service resets matching reminders.
-- Costs, the 12-month cost chart and cost totals are visible to managers only. Service history can be exported as CSV.
+- Costs, the 12-month cost chart and cost totals are visible to managers, and to anyone an owner turns on See Costs for. Service history can be exported as CSV.
 
 ### Data, storage and privacy
-- Records are deleted automatically after 5 years. Managers can delete old records earlier.
+- Records are deleted automatically after 5 years. Owners can delete old records earlier.
 - Storage use is tracked against Firebase's free allowances. Managers get an in-app warning and a notification at 80%.
 - In-app account deletion is included.
 - Signing out wipes the on-device copy of the fleet's data. It warns first if checklists or photos haven't synced yet.

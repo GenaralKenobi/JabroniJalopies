@@ -15,11 +15,11 @@ export function SpecsPage() {
   const empty = (vehicle.specSections ?? []).reduce((n, s) => n + s.rows.filter((r) => !r.value.trim()).length, 0);
   return (
     <Page back title="Fluids, Tires & Pressures" inlineTitle
-      actions={fleet.isManager ? <Link className="btn plain" to={`/v/${vehicleId}/specs/edit`}>Edit</Link> : undefined}>
+      actions={fleet.can('editTrucks') ? <Link className="btn plain" to={`/v/${vehicleId}/specs/edit`}>Edit</Link> : undefined}>
       <h1 className="page-title" style={{ fontSize: 26 }}>{vehicleName(vehicle)}</h1>
       <div className="page-subtitle">Fluids, tires &amp; pressures</div>
       {sections.length === 0 ? (
-        <Empty icon="clipboard" title="No Specs Yet">{fleet.isManager ? 'Tap Edit to fill in fluids, tire sizes and pressures.' : "Your manager hasn't filled these in yet."}</Empty>
+        <Empty icon="clipboard" title="No Specs Yet">{fleet.can('editTrucks') ? 'Tap Edit to fill in fluids, tire sizes and pressures.' : "Your manager hasn't filled these in yet."}</Empty>
       ) : sections.map((section) => (
         <Section key={section.id} header={section.title}>
           {section.rows.map((row) => (
@@ -30,7 +30,7 @@ export function SpecsPage() {
           ))}
         </Section>
       ))}
-      {fleet.isManager && empty > 0 && sections.length > 0 && <div className="section-footer">{empty} empty row{empty === 1 ? '' : 's'} hidden. Tap Edit to fill them in.</div>}
+      {fleet.can('editTrucks') && empty > 0 && sections.length > 0 && <div className="section-footer">{empty} empty row{empty === 1 ? '' : 's'} hidden. Tap Edit to fill them in.</div>}
     </Page>
   );
 }

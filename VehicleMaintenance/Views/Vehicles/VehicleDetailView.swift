@@ -51,7 +51,11 @@ struct VehicleDetailView: View {
 
         return List {
             headerSection(vehicle, condition: condition, openDefects: openDefects)
-            actionsSection(vehicle, checklists: checklists, condition: condition)
+            if fleet.canContribute {
+                actionsSection(vehicle, checklists: checklists, condition: condition)
+            } else {
+                readingsSection(vehicle)
+            }
 
             Section {
                 NavigationLink {
@@ -78,7 +82,9 @@ struct VehicleDetailView: View {
             chainsSection
             equipmentSection
             remindersSection(vehicle)
-            ReceiptsSection(vehicleId: vehicleId) { showingScanReceipt = true }
+            if fleet.canContribute {
+                ReceiptsSection(vehicleId: vehicleId) { showingScanReceipt = true }
+            }
             if let contact = vehicle.serviceContact, !contact.isEmpty {
                 serviceContactSection(contact)
             }
@@ -86,7 +92,7 @@ struct VehicleDetailView: View {
             if showingHistory {
                 inspectionsSection
                 servicesSection(vehicle)
-                if fleet.isManager, let records, !records.approvedServices.isEmpty {
+                if fleet.can(.seeCosts), let records, !records.approvedServices.isEmpty {
                     costSection(records)
                 }
                 detailsSection(vehicle)
@@ -96,12 +102,17 @@ struct VehicleDetailView: View {
         .navigationTitle(vehicle.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .syncStatusBanner()
-        .toolbar { ToolbarItem(placement: .primaryAction) { menu(vehicle) } }
+        .toolbar {
+            // A viewer's menu holds only the export, once there's something to export.
+            if fleet.canContribute || records?.services.isEmpty == false {
+                ToolbarItem(placement: .primaryAction) { menu(vehicle) }
+            }
+        }
         .onAppear { fleet.watch(vehicle: vehicleId) }
         .onDisappear { fleet.unwatch(vehicle: vehicleId) }
         .task {
             if records == nil {
-                records = VehicleRecordsModel(fleetId: fleet.fleetId, vehicleId: vehicleId, includeCosts: fleet.isManager)
+                records = VehicleRecordsModel(fleetId: fleet.fleetId, vehicleId: vehicleId, includeCosts: fleet.can(.seeCosts))
             }
             openDemoScreenIfNeeded(checklists: checklists)
         }
@@ -197,7 +208,7 @@ struct VehicleDetailView: View {
     private func actionsSection(_ vehicle: Vehicle, checklists: [ChecklistTemplate], condition: VehicleCondition) -> some View {
         Section {
             if checklists.isEmpty {
-                Label(fleet.isManager ? "Create a checklist in Settings → Checklists" : "No checklist assigned to this vehicle",
+                Label(fleet.can(.editChecklists) ? "Create a checklist in Settings → Checklists" : "No checklist assigned to this vehicle",
                       systemImage: "checklist")
                     .foregroundStyle(Color.secondary)
             } else if let primary = primaryChecklist(checklists) {
@@ -263,6 +274,21 @@ struct VehicleDetailView: View {
         }
     }
 
+    /// What viewers see in place of the buttons for getting things done.
+    private func readingsSection(_ vehicle: Vehicle) -> some View {
+        Section {
+            LabeledContent {
+                Text(Formatting.distance(vehicle.odometer, unit: unit))
+            } label: {
+                Label(unit.readingName, systemImage: unit == .hours ? "clock" : "speedometer")
+            }
+            Label(vehicle.summary?.lastChecklistAt.map {
+                "Last checklist \(Formatting.dayAndTime($0))" + (vehicle.summary?.lastChecklistBy.map { " by \($0)" } ?? "")
+            } ?? "No checklist completed yet", systemImage: "checklist")
+                .foregroundStyle(Color.secondary)
+        }
+    }
+
     @ViewBuilder
     private func defectsSection(_ openDefects: [Defect]) -> some View {
         Section {
@@ -293,7 +319,8 @@ struct VehicleDetailView: View {
     @ViewBuilder
     private func scheduledSection(_ vehicle: Vehicle, condition: VehicleCondition) -> some View {
         let all = fleet.scheduledChecklists(on: vehicleId)
-        let shown = fleet.isManager ? all : all.filter { $0.status == .overdue }
+        let canPlan = fleet.can(.editReminders)
+        let shown = canPlan ? all : all.filter { $0.status == .overdue }
         if !shown.isEmpty {
             Section {
                 ForEach(shown) { entry in
@@ -304,7 +331,8 @@ struct VehicleDetailView: View {
                             ScheduledChecklistRow(entry: entry)
                         }
                         .buttonStyle(.plain)
-                        if fleet.isManager {
+                        .disabled(!fleet.canContribute)
+                        if canPlan {
                             Button(entry.plannedFor == nil ? "Plan" : "Change") { planning = entry }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
@@ -312,11 +340,13 @@ struct VehicleDetailView: View {
                     }
                 }
             } header: {
-                Text(fleet.isManager ? "Scheduled Checklists" : "Overdue Checklists")
+                Text(canPlan ? "Scheduled Checklists" : "Overdue Checklists")
             } footer: {
-                Text(fleet.isManager
-                     ? "You're alerted \(ScheduledChecklists.alertLeadDays) days before each is due. Drivers see one only if it becomes overdue. Tap one to start it."
-                     : "Tap one to start it.")
+                if fleet.canContribute {
+                    Text(fleet.isManager && canPlan
+                         ? "You're alerted \(ScheduledChecklists.alertLeadDays) days before each is due. Drivers see one only if it becomes overdue. Tap one to start it."
+                         : "Tap one to start it.")
+                }
             }
         }
     }
@@ -354,7 +384,7 @@ struct VehicleDetailView: View {
                 HStack {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(fleet.isManager ? "History, Costs & Details" : "History & Details")
+                            Text(fleet.can(.seeCosts) ? "History, Costs & Details" : "History & Details")
                                 .fontWeight(.semibold)
                                 .foregroundStyle(Color.primary)
                             if pending > 0 {
@@ -405,7 +435,7 @@ struct VehicleDetailView: View {
             } header: {
                 Text("Chains")
             }
-        } else if fleet.isManager {
+        } else if fleet.can(.editEquipment) {
             Section("Chains") {
                 NavigationLink {
                     ChainsView(vehicleId: vehicleId)
@@ -419,7 +449,7 @@ struct VehicleDetailView: View {
     @ViewBuilder
     private var equipmentSection: some View {
         let items = fleet.equipment(on: vehicleId)
-        if !items.isEmpty || fleet.isManager {
+        if !items.isEmpty || fleet.can(.editEquipment) {
             Section {
                 ForEach(items) { item in
                     NavigationLink {
@@ -428,7 +458,7 @@ struct VehicleDetailView: View {
                         EquipmentRow(item: item)
                     }
                 }
-                if fleet.isManager {
+                if fleet.can(.editEquipment) {
                     Menu {
                         ForEach(EquipmentType.allCases) { type in
                             Button {
@@ -444,7 +474,7 @@ struct VehicleDetailView: View {
             } header: {
                 Text("Chainsaws & Ropes")
             } footer: {
-                if !items.isEmpty {
+                if !items.isEmpty, fleet.canContribute {
                     Text("Tap a saw or rope to report a problem\(items.contains { $0.type == .rope } ? " or submit a rope length change" : "").")
                 }
             }
@@ -457,7 +487,7 @@ struct VehicleDetailView: View {
         }
         return Section {
             if items.isEmpty {
-                if fleet.isManager {
+                if fleet.can(.editReminders) {
                     Button { showingAddReminder = true } label: {
                         Label("Add a maintenance reminder", systemImage: "bell.badge")
                     }
@@ -467,7 +497,7 @@ struct VehicleDetailView: View {
             } else {
                 ForEach(items) { reminder in
                     Group {
-                        if fleet.isManager {
+                        if fleet.can(.editReminders) {
                             Button { editingReminder = reminder } label: {
                                 ReminderRow(reminder: reminder, vehicle: vehicle)
                             }
@@ -478,7 +508,7 @@ struct VehicleDetailView: View {
                     .addToCalendarActions(ReminderCalendarItem(reminder: reminder, vehicle: vehicle),
                                           selection: $calendarReminder)
                 }
-                if fleet.isManager {
+                if fleet.can(.editReminders) {
                     Button { showingAddReminder = true } label: {
                         Label("Add Reminder", systemImage: "plus")
                     }
@@ -528,23 +558,23 @@ struct VehicleDetailView: View {
         Section {
             ForEach(pending) { record in
                 Button {
-                    if fleet.isManager {
+                    if fleet.can(.approve) {
                         reviewingService = record
-                    } else if record.createdBy == fleet.uid {
+                    } else if fleet.canEdit(record) {
                         editingService = record
                     }
                 } label: {
-                    ServiceRecordRow(record: record, cost: nil, showsReviewHint: fleet.isManager, unit: vehicle.unit)
+                    ServiceRecordRow(record: record, cost: nil, showsReviewHint: fleet.can(.approve), unit: vehicle.unit)
                 }
             }
             if let records {
                 ForEach(records.services.filter { $0.status != .pending }.prefix(5)) { record in
                     Button {
-                        if fleet.isManager { editingService = record }
+                        if fleet.canEdit(record) { editingService = record }
                     } label: {
-                        ServiceRecordRow(record: record, cost: fleet.isManager ? records.cost(of: record) : nil, unit: vehicle.unit)
+                        ServiceRecordRow(record: record, cost: fleet.can(.seeCosts) ? records.cost(of: record) : nil, unit: vehicle.unit)
                     }
-                    .disabled(!fleet.isManager)
+                    .disabled(!fleet.canEdit(record))
                 }
                 if !records.services.isEmpty {
                     NavigationLink("All Service History") {
@@ -558,14 +588,14 @@ struct VehicleDetailView: View {
         } header: {
             Text("Service History")
         } footer: {
-            if !fleet.isManager {
+            if fleet.canContribute, !fleet.servicesCountImmediately {
                 Text("Services you log are reviewed by a manager before they count.")
             }
         }
     }
 
     private func costSection(_ records: VehicleRecordsModel) -> some View {
-        Section("Costs (Managers Only)") {
+        Section("Costs") {
             LabeledContent("Total Spent", value: Formatting.currency(records.totalSpent))
             LabeledContent("This Year", value: Formatting.currency(records.spent(inYearOf: .now)))
             CostChartView(monthlyTotals: records.monthlyCosts)
@@ -636,21 +666,25 @@ struct VehicleDetailView: View {
 
     private func menu(_ vehicle: Vehicle) -> some View {
         Menu {
-            Button { showingLogService = true } label: { Label("Log Service", systemImage: "wrench.and.screwdriver") }
-            Button { showingScanReceipt = true } label: { Label("Scan a Receipt", systemImage: "doc.viewfinder") }
-            Button { showingReportProblem = true } label: { Label("Report a Problem", systemImage: "exclamationmark.bubble") }
-            Button(action: promptForOdometer) { Label("Update \(unit.readingName)", systemImage: unit == .hours ? "clock" : "speedometer") }
+            if fleet.canContribute {
+                Button { showingLogService = true } label: { Label("Log Service", systemImage: "wrench.and.screwdriver") }
+                Button { showingScanReceipt = true } label: { Label("Scan a Receipt", systemImage: "doc.viewfinder") }
+                Button { showingReportProblem = true } label: { Label("Report a Problem", systemImage: "exclamationmark.bubble") }
+                Button(action: promptForOdometer) { Label("Update \(unit.readingName)", systemImage: unit == .hours ? "clock" : "speedometer") }
+            }
             if let records, !records.services.isEmpty {
                 ShareLink(item: ServiceHistoryExport(records: records.services, costs: records.costs,
-                                                     includeCosts: fleet.isManager, unit: unit),
+                                                     includeCosts: fleet.can(.seeCosts), unit: unit),
                           preview: SharePreview("\(vehicle.displayName) Service History")) {
                     Label("Export Service History", systemImage: "square.and.arrow.up")
                 }
             }
-            if fleet.isManager {
+            if fleet.can(.editTrucks) {
                 Divider()
                 Button { showingEdit = true } label: { Label("Edit Vehicle", systemImage: "pencil") }
-                Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete Vehicle", systemImage: "trash") }
+                if fleet.isManager {
+                    Button(role: .destructive) { confirmingDelete = true } label: { Label("Delete Vehicle", systemImage: "trash") }
+                }
             }
         } label: {
             Label("Actions", systemImage: "ellipsis.circle")

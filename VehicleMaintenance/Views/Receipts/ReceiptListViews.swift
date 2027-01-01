@@ -59,7 +59,9 @@ struct ReceiptsSection: View {
 
     var body: some View {
         Section {
-            Button(action: onScan) { Label("Scan a Receipt", systemImage: "doc.viewfinder") }
+            if fleet.canContribute {
+                Button(action: onScan) { Label("Scan a Receipt", systemImage: "doc.viewfinder") }
+            }
             ForEach(queue.jobs(on: vehicleId, fleetId: fleet.fleetId)) { job in
                 Button { opened = job } label: { waitingRow(job) }
             }
@@ -70,7 +72,7 @@ struct ReceiptsSection: View {
                     ReceiptRow(receipt: receipt)
                 }
             }
-            if fleet.isManager {
+            if fleet.can(.seeCosts) {
                 NavigationLink("All Receipts") { ReceiptListView(vehicleId: vehicleId) }
             }
         } header: {

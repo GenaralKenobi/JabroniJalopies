@@ -121,8 +121,10 @@ struct EquipmentDetailView: View {
                         DefectRow(defect: defect)
                     }
                 }
-                Button { showingReport = true } label: {
-                    Label("Report a Problem", systemImage: "exclamationmark.bubble")
+                if fleet.canContribute {
+                    Button { showingReport = true } label: {
+                        Label("Report a Problem", systemImage: "exclamationmark.bubble")
+                    }
                 }
                 if !closedDefects.isEmpty {
                     NavigationLink("Closed Defects (\(closedDefects.count))") {
@@ -132,8 +134,8 @@ struct EquipmentDetailView: View {
             } header: {
                 Text("Defects")
             } footer: {
-                if item.type == .rope && !fleet.isManager {
-                    Text("Only managers can mark a rope \"Do not use\".")
+                if item.type == .rope && fleet.canContribute && !fleet.can(.closeProblems) {
+                    Text("Only managers and mechanics can mark a rope \"Do not use\".")
                 }
             }
         }
@@ -143,12 +145,15 @@ struct EquipmentDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .syncStatusBanner()
         .toolbar {
-            if fleet.isManager {
+            if fleet.can(.editEquipment) {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button { showingEdit = true } label: { Label("Edit", systemImage: "pencil") }
                         Button { showingMove = true } label: { Label("Move to Another Truck", systemImage: "arrow.left.arrow.right") }
-                        Button(role: .destructive) { confirmingDelete = true } label: { Label("Remove", systemImage: "trash") }
+                        // Removing one erases its history for good.
+                        if fleet.isOwner {
+                            Button(role: .destructive) { confirmingDelete = true } label: { Label("Remove", systemImage: "trash") }
+                        }
                     } label: {
                         Label("Actions", systemImage: "ellipsis.circle")
                     }
@@ -157,7 +162,7 @@ struct EquipmentDetailView: View {
         }
         .task(id: equipmentId) { await loadHistory() }
         .sheet(isPresented: $showingReport) {
-            ReportDefectView(owner: owner, allowUnsafe: item.type == .chainsaw || fleet.isManager, unsafeLabel: "Do not use")
+            ReportDefectView(owner: owner, allowUnsafe: item.type == .chainsaw || fleet.can(.closeProblems), unsafeLabel: "Do not use")
         }
         .sheet(isPresented: $showingEdit) { EquipmentFormView(item: item) }
         .sheet(isPresented: $showingMove) { MoveEquipmentView(item: item) }
@@ -213,7 +218,7 @@ struct EquipmentDetailView: View {
             ForEach(pending) { change in
                 VStack(alignment: .leading, spacing: 8) {
                     LengthChangeRow(change: change, ropeName: nil)
-                    if fleet.isManager {
+                    if fleet.can(.editEquipment) {
                         HStack {
                             Button("Approve") { fleet.review(change, of: rope, approve: true) }
                                 .buttonStyle(.borderedProminent).tint(.green)
@@ -223,8 +228,10 @@ struct EquipmentDetailView: View {
                     }
                 }
             }
-            Button { showingReduction = true } label: {
-                Label("Submit Length Reduction", systemImage: "scissors")
+            if fleet.canContribute {
+                Button { showingReduction = true } label: {
+                    Label("Submit Length Reduction", systemImage: "scissors")
+                }
             }
             if !history.isEmpty {
                 NavigationLink("Length History") { LengthHistoryView(changes: history) }
@@ -232,7 +239,7 @@ struct EquipmentDetailView: View {
         } header: {
             Text("Rope Length")
         } footer: {
-            Text(fleet.isManager ? "Approving a reduction updates the rope's length."
+            Text(fleet.can(.editEquipment) ? "Approving a reduction updates the rope's length."
                  : "A manager approves reductions before the length changes. Submissions can't be withdrawn.")
         }
     }

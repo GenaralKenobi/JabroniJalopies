@@ -146,7 +146,9 @@ struct MainTabView: View {
 
     private var defectBadge: Int {
         fleet.allOpenDefects.filter { !$0.defect.isMinor }.count
-            + (fleet.isManager ? fleet.allPendingServices.count + fleet.allPendingLengthChanges.count + fleet.receiptsToReview.count : 0)
+            + (fleet.can(.approve) ? fleet.allPendingServices.count : 0)
+            + (fleet.can(.editEquipment) ? fleet.allPendingLengthChanges.count : 0)
+            + fleet.receiptsToReview.count
     }
 }
 

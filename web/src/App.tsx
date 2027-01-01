@@ -89,11 +89,12 @@ const VehicleById = () => <VehiclePage key={useParams().vehicleId} />;
 
 function Main() {
   const fleet = useObservable(session.fleet!);
-  const defectsBadge = fleet.allOpenDefects.filter((e) => !isMinorDefect(e.defect)).length + (fleet.isManager ? fleet.allPendingServices.length + fleet.allPendingLengthChanges.length : 0);
+  const defectsBadge = fleet.allOpenDefects.filter((e) => !isMinorDefect(e.defect)).length + (fleet.can('approve') ? fleet.allPendingServices.length : 0)
+    + (fleet.can('editEquipment') ? fleet.allPendingLengthChanges.length : 0);
   useOfflineCopy(fleet);
-  // Trucks deleted over 30 days ago are erased by whichever manager opens the website or app next.
+  // Trucks deleted over 30 days ago are erased by whichever owner opens the website or app next.
   const expired = fleet.expiredVehicles.length;
-  useEffect(() => { if (fleet.isManager && expired) eraseExpiredVehicles(fleet); }, [fleet, fleet.isManager, expired]);
+  useEffect(() => { if (fleet.isOwner && expired) eraseExpiredVehicles(fleet); }, [fleet, fleet.isOwner, expired]);
   useReopenForm(fleet);
   const wide = useWide();
   const { pathname } = useLocation();

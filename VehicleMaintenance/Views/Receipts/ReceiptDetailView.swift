@@ -12,7 +12,7 @@ struct ReceiptDetailView: View {
     var body: some View {
         Group {
             if let receipt = live?.value, let vehicle = fleet.vehicle(vehicleId) {
-                if fleet.isManager {
+                if fleet.canReviewReceipts {
                     ReceiptReviewView(receipt: receipt, vehicle: vehicle)
                 } else {
                     ReceiptStatusView(receipt: receipt, vehicleId: vehicleId)

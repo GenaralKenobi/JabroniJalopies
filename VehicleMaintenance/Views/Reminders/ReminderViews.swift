@@ -191,7 +191,7 @@ struct UpcomingView: View {
             Group {
                 if groups.isEmpty {
                     ContentUnavailableView("Nothing Scheduled", systemImage: "calendar.badge.checkmark",
-                                           description: Text(fleet.isManager
+                                           description: Text(fleet.can(.editReminders)
                                                              ? "Add maintenance reminders from a vehicle's page, or give a checklist a schedule in Settings → Checklists."
                                                              : "Your manager hasn't scheduled any maintenance yet."))
                 } else {
@@ -208,7 +208,7 @@ struct UpcomingView: View {
                                             NavigationLink(value: entry.vehicleId) {
                                                 ScheduledChecklistRow(entry: entry)
                                             }
-                                            if fleet.isManager {
+                                            if fleet.can(.editReminders) {
                                                 Button(entry.plannedFor == nil ? "Plan" : "Change") { planning = entry }
                                                     .buttonStyle(.bordered)
                                                     .controlSize(.small)
@@ -225,7 +225,7 @@ struct UpcomingView: View {
                                 }
                             } footer: {
                                 if index == groups.count - 1 {
-                                    Text(fleet.isManager
+                                    Text(fleet.can(.editReminders)
                                          ? "Tap a truck to see what's coming up. Scheduled checklists show when due within \(ScheduledChecklists.alertLeadDays) days or overdue: plan a day for each. Swipe left on a maintenance reminder to add it to your calendar."
                                          : "Tap a truck to see what's coming up. Swipe left on a maintenance reminder to add it to your calendar.")
                                 }
@@ -289,7 +289,7 @@ extension UpcomingView {
     var upcomingGroups: [UpcomingGroup] {
         // Managers see scheduled checklists due within two weeks or overdue; drivers see overdue ones.
         let scheduled = fleet.allScheduledChecklists().filter {
-            fleet.isManager ? $0.status != .later : $0.status == .overdue
+            fleet.can(.editReminders) ? $0.status != .later : $0.status == .overdue
         }
         let groups: [UpcomingGroup] = fleet.sortedVehicles.compactMap { vehicle in
             let id = vehicle.id ?? ""

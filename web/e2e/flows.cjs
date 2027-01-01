@@ -607,6 +607,64 @@ async function emulatorUser(email, password) {
     await check('driver-profile');
   });
 
+  // ---------- Roles: the owner makes that driver a mechanic, then a viewer ----------
+  const samIsNow = async (page, role) => {
+    await page.goto(BASE + '/settings/members');
+    await page.getByRole('link', { name: /Sam/ }).click();
+    await page.getByLabel('Role').selectOption(role);
+  };
+  await session('mia.manager@demo.test', 'demo-password', async (page, check) => {
+    await samIsNow(page, 'mechanic');
+    if (await page.getByLabel('See Costs', { exact: true }).isChecked()) failures.push('[roles] a mechanic starts out seeing costs');
+    await page.getByLabel('Edit Checklists').click();
+    await page.getByRole('button', { name: 'Reset to Usual for a Mechanic' }).waitFor();
+    await page.screenshot({ path: `${OUT}/roles-member.png`, fullPage: true });
+    await page.goto(BASE + '/settings/members');
+    await page.getByText('Customized').first().waitFor();
+    await check('roles-members');
+    // The only owner can't step down and leave nobody in charge.
+    await page.getByRole('link', { name: /\(you\)/ }).click();
+    await page.getByLabel('Role').selectOption('manager');
+    await page.getByText('A fleet needs at least one owner.').waitFor();
+    if (await page.getByLabel('Role').inputValue() !== 'owner') failures.push('[roles] the only owner stepped down');
+  });
+  await session('sam.new@demo.test', 'sam-password', async (page, check) => {
+    await page.goto(BASE + '/v/van-7/services/new');
+    await page.getByLabel('Shop').fill('Our own shop');
+    if (await page.getByText('A manager will review this').count() || await page.getByLabel('Cost').count()) failures.push('[roles] the mechanic\'s service form is the driver\'s, or shows costs');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await check('roles-mechanic-service');
+    const logged = (await (await fetch(`${FIRESTORE}/vehicles/van-7/services?pageSize=100`, { headers: { Authorization: 'Bearer owner' } })).json()).documents
+      .find((d) => d.fields.shop?.stringValue === 'Our own shop');
+    if (logged?.fields.status.stringValue !== 'approved') failures.push('[roles] the mechanic\'s service did not count straight away');
+    await page.goto(BASE + '/v/van-7');
+    await page.getByRole('link', { name: /Door won't lock/ }).click();
+    await page.getByRole('button', { name: 'Mark Repaired' }).click();
+    await page.getByRole('dialog').getByLabel('Note').fill('New latch');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await check('roles-mechanic-closed');
+    await page.goto(BASE + '/settings');
+    await page.getByRole('link', { name: 'Checklists' }).waitFor();
+    if (await page.getByText('Rename Fleet').count()) failures.push('[roles] the mechanic sees fleet settings');
+    await check('roles-mechanic-settings');
+  });
+  await session('mia.manager@demo.test', 'demo-password', async (page, check) => {
+    await samIsNow(page, 'viewer');
+    await page.getByText(/can't change anything/).waitFor();
+    if (await page.getByLabel('Close Problems').count()) failures.push('[roles] a viewer has switches');
+    await check('roles-viewer');
+  });
+  await session('sam.new@demo.test', 'sam-password', async (page, check) => {
+    await page.getByText('Van 7').first().waitFor();
+    if (await page.getByRole('link', { name: 'Quick Defect' }).count()) failures.push('[roles] a viewer can report from the home screen');
+    await page.goto(BASE + '/v/van-7');
+    await page.getByText("What's on the Truck").waitFor();
+    for (const name of ['Start Checklist', 'Continue Checklist', 'Report a Problem', 'Log a Service', 'Edit']) {
+      if (await page.getByText(name, { exact: true }).count()) failures.push(`[roles] a viewer is offered "${name}"`);
+    }
+    await check('roles-viewer-truck');
+  });
+
   // ---------- On a computer: side menu, and the truck list beside the open truck ----------
   await session('mia.manager@demo.test', 'demo-password', async (page, check) => {
     const list = page.getByRole('navigation', { name: 'Vehicles' });

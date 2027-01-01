@@ -68,12 +68,12 @@ export function ChainsPage() {
           {sizes.some((s) => chainCount(inventory, s) < 0) && <div className="row"><span className="caption orange">A negative count usually means chains went on the truck without being logged. A manager can count them to fix it.</span></div>}
         </Section>
       )}
-      {loaded && sizes.length > 0 && (
+      {loaded && sizes.length > 0 && fleet.canContribute && (
         <>
           <div className="segmented">
             <button className={mode === 'usedBox' ? 'on' : ''} onClick={() => setMode('usedBox')}>Used Box</button>
             <button className={mode === 'added' ? 'on' : ''} onClick={() => setMode('added')}>Added</button>
-            {fleet.isManager && <button className={mode === 'count' ? 'on' : ''} onClick={() => setMode('count')}>Count</button>}
+            {fleet.can('editEquipment') && <button className={mode === 'count' ? 'on' : ''} onClick={() => setMode('count')}>Count</button>}
           </div>
           <Section footer={mode === 'usedBox' ? 'End of day: dull chains (to resharpen) and chains thrown away come off the truck.'
             : mode === 'added' ? 'Chains put on the truck, new or back from sharpening.'
@@ -90,8 +90,8 @@ export function ChainsPage() {
           <Section plain><button className="btn" onClick={submit}>{mode === 'usedBox' ? 'Log Used Box' : mode === 'added' ? 'Log Chains Added' : 'Save Count'}</button></Section>
         </>
       )}
-      {loaded && sizes.length === 0 && !fleet.isManager && <Empty icon="link" title="No Chain Tracking">A manager can set up which chain sizes this truck carries.</Empty>}
-      {fleet.isManager && (
+      {loaded && sizes.length === 0 && !fleet.can('editEquipment') && <Empty icon="link" title="No Chain Tracking">A manager can set up which chain sizes this truck carries.</Empty>}
+      {fleet.can('editEquipment') && (
         <Section header="Chain Sizes" footer='Sizes this truck carries, in inches, e.g. "16, 18, 20". Existing counts are kept.'>
           <Field><input placeholder="16, 18, 20" value={sizesText} onChange={(e) => setSizesText(e.target.value)} aria-label="Chain sizes" /></Field>
           <Row className="accent" chevron={false} onClick={() => {
