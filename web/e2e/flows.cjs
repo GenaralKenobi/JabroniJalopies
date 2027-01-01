@@ -383,7 +383,14 @@ async function emulatorUser(email, password) {
     // The functions aren't running here, so take the server's next step by hand.
     const serverStep = () => require('child_process').execFileSync('node', ['test/restoreStep.js', page.url().split('/').pop()], { cwd: `${__dirname}/../../firebase/functions` });
     // Browsers inside other apps answer pop-up questions with "no" without showing them. Restoring must work there too.
-    await page.evaluate(() => { window.confirm = () => false; });
+    await page.evaluate(() => {
+      window.confirm = () => false;
+      // For later: a live connection that has gone quiet, as on a phone that was in another app for a moment.
+      const { read } = ReadableStreamDefaultReader.prototype;
+      ReadableStreamDefaultReader.prototype.read = function (...args) {
+        return read.apply(this, args).then((chunk) => (window.__quiet ? new Promise(() => {}) : chunk));
+      };
+    });
     await page.getByRole('link', { name: 'Restore From a Copy' }).click();
     await check('restore');
     await page.getByLabel('Copy', { exact: true }).setInputFiles(zip);
@@ -401,6 +408,8 @@ async function emulatorUser(email, password) {
     await check('restore-confirm');
     await page.getByRole('button', { name: 'Replace', exact: true }).click();
     await page.getByText('Putting records back').waitFor();
+    await page.waitForTimeout(1000); // the confirmation has been sent
+    await page.evaluate(() => { window.__quiet = true; });
     serverStep();
     await page.getByText('All photos and receipts are back.').waitFor({ timeout: 30000 });
     await check('restore-done');
