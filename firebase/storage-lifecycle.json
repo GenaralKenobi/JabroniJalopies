@@ -3,6 +3,10 @@
     {
       "action": { "type": "Delete" },
       "condition": { "age": 1827, "matchesPrefix": ["fleets/"] }
+    },
+    {
+      "action": { "type": "Delete" },
+      "condition": { "age": 30, "matchesSuffix": [".restore.json"] }
     }
   ]
 }

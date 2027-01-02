@@ -47,11 +47,12 @@ const toDue = (status: ScheduledDue['status']): DueStatus => status;
 export function UpcomingPage() {
   const fleet = useFleet();
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const scheduled = fleet.allScheduledChecklists().filter((e) => (fleet.isManager ? e.status !== 0 : e.status === 2));
+  const scheduled = fleet.allScheduledChecklists().filter((e) => (fleet.can('editReminders') ? e.status !== 0 : e.status === 2));
   const groups = fleet.sortedVehicles.map((vehicle) => {
-    const reminders = [...(fleet.reminders[vehicle.id] ?? [])].sort((a, b) => reminderStatus(b, vehicle.odometer) - reminderStatus(a, vehicle.odometer));
+    const unit = fleet.unitOf(vehicle);
+    const reminders = [...(fleet.reminders[vehicle.id] ?? [])].sort((a, b) => reminderStatus(b, vehicle.odometer, unit) - reminderStatus(a, vehicle.odometer, unit));
     const checklists = scheduled.filter((e) => e.vehicleId === vehicle.id);
-    const statuses: DueStatus[] = [...checklists.map((e) => toDue(e.status)), ...reminders.map((r) => reminderStatus(r, vehicle.odometer))];
+    const statuses: DueStatus[] = [...checklists.map((e) => toDue(e.status)), ...reminders.map((r) => reminderStatus(r, vehicle.odometer, unit))];
     return { vehicle, reminders, checklists, statuses, worst: Math.max(0, ...statuses) as DueStatus };
   }).filter((g) => g.reminders.length || g.checklists.length)
     .sort((a, b) => b.worst - a.worst);
@@ -62,7 +63,7 @@ export function UpcomingPage() {
       <OfflineBanner />
       {groups.length === 0 && (
         <Empty icon="calendar" title="Nothing Scheduled">
-          {fleet.isManager ? 'Add maintenance reminders from a vehicle\'s page, or give a checklist a schedule in Settings → Checklists.' : "Your manager hasn't scheduled any maintenance yet."}
+          {fleet.can('editReminders') ? 'Add maintenance reminders from a vehicle\'s page, or give a checklist a schedule in Settings → Checklists.' : "Your manager hasn't scheduled any maintenance yet."}
         </Empty>
       )}
       {groups.map((g, index) => {
@@ -74,24 +75,24 @@ export function UpcomingPage() {
         const unit = fleet.unitOf(g.vehicle);
         return (
           <Section key={g.vehicle.id} footer={index === groups.length - 1
-            ? (fleet.isManager ? `Tap a truck to see what's coming up. Scheduled checklists show when due within ${ALERT_LEAD_DAYS} days or overdue: plan a day for each.` : "Tap a truck to see what's coming up.")
+            ? (fleet.can('editReminders') ? `Tap a truck to see what's coming up. Scheduled checklists show when due within ${ALERT_LEAD_DAYS} days or overdue: plan a day for each.` : "Tap a truck to see what's coming up.")
             : undefined}>
             <button className="row link" onClick={() => { const next = new Set(open); if (isOpenGroup) next.delete(g.vehicle.id); else next.add(g.vehicle.id); setOpen(next); }}>
-              <span className={`icon ${g.worst === 2 ? 'red' : g.worst === 1 ? 'orange' : 'green'}`}><Icon name={g.worst === 2 ? 'warning' : g.worst === 1 ? 'clock' : 'checked'} size={22} /></span>
+              <span className={`icon ${g.worst ? 'orange' : 'green'}`}><Icon name={g.worst === 2 ? 'warning' : g.worst === 1 ? 'clock' : 'checked'} size={22} /></span>
               <span className="grow stack">
                 <span className="strong">{vehicleName(g.vehicle)}</span>
-                <span className={`caption ${g.worst === 2 ? 'red' : g.worst === 1 ? 'orange' : ''}`}>{summary}</span>
+                <span className={`caption ${g.worst ? 'orange' : ''}`}>{summary}</span>
               </span>
               <Disclosure open={isOpenGroup} />
             </button>
             {isOpenGroup && g.checklists.map((entry) => (
               <div className="row" key={entry.checklist.id}>
                 <Link className="grow" to={`/v/${g.vehicle.id}`} style={{ color: 'inherit' }}><ScheduledRowContent entry={entry} /></Link>
-                {fleet.isManager && <Link className="btn small secondary" to={`/v/${g.vehicle.id}/plan/${entry.checklist.id}`}>{entry.plannedFor ? 'Change' : 'Plan'}</Link>}
+                {fleet.can('editReminders') && <Link className="btn small secondary" to={`/v/${g.vehicle.id}/plan/${entry.checklist.id}`}>{entry.plannedFor ? 'Change' : 'Plan'}</Link>}
               </div>
             ))}
             {isOpenGroup && g.reminders.map((r) => {
-              const status = reminderStatus(r, g.vehicle.odometer);
+              const status = reminderStatus(r, g.vehicle.odometer, unit);
               const dueOdo = reminderNextOdometer(r);
               const dueDate = reminderNextDate(r);
               const parts = [dueOdo != null ? formatDistance(dueOdo, unit) : '', dueDate ? mediumDate(dueDate) : ''].filter(Boolean);

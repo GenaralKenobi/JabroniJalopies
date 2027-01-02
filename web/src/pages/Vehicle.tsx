@@ -25,7 +25,7 @@ export function VehiclePage() {
   const fleet = useFleet();
   const navigate = useNavigate();
   const vehicle = fleet.vehicle(vehicleId);
-  const records = useVehicleRecords(fleet.fleetId, vehicleId, fleet.isManager, RECENT_INSPECTIONS);
+  const records = useVehicleRecords(fleet.fleetId, vehicleId, fleet.can('seeCosts'), RECENT_INSPECTIONS);
   const chains = useChainInventory(fleet.fleetId, vehicleId);
   const [picking, setPicking] = useState(false);
   const [showAllServices, setShowAllServices] = useState(false);
@@ -39,10 +39,11 @@ export function VehiclePage() {
   const openDefects = (fleet.openDefects[vehicleId] ?? records.defects.items.filter(isOpen));
   const condition = vehicleCondition(vehicle, fleet.openDefects[vehicleId]);
   const checklists = fleet.checklistsFor(vehicleId);
-  const scheduled = fleet.scheduledChecklists(vehicleId).filter((e) => fleet.isManager || e.status === 2);
+  const canPlan = fleet.can('editReminders');
+  const scheduled = fleet.scheduledChecklists(vehicleId).filter((e) => canPlan || e.status === 2);
   const skippedTooOften = fleet.itemsSkippedTooOften(vehicleId);
   const dueItems = fleet.dueRepeatingItems(vehicleId);
-  const reminders = [...(fleet.reminders[vehicleId] ?? [])].sort((a, b) => reminderStatus(b, vehicle.odometer) - reminderStatus(a, vehicle.odometer));
+  const reminders = [...(fleet.reminders[vehicleId] ?? [])].sort((a, b) => reminderStatus(b, vehicle.odometer, unit) - reminderStatus(a, vehicle.odometer, unit));
   const equipment = fleet.equipmentOn(vehicleId);
   // A checklist already under way comes first, then the truck's everyday one. Any others are a tap away.
   const everyday = everydayChecklist(checklists);
@@ -83,7 +84,7 @@ export function VehiclePage() {
 
   return (
     <Page back="/" title={vehicleName(vehicle)} inlineTitle
-      actions={fleet.isManager ? <Link className="btn plain" to={`/v/${vehicleId}/edit`}>Edit</Link> : undefined}>
+      actions={fleet.can('editTrucks') ? <Link className="btn plain" to={`/v/${vehicleId}/edit`}>Edit</Link> : undefined}>
       <OfflineBanner />
       <Section>
         <div className="row">
@@ -103,13 +104,15 @@ export function VehiclePage() {
           <span className="head"><Icon name="calendarOverdue" size={22} /> Overdue on This Truck</span>
           {overdueScheduled.map((e) => <span key={e.checklist.id}>• {e.checklist.name}, due {e.dueReading == null ? '' : 'at '}{dueDescription(e)}</span>)}
           {skippedTooOften.map((i) => <span key={i.id}>• {i.title}, skipped on {SKIP_LIMIT}+ checklists in a row</span>)}
-          <span style={{ fontSize: 13 }}>Please get these done. Start the checklist below.</span>
+          <span style={{ fontSize: 13 }}>Please get these done.{fleet.canContribute && ' Start the checklist below.'}</span>
         </div>
       )}
 
+      <div className="columns"><div>
       <Section footer={leadName ? `Truck lead: ${leadName}` : undefined}>
+        {fleet.canContribute && <>
         {!primary ? (
-          <Row className="muted" icon="checklist">{fleet.isManager ? 'Create a checklist in Settings → Checklists' : 'No checklist assigned to this vehicle'}</Row>
+          <Row className="muted" icon="checklist">{fleet.can('editChecklists') ? 'Create a checklist in Settings → Checklists' : 'No checklist assigned to this vehicle'}</Row>
         ) : (
           <div className="pad">
             <button className="btn" onClick={() => start(primary)}>
@@ -142,16 +145,21 @@ export function VehiclePage() {
             </button>
           );
         })}
+        </>}
         <Row className={checkedToday ? 'done' : 'muted'} icon={checkedToday ? 'checked' : 'clock'} chevron={false}>
           <span style={{ fontSize: 14 }}>{lastAt
             ? `Last checklist ${dayAndTime(lastAt)}${vehicle.summary?.lastChecklistBy ? ` by ${vehicle.summary.lastChecklistBy}` : ''}`
             : 'No checklist completed yet'}</span>
         </Row>
+        {!fleet.canContribute ? (
+          <Row icon={unit === 'hr' ? 'clock' : 'gauge'} value={formatDistance(vehicle.odometer, unit)} chevron={false}>{readingName(unit)}</Row>
+        ) : <>
         <Row to={`/v/${vehicleId}/report`} icon="problem">Report a Problem</Row>
         <Row to={`/v/${vehicleId}/services/new`} icon="wrench">Log a Service</Row>
         <Row onClick={() => setOdometerOpen(true)} icon={unit === 'hr' ? 'clock' : 'gauge'} value={formatDistance(vehicle.odometer, unit)} chevron={false}>
           Update {readingName(unit)}
         </Row>
+        </>}
       </Section>
 
       <Section>
@@ -170,11 +178,11 @@ export function VehiclePage() {
       </Section>
 
       {scheduled.length > 0 && (
-        <Section header="Scheduled Checklists" footer={fleet.isManager ? 'Plan a day for each; drivers see one only if it becomes overdue.' : undefined}>
+        <Section header="Scheduled Checklists" footer={canPlan ? 'Plan a day for each; drivers see one only if it becomes overdue.' : undefined}>
           {scheduled.map((entry) => (
             <div className="row" key={entry.checklist.id}>
               <span className="grow"><ScheduledRowContent entry={entry} /></span>
-              {fleet.isManager && <Link className="btn small secondary" to={`/v/${vehicleId}/plan/${entry.checklist.id}`}>{entry.plannedFor ? 'Change' : 'Plan'}</Link>}
+              {canPlan && <Link className="btn small secondary" to={`/v/${vehicleId}/plan/${entry.checklist.id}`}>{entry.plannedFor ? 'Change' : 'Plan'}</Link>}
             </div>
           ))}
         </Section>
@@ -190,6 +198,7 @@ export function VehiclePage() {
         {records.defects.items.some((d) => !isOpen(d)) && <Row to={`/v/${vehicleId}/history?tab=defects`} icon="archive">Closed Defects</Row>}
       </Section>
 
+      </div><div>
       <Section header="Chains">
         {chains.inventory && chains.inventory.sizes.length > 0 ? (
           <>
@@ -197,9 +206,9 @@ export function VehiclePage() {
               const count = chainCount(chains.inventory!, size);
               return <Row key={size.key} value={<span className={count < 0 ? 'red strong' : 'strong'}>{count}</span>}>{chainLabel(size.inches)} chains</Row>;
             })}
-            <Row to={`/v/${vehicleId}/chains`} icon="link">Log Chains</Row>
+            <Row to={`/v/${vehicleId}/chains`} icon="link">{fleet.canContribute ? 'Log Chains' : 'Chain History'}</Row>
           </>
-        ) : !chains.loaded ? <Loading /> : fleet.isManager ? <Row to={`/v/${vehicleId}/chains`} icon="link">Set Up Chain Tracking</Row>
+        ) : !chains.loaded ? <Loading /> : fleet.can('editEquipment') ? <Row to={`/v/${vehicleId}/chains`} icon="link">Set Up Chain Tracking</Row>
           : <Row><span className="muted">No chain tracking on this truck</span></Row>}
       </Section>
 
@@ -213,15 +222,15 @@ export function VehiclePage() {
             </Row>
           );
         })}
-        {fleet.isManager && <Row to={`/equipment/new?vehicle=${vehicleId}`} icon="add">Add Chainsaw or Rope</Row>}
+        {fleet.can('editEquipment') && <Row to={`/equipment/new?vehicle=${vehicleId}`} icon="add">Add Chainsaw or Rope</Row>}
       </Section>
 
       <Section header="Maintenance">
-        {reminders.length === 0 && (!fleet.reminders[vehicleId] ? <Loading /> : fleet.isManager
+        {reminders.length === 0 && (!fleet.reminders[vehicleId] ? <Loading /> : canPlan
           ? <Row to={`/v/${vehicleId}/reminders/new`} icon="bell">Add a maintenance reminder</Row>
           : <Row><span className="muted">No maintenance reminders</span></Row>)}
         {reminders.map((r) => {
-          const status = reminderStatus(r, vehicle.odometer);
+          const status = reminderStatus(r, vehicle.odometer, unit);
           const parts: string[] = [];
           const dueOdo = reminderNextOdometer(r);
           if (dueOdo != null) {
@@ -236,11 +245,11 @@ export function VehiclePage() {
               {status > 0 && <DueBadge status={status} />}
             </>
           );
-          return fleet.isManager
+          return canPlan
             ? <Link key={r.id} className="row link" to={`/v/${vehicleId}/reminders/${r.id}`}>{content}</Link>
             : <div key={r.id} className="row">{content}</div>;
         })}
-        {fleet.isManager && reminders.length > 0 && <Row to={`/v/${vehicleId}/reminders/new`} icon="add">Add Reminder</Row>}
+        {canPlan && reminders.length > 0 && <Row to={`/v/${vehicleId}/reminders/new`} icon="add">Add Reminder</Row>}
       </Section>
 
       {vehicle.serviceContact && Object.values(vehicle.serviceContact).some(Boolean) && (
@@ -262,7 +271,7 @@ export function VehiclePage() {
         <button type="button" className="row link" aria-expanded={showHistory} onClick={toggleHistory}>
           <span className="icon"><Icon name="history" size={22} /></span>
           <span className="grow stack">
-            <span className="strong">{fleet.isManager ? 'History, Costs & Details' : 'History & Details'}</span>
+            <span className="strong">{fleet.can('seeCosts') ? 'History, Costs & Details' : 'History & Details'}</span>
             {pendingServices > 0 && <span className="caption orange">{pendingServices} service{pendingServices === 1 ? '' : 's'} waiting for sign-off</span>}
           </span>
           <Disclosure open={showHistory} />
@@ -286,15 +295,15 @@ export function VehiclePage() {
       <Section header="Service History">
         {services.length === 0 && (!records.services.loaded ? <Loading /> : <Row><span className="muted">No services logged</span></Row>)}
         {(showAllServices ? services : services.slice(0, 5)).map((s) => {
-          const canEdit = fleet.isManager || (s.createdBy === fleet.uid && s.status === 'pending');
-          const reviewable = fleet.isManager && s.status === 'pending';
+          const canEdit = fleet.canEditService(s);
+          const reviewable = fleet.can('approve') && s.status === 'pending';
           const cost = records.costs[s.id];
           return (
             <Row key={s.id} to={reviewable ? `/v/${vehicleId}/services/${s.id}/review` : canEdit ? `/v/${vehicleId}/services/${s.id}` : undefined}
               value={cost != null ? formatCurrency(cost) : undefined}>
               {serviceTitle(s)}
               <div className="caption">{shortDate(s.date)} · {formatDistance(s.odometer, unit)}{s.shop ? ` · ${s.shop}` : ''}</div>
-              {s.status === 'pending' && <div className="caption orange"><Icon name="hourglass" /> Logged by {s.createdByName}{fleet.isManager ? ' — tap to review' : ' — waiting for sign-off'}</div>}
+              {s.status === 'pending' && <div className="caption orange"><Icon name="hourglass" /> Logged by {s.createdByName}{reviewable ? ' — tap to review' : ' — waiting for sign-off'}</div>}
               {s.status === 'rejected' && <div className="caption red">Not approved{s.reviewNote ? `: ${s.reviewNote}` : ''}</div>}
             </Row>
           );
@@ -302,8 +311,8 @@ export function VehiclePage() {
         {services.length > 5 && !showAllServices && <Row onClick={() => setShowAllServices(true)}>Show All ({services.length})</Row>}
       </Section>
 
-      {fleet.isManager && services.length > 0 && (
-        <Section header="Costs (Managers Only)">
+      {fleet.can('seeCosts') && services.length > 0 && (
+        <Section header="Costs">
           <Row value={records.costsLoaded ? formatCurrency(spentThisYear) : '…'}>This year</Row>
           <Row value={records.costsLoaded ? formatCurrency(totalSpent) : '…'}>All time</Row>
         </Section>
@@ -317,12 +326,13 @@ export function VehiclePage() {
 
       </>}
 
-      {fleet.isManager && (
+      {fleet.can('editTrucks') && (
         <Section>
           <Row to={`/v/${vehicleId}/edit`} icon="edit">Edit Vehicle</Row>
-          <Row className="destructive" onClick={deleteIt} chevron={false} icon="trash">Delete Vehicle</Row>
+          {fleet.isManager && <Row className="destructive" onClick={deleteIt} chevron={false} icon="trash">Delete Vehicle</Row>}
         </Section>
       )}
+      </div></div>
       {odometerOpen && <OdometerSheet vehicle={vehicle} onClose={() => setOdometerOpen(false)} />}
     </Page>
   );

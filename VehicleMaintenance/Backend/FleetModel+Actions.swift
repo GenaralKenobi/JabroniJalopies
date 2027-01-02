@@ -43,7 +43,7 @@ extension FleetModel {
     /// Bumps the estimated record count. Written on its own (never in the same batch
     /// as a checklist) so a counter problem can never cause real records to be rejected.
     func bumpRecordCount(_ count: Int) {
-        guard count != 0 else { return }
+        guard count != 0, canContribute else { return }
         FS.fleet(fleetId).updateData(["usage.recordCount": FieldValue.increment(Int64(count))]) { _ in
             // It's only an estimate; nothing to tell the user.
         }
@@ -127,10 +127,10 @@ extension FleetModel {
         commitInBackground(batch, "Restoring \(vehicle.displayName)")
     }
 
-    /// Erases vehicles deleted over 30 days ago, on whichever manager's phone opens the app
+    /// Erases vehicles deleted over 30 days ago, on whichever owner's phone opens the app
     /// next with signal. Quiet: whatever isn't finished is tried again next time.
     func eraseExpiredVehicles() {
-        guard isManager, !isErasing, ConnectivityMonitor.shared.isOnline, !expiredVehicles.isEmpty else { return }
+        guard isOwner, !isErasing, ConnectivityMonitor.shared.isOnline, !expiredVehicles.isEmpty else { return }
         isErasing = true
         // Once each while the app is open, so a refused one isn't tried over and over.
         let ids = expiredVehicles.compactMap(\.id).filter { eraseTried.insert($0).inserted }
@@ -174,14 +174,50 @@ extension FleetModel {
         commitInBackground(batch, "Saving profile")
     }
 
-    func setRole(_ role: FleetRole, for member: Member) throws {
-        guard let memberId = member.id else { return }
-        if member.role == .manager, role != .manager, managers.count <= 1 {
-            throw AppError("A fleet needs at least one manager.")
+    /// Owners only. A new role starts with that role's usual abilities.
+    func setLevel(_ level: AccessLevel, for member: Member) throws {
+        guard let memberId = member.id, let fleet, level != self.level(of: member) else { return }
+        let others = owners.compactMap(\.id).filter { $0 != memberId }
+        if level != .owner, others.isEmpty, self.level(of: member) == .owner {
+            throw AppError("A fleet needs at least one owner. Make someone else an owner first.")
         }
         let batch = FS.db.batch()
-        batch.updateData(["role": role.rawValue], forDocument: FS.members(fleetId).document(memberId))
+        batch.updateData([
+            "role": level.role.rawValue,
+            "kind": level.kind.map { $0 as Any } ?? FieldValue.delete(),
+            "can": FieldValue.delete(),
+        ], forDocument: FS.members(fleetId).document(memberId))
+        let ownersAfter = level == .owner ? others + [memberId] : others
+        if Set(ownersAfter) != Set(fleet.owners) {
+            batch.updateData(["ownerUids": ownersAfter], forDocument: FS.fleet(fleetId))
+        }
         commitInBackground(batch, "Changing role")
+    }
+
+    /// Owners only. Stores only what differs from the person's role, so the role stays the starting point.
+    func setAbility(_ ability: Ability, _ on: Bool, for member: Member) {
+        guard let memberId = member.id else { return }
+        let batch = FS.db.batch()
+        batch.updateData(["can.\(ability.rawValue)": on == member.level.includes(ability) ? FieldValue.delete() : on],
+                         forDocument: FS.members(fleetId).document(memberId))
+        commitInBackground(batch, "Changing what \(member.displayName) can do")
+    }
+
+    func resetAbilities(of member: Member) {
+        guard let memberId = member.id else { return }
+        let batch = FS.db.batch()
+        batch.updateData(["can": FieldValue.delete()], forDocument: FS.members(fleetId).document(memberId))
+        commitInBackground(batch, "Changing what \(member.displayName) can do")
+    }
+
+    /// Only owners hand out more than a driver or viewer can do. Owners are named after they've joined.
+    var invitableLevels: [AccessLevel] {
+        isOwner ? [.manager, .mechanic, .driver, .viewer] : [.driver, .viewer]
+    }
+
+    /// Owners can remove anyone; managers who can invite can remove anyone but other managers.
+    func canRemove(_ member: Member) -> Bool {
+        isOwner || (isManager && can(.invite) && member.role != .manager)
     }
 
     func setSeesAllVehicles(_ seesAll: Bool, for member: Member) {
@@ -205,6 +241,9 @@ extension FleetModel {
             throw AppError("A fleet needs at least one manager.")
         }
         let batch = FS.db.batch()
+        if let named = fleet?.ownerUids, named.contains(memberId) {
+            batch.updateData(["ownerUids": FieldValue.arrayRemove([memberId])], forDocument: FS.fleet(fleetId))
+        }
         batch.deleteDocument(FS.contacts(fleetId).document(memberId))
         batch.deleteDocument(FS.members(fleetId).document(memberId))
         for vehicle in vehicles where vehicle.assignedUids.contains(memberId) || vehicle.contentsEditorUid == memberId {
@@ -221,7 +260,7 @@ extension FleetModel {
 
     // MARK: Invites
 
-    func invite(email: String, role: FleetRole) throws -> Invite {
+    func invite(email: String, level: AccessLevel) throws -> Invite {
         let normalized = email.trimmed.lowercased()
         guard normalized.contains("@"), normalized.contains(".") else { throw AppError("Enter a valid email address.") }
         if contacts.values.contains(where: { $0.email == normalized }) {
@@ -230,8 +269,8 @@ extension FleetModel {
         if invites.contains(where: { $0.email == normalized }) {
             throw AppError("\(normalized) has already been invited.")
         }
-        let invite = Invite(fleetId: fleetId, fleetName: fleet?.name ?? "", email: normalized, role: role,
-                            invitedBy: uid, invitedByName: myName, status: .pending)
+        let invite = Invite(fleetId: fleetId, fleetName: fleet?.name ?? "", email: normalized, role: level.role,
+                            kind: level.kind, invitedBy: uid, invitedByName: myName, status: .pending)
         let batch = FS.db.batch()
         try batch.setData(from: invite, forDocument: FS.invites.document())
         commitInBackground(batch, "Sending invite")
@@ -264,7 +303,7 @@ extension FleetModel {
 
     // MARK: Service records
 
-    /// Managers' entries are approved immediately; drivers' entries wait for sign-off.
+    /// Entries from people who don't need approval count immediately; others wait for sign-off.
     func logService(_ draft: ServiceRecord, cost: Double?, vehicle: Vehicle) throws {
         guard let vehicleId = vehicle.id else { return }
         var record = draft
@@ -273,8 +312,8 @@ extension FleetModel {
         if isNew {
             record.createdBy = uid
             record.createdByName = myName
-            record.status = isManager ? .approved : .pending
-            if isManager {
+            record.status = servicesCountImmediately ? .approved : .pending
+            if servicesCountImmediately {
                 record.reviewedBy = uid
                 record.reviewedByName = myName
                 record.reviewedAt = .now
@@ -284,7 +323,7 @@ extension FleetModel {
 
         let batch = FS.db.batch()
         try batch.setData(from: record, forDocument: ref)
-        if isManager {
+        if canEditCosts {
             let costRef = FS.costs(fleetId, vehicleId).document(ref.documentID)
             if let cost {
                 try batch.setData(from: ServiceCost(amount: cost, expireAt: record.expireAt), forDocument: costRef)
@@ -341,7 +380,7 @@ extension FleetModel {
         guard let id = record.id else { return }
         let batch = FS.db.batch()
         batch.deleteDocument(FS.services(fleetId, vehicleId).document(id))
-        if isManager {
+        if isOwner || canEditCosts {
             batch.deleteDocument(FS.costs(fleetId, vehicleId).document(id))
         }
         commitInBackground(batch, "Deleting service record")
@@ -685,7 +724,7 @@ extension FleetModel {
         }
     }
 
-    // MARK: Data cleanup (managers, needs a connection)
+    // MARK: Data cleanup (owners, needs a connection)
 
     struct PurgeSummary {
         var inspections = 0

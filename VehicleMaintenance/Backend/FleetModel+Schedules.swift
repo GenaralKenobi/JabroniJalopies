@@ -57,18 +57,22 @@ extension FleetModel {
 
     /// Managers' phones: an alert two weeks before each scheduled checklist is due on a
     /// truck (unless a day is already planned), and one when a repeating item has been
-    /// skipped on several checklists in a row. Local notifications only; no server.
+    /// skipped on several checklists in a row. Also maintenance reminders on hour meters,
+    /// 60 hours before they're due. Local notifications only; no server.
     func syncScheduleAlerts() {
         guard isManager else {
             ScheduleAlerts.sync(fleetId: fleetId, alerts: [])
             return
         }
+        // Wait for the hour-meter reminders to load: syncing without them would forget which
+        // alerts were already sent, and send them again.
+        guard vehicles.allSatisfy({ $0.unit != .hours || reminders[$0.id ?? ""] != nil }) else { return }
         var alerts: [ScheduleAlerts.Alert] = []
         for entry in allScheduledChecklists() where entry.plannedFor == nil {
             let vehicleName = vehicle(entry.vehicleId)?.displayName ?? "A truck"
             let due = ScheduledChecklists.dueDescription(entry)
             if let dueReading = entry.dueReading {
-                // Reading-based: alert as soon as the vehicle is within a tenth of the interval of it.
+                // Reading-based: alert as soon as the vehicle is close: 60 hours, or a tenth of the interval in miles or km.
                 guard entry.status != .later else { continue }
                 let togo = Formatting.distance(max(0, dueReading - entry.currentReading), unit: entry.unit)
                 alerts.append(.init(
@@ -88,6 +92,21 @@ extension FleetModel {
                 body: "\(vehicleName) is due for \(entry.checklist.name) on \(due). Plan a day for it in the Upcoming tab.",
                 fireAt: ScheduledChecklists.alertDate(due: dueDate),
                 onceKey: "due-\(entry.id)-\(Int(dueDate.timeIntervalSince1970))"))
+        }
+        for (vehicle, reminder) in allReminders where vehicle.unit == .hours {
+            guard let vehicleId = vehicle.id, let reminderId = reminder.id,
+                  let dueReading = reminder.hoursAlertReading(currentHours: vehicle.odometer) else { continue }
+            let due = Formatting.distance(dueReading, unit: .hours)
+            let title = reminder.displayTitle
+            let isDue = vehicle.odometer >= dueReading
+            alerts.append(.init(
+                id: "reminder-\(vehicleId)-\(reminderId)",
+                title: isDue ? "\(title) overdue" : "\(title) due at \(due)",
+                body: isDue
+                    ? "\(vehicle.displayName) reached \(due) (now \(Formatting.distance(vehicle.odometer, unit: .hours)))."
+                    : "\(vehicle.displayName) is \(Formatting.distance(dueReading - vehicle.odometer, unit: .hours)) from \(title).",
+                fireAt: nil,
+                onceKey: "reminder-\(vehicleId)-\(reminderId)-r\(dueReading)"))
         }
         for vehicle in sortedVehicles {
             guard let vehicleId = vehicle.id else { continue }

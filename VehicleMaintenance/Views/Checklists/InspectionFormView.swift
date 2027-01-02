@@ -228,6 +228,7 @@ struct InspectionFormView: View {
                             .padding(.vertical, 6)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(.brand)
                     .disabled(submitted)
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                 } footer: {
@@ -311,6 +312,11 @@ struct InspectionFormView: View {
                     libraryItemId = nil
                 }
             }
+            .onAppear {
+                if DemoConfig.screen == "checklistdone" {
+                    outcome = Outcome(title: "All Good", message: "Checklist saved.\n\n\(Jokes.ofTheDay())")
+                }
+            }
             .alert(outcome?.title ?? "", isPresented: Binding(
                 get: { outcome != nil },
                 set: { if !$0 { outcome = nil; dismiss() } }
@@ -358,7 +364,7 @@ struct InspectionFormView: View {
                 Text(unit.abbreviation).foregroundStyle(Color.secondary)
             }
             .id(Self.readingRow)
-            .listRowBackground(missing || readingQuestion != nil ? Color.red.opacity(0.12) : nil)
+            .listRowBackground(missing || readingQuestion != nil ? Color.warningFill.opacity(0.3) : nil)
             if missing {
                 Label("Enter today's reading.", systemImage: "exclamationmark.circle.fill").labelStyle(.tight)
                     .font(.subheadline.weight(.semibold))
@@ -380,7 +386,7 @@ struct InspectionFormView: View {
                 if let entry = scheduledEntry, let label = ScheduledChecklists.label(for: checklist, unit: vehicle.unit) {
                     Label("\(label) checklist · \(ScheduledChecklists.statusText(entry))",
                           systemImage: entry.status == .overdue ? "exclamationmark.triangle.fill" : "calendar")
-                        .foregroundStyle(entry.status == .overdue ? Color.orange : Color.secondary)
+                        .foregroundStyle(entry.status == .overdue ? Color.warning : Color.secondary)
                 }
                 if !connectivity.isOnline {
                     Label("You're offline. Your checklist will be saved on this phone and sent when you have signal.",
@@ -439,7 +445,7 @@ struct InspectionFormView: View {
             Section {
                 itemCard(item)
                     .id(item.id)
-                    .listRowBackground(needsAttention(item) ? Color.red.opacity(0.12) : nil)
+                    .listRowBackground(needsAttention(item) ? Color.warningFill.opacity(0.3) : nil)
                 if isComplete(item) {
                     Button {
                         withAnimation(.snappy) { _ = checkedIds.insert(item.id) }
@@ -483,7 +489,7 @@ struct InspectionFormView: View {
                     Section {
                         itemCard(item)
                             .id(item.id)
-                            .listRowBackground(needsAttention(item) ? Color.red.opacity(0.12) : nil)
+                            .listRowBackground(needsAttention(item) ? Color.warningFill.opacity(0.3) : nil)
                         Button("Move Back to To Check") {
                             withAnimation(.snappy) { _ = checkedIds.remove(item.id) }
                         }
@@ -635,7 +641,9 @@ struct InspectionFormView: View {
                 title: "Checklist Saved",
                 message: "\(count) problem\(count == 1 ? "" : "s") reported to your manager.\(offlineNote)\(photoNote)")
         } else {
-            outcome = Outcome(title: "All Good", message: "Checklist saved.\(offlineNote)\(photoNote)")
+            // Only when there's nothing at all to act on.
+            let joke = Jokes.isOn() && skipped.isEmpty && fleet.hasNoOpenDefects(on: vehicle) ? "\n\n\(Jokes.next())" : ""
+            outcome = Outcome(title: "All Good", message: "Checklist saved.\(offlineNote)\(photoNote)\(joke)")
         }
     }
 }
@@ -679,23 +687,23 @@ private struct ItemCard: View {
                     Text(frequency.label)
                         .font(.caption2.weight(.bold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .foregroundStyle(Color.brand)
-                        .background(Color.brand.opacity(0.12), in: Capsule())
+                        .foregroundStyle(Color.secondary)
+                        .background(Color(.tertiarySystemFill), in: Capsule())
                 }
                 if ScheduledChecklists.isSkippedTooOften(skips),
                    let frequency = item.frequency, PeriodicSchedule.isDue(frequency, lastDone: lastDone) {
                     Text("Overdue")
                         .font(.caption2.weight(.bold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .foregroundStyle(.white)
-                        .background(Color.orange, in: Capsule())
+                        .foregroundStyle(.black)
+                        .background(Color.warningFill, in: Capsule())
                 }
                 if item.unsafeIfFailed {
                     Text("Safety")
                         .font(.caption2.weight(.bold))
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .foregroundStyle(.red)
-                        .background(Color.red.opacity(0.12), in: Capsule())
+                        .foregroundStyle(Color.secondary)
+                        .background(Color(.tertiarySystemFill), in: Capsule())
                 }
             }
 
@@ -705,7 +713,7 @@ private struct ItemCard: View {
                         .foregroundStyle(Color.secondary)
                     if ScheduledChecklists.isSkippedTooOften(skips) && PeriodicSchedule.isDue(frequency, lastDone: lastDone) {
                         Text("Skipped on the last \(skips) checklists. Please do it today.")
-                            .foregroundStyle(Color.orange)
+                            .foregroundStyle(Color.warning)
                     } else {
                         Text(PeriodicSchedule.isDue(frequency, lastDone: lastDone)
                              ? "Optional. If you skip it, it stays due until someone does it."
@@ -800,7 +808,7 @@ private struct ItemCard: View {
     }
 
     private func existingDefectBanner(_ defect: Defect) -> some View {
-        let color: Color = defect.unsafe ? .red : defect.isMinor ? .secondary : .orange
+        let color: Color = defect.unsafe ? .red : defect.isMinor ? .secondary : .warning
         return VStack(alignment: .leading, spacing: 4) {
             Label(defect.status == .reportedFixed ? "Defect reported fixed — awaiting manager" : "Open defect",
                   systemImage: "exclamationmark.triangle.fill").labelStyle(.tight)
@@ -815,7 +823,7 @@ private struct ItemCard: View {
         .foregroundStyle(color)
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .background(color.badgeFill, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func verdictFeedback(_ new: ItemVerdict?) -> SensoryFeedback? {
@@ -826,6 +834,7 @@ private struct ItemCard: View {
         }
     }
 
+    /// Gray until it's chosen, so green and red on a checklist always mean an answer.
     private func verdictButton(_ title: String, symbol: String, verdict: ItemVerdict, color: Color) -> some View {
         let selected = answer.verdict == verdict
         return Button {
@@ -839,8 +848,8 @@ private struct ItemCard: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
-                .foregroundStyle(selected ? Color.white : color)
-                .background(selected ? color : color.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .foregroundStyle(selected ? Color.white : .ink)
+                .background(selected ? color : Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.borderless)
         .accessibilityAddTraits(selected ? .isSelected : [])

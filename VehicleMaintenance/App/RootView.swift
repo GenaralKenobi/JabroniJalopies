@@ -28,7 +28,10 @@ struct RootView: View {
                 ProgressView()
             }
         }
-        .tint(.brand)
+        // Everyday buttons are plain; a screen's main button and the selected tab ask for the brand orange.
+        .tint(.ink)
+        .listItemTint(Color.secondary)
+        .toggleStyle(SwitchToggleStyle(tint: .green))
         .background(KeyboardDismissOnTap())
         .onChange(of: sessionKey, initial: true) { _, key in
             session?.stop()
@@ -75,6 +78,7 @@ struct MainTabView: View {
     /// Items moved between trucks since this person last looked, shown when the app opens.
     @State private var moveNotice: [ItemMove] = []
     @State private var openedAt = Date.now
+    @State private var crashReporter = CrashReporter.shared
 
     enum Tab: String {
         case fleet, defects, upcoming, settings
@@ -83,39 +87,54 @@ struct MainTabView: View {
     var body: some View {
         TabView(selection: $selectedTab) {
             VehicleListView()
+                .tint(.ink)
                 .tabItem { Label("Fleet", systemImage: "car.2.fill") }
                 .tag(Tab.fleet)
 
             DefectsTabView()
+                .tint(.ink)
                 .tabItem { Label("Defects", systemImage: "exclamationmark.triangle.fill") }
                 .badge(defectBadge)
                 .tag(Tab.defects)
 
             UpcomingView()
+                .tint(.ink)
                 .tabItem { Label("Upcoming", systemImage: "calendar.badge.clock") }
                 .tag(Tab.upcoming)
 
             SettingsView()
+                .tint(.ink)
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(Tab.settings)
         }
+        .tint(.brand)
         .noticeBar()
         // Told once, when the app opens (or comes back to the front), not while someone's working.
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 openedAt = .now
                 checkMoves()
+                #if DEBUG
+                if DemoConfig.screen == "crash" { crashReporter.pretendCrash() }
+                #endif
+                // One question at a time: after "Items Moved", if that's showing.
+                if fleet.unseenMoves.isEmpty { crashReporter.askIfNeeded() }
             }
         }
         .onChange(of: fleet.recentMoves) { _, _ in
             if Date.now.timeIntervalSince(openedAt) < 20 { checkMoves() }
         }
-        .sheet(isPresented: Binding(get: { !moveNotice.isEmpty }, set: { if !$0 { dismissMoves() } })) {
+        .sheet(isPresented: Binding(get: { !moveNotice.isEmpty }, set: { if !$0 { dismissMoves() } }),
+               onDismiss: { crashReporter.askIfNeeded() }) {
             MovedItemsNotice(moves: moveNotice) { dismissMoves() }
+        }
+        .sheet(isPresented: $crashReporter.isAsking, onDismiss: checkMoves) {
+            SendAppReportView(isCrash: true)
         }
     }
 
     private func checkMoves() {
+        guard !crashReporter.isAsking else { return }
         let unseen = fleet.unseenMoves
         if !unseen.isEmpty { moveNotice = unseen }
     }
@@ -127,7 +146,9 @@ struct MainTabView: View {
 
     private var defectBadge: Int {
         fleet.allOpenDefects.filter { !$0.defect.isMinor }.count
-            + (fleet.isManager ? fleet.allPendingServices.count + fleet.allPendingLengthChanges.count + fleet.receiptsToReview.count : 0)
+            + (fleet.can(.approve) ? fleet.allPendingServices.count : 0)
+            + (fleet.can(.editEquipment) ? fleet.allPendingLengthChanges.count : 0)
+            + fleet.receiptsToReview.count
     }
 }
 
@@ -149,7 +170,7 @@ struct MovedItemsNotice: View {
                             } icon: {
                                 Image(systemName: "arrow.left.arrow.right")
                             }
-                            .foregroundStyle(Color.brand)
+                            .foregroundStyle(Color.secondary)
                             Text("Moved by \(move.movedByName), \(move.movedAt.formatted(.relative(presentation: .named)))")
                                 .font(.caption)
                                 .foregroundStyle(Color.secondary)
@@ -163,7 +184,7 @@ struct MovedItemsNotice: View {
             .navigationTitle("Items Moved")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Got It") { onDone() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Got It") { onDone() }.tint(.brand) }
             }
         }
         .presentationDetents([.medium, .large])

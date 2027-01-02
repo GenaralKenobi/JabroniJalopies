@@ -83,6 +83,44 @@ beforeEach(async () => {
   });
 });
 
+describe('app crash reports', () => {
+  const report = (uid, extra = {}) => ({
+    kind: 'crash', note: 'Taking a photo', reportedBy: uid, reportedByName: 'Dan', createdAt: new Date(),
+    receivedAt: serverTimestamp(), expireAt: new Date(Date.now() + 180 * 86_400_000),
+    appVersion: '1.3 (30.1)', osVersion: 'iOS 27.3', device: 'iPhone17,1', summary: 'Signal 5', log: '{}', ...extra,
+  });
+
+  it('anyone signed in can send one, as themselves', async () => {
+    await assertSucceeds(setDoc(doc(db('dan'), 'crashReports/r1'), report('dan')));
+    const { summary, log, ...plain } = report('olly', { kind: 'problem' });
+    await assertSucceeds(setDoc(doc(db('olly'), 'crashReports/r2'), plain));
+    await assertFails(setDoc(doc(db('dan'), 'crashReports/r3'), report('mia')));
+    await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'crashReports/r4'), report('dan')));
+  });
+
+  it('rejects oversized or unexpected contents', async () => {
+    await assertFails(setDoc(doc(db('dan'), 'crashReports/r1'), report('dan', { note: 'x'.repeat(2001) })));
+    await assertFails(setDoc(doc(db('dan'), 'crashReports/r1'), report('dan', { log: 'x'.repeat(500_001) })));
+    await assertFails(setDoc(doc(db('dan'), 'crashReports/r1'), report('dan', { extra: true })));
+    await assertFails(setDoc(doc(db('dan'), 'crashReports/r1'), report('dan', { expireAt: new Date('2099-01-01') })));
+  });
+
+  it('only the owner reads them, and nobody changes them', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'appOwners/mia'), { addedAt: new Date() });
+      await setDoc(doc(ctx.firestore(), 'crashReports/r1'), report('dan'));
+    });
+    await assertSucceeds(getDocs(collection(db('mia'), 'crashReports')));
+    await assertFails(getDoc(doc(db('dan'), 'crashReports/r1')));
+    await assertFails(getDocs(collection(db('dan'), 'crashReports')));
+    await assertFails(updateDoc(doc(db('mia'), 'crashReports/r1'), { note: 'changed' }));
+    await assertFails(deleteDoc(doc(db('mia'), 'crashReports/r1')));
+    await assertSucceeds(getDoc(doc(db('dan'), 'appOwners/dan')));
+    await assertFails(setDoc(doc(db('dan'), 'appOwners/dan'), { addedAt: new Date() }));
+    await assertFails(getDoc(doc(db('dan'), 'appOwners/mia')));
+  });
+});
+
 describe('fleets and members', () => {
   it('only lets allowed accounts create fleets', async () => {
     const d = db('olly', verified('olly@example.com'));
@@ -515,6 +553,30 @@ describe('scanned receipts', () => {
     await assertFails(retry('mia', 'done'));
   });
 
+  it('lets a manager delete one honestly and put it back as it was, but not erase it or its marks', async () => {
+    await seed('r1', { status: 'approved', serviceIds: ['s1'] });
+    const at = (uid) => doc(db(uid), `${receipts}/r1`);
+    const remove = (uid, extra = {}) => updateDoc(at(uid),
+      { status: 'deleted', statusBefore: 'approved', deletedBy: uid, deletedByName: uid, deletedAt: serverTimestamp(), ...extra });
+    const gone = { statusBefore: deleteField(), deletedBy: deleteField(), deletedByName: deleteField(), deletedAt: deleteField() };
+    await assertFails(remove('dan'));
+    await assertFails(remove('mia', { deletedBy: 'dan' }));
+    await assertFails(remove('mia', { deletedAt: new Date(0) }));
+    await assertFails(remove('mia', { statusBefore: 'failed' }));
+    await assertFails(remove('mia', { serviceIds: ['s2'] }));
+    await assertFails(remove('mia', { removed: [] }));
+    await assertSucceeds(remove('mia'));
+    await assertFails(remove('mia'));
+    await assertFails(updateDoc(at('mia'), { deletedAt: new Date(0) }));
+    await assertFails(updateDoc(at('mia'), { status: 'approved', reviewedBy: 'mia' }));
+    await assertFails(updateDoc(at('mia'), { status: 'needsReview', ...gone }));
+    await assertFails(updateDoc(at('dan'), { status: 'approved', ...gone }));
+    await assertSucceeds(updateDoc(at('mia'), { status: 'approved', ...gone }));
+    await seed('r2', { status: 'reading' });
+    await assertFails(updateDoc(doc(db('mia'), `${receipts}/r2`),
+      { status: 'deleted', statusBefore: 'reading', deletedBy: 'mia', deletedByName: 'mia', deletedAt: serverTimestamp() }));
+  });
+
   it("keeps the daily count out of everyone's reach", async () => {
     await assertFails(getDoc(doc(db('mia'), `receiptUsage/${FLEET}`)));
     await assertFails(setDoc(doc(db('mia'), `receiptUsage/${FLEET}`), { count: 0 }));
@@ -629,5 +691,50 @@ describe('nightly Dropbox copy', () => {
   it('shows managers how the last copy went, and only the server writes it', async () => {
     await assertSucceeds(getDoc(doc(db('mia'), `fleets/${FLEET}/backups/dropbox`)));
     await assertFails(setDoc(doc(db('mia'), `fleets/${FLEET}/backups/dropbox`), { state: 'ok' }));
+  });
+});
+
+describe('restoring from a copy', () => {
+  const path = `fleets/${FLEET}/restores/r1`;
+  const restore = (uid, more = {}) => ({ status: 'checking', fileName: 'Day 28.zip', requestedBy: uid, requestedByName: 'x', requestedAt: serverTimestamp(), ...more });
+  const confirm = (uid) => ({ status: 'confirmed', confirmedBy: uid, confirmedAt: serverTimestamp() });
+  const setStatus = (status) => env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), path), { status }));
+
+  it('lets a manager start one and confirm it once the server is ready, but never change the log', async () => {
+    const d = db('mia');
+    await assertSucceeds(setDoc(doc(d, path), restore('mia')));
+    await assertFails(updateDoc(doc(d, path), confirm('mia')));
+    await setStatus('ready');
+    await assertFails(updateDoc(doc(d, path), { ...confirm('mia'), requestedByName: 'Someone else' }));
+    await assertFails(updateDoc(doc(d, path), confirm('dan')));
+    await assertSucceeds(updateDoc(doc(d, path), confirm('mia')));
+    await setStatus('done');
+    await assertFails(updateDoc(doc(d, path), confirm('mia')));
+    await assertFails(deleteDoc(doc(d, path)));
+  });
+
+  it('refuses drivers, outsiders, someone else\'s name and skipping the check', async () => {
+    for (const uid of ['dan', 'olly']) {
+      await assertFails(setDoc(doc(db(uid), path), restore(uid)));
+      await assertFails(getDoc(doc(db(uid), path)));
+    }
+    await assertFails(setDoc(doc(db('mia'), path), restore('dan')));
+    await assertFails(setDoc(doc(db('mia'), path), restore('mia', { status: 'confirmed' })));
+    await assertFails(setDoc(doc(db('mia'), path), restore('mia', { undoOf: '../../other/restores/x' })));
+  });
+
+  it('keeps the uploaded copy private: managers send it, and only the list can be read', async () => {
+    const at = (uid, name) => ref(storage(uid), `${path}/${name}`);
+    const json = new Uint8Array([123, 125]);
+    const meta = { contentType: 'application/json' };
+    await assertFails(uploadBytes(at('dan', 'source.restore.json'), json, meta));
+    await assertSucceeds(uploadBytes(at('mia', 'source.restore.json'), json, meta));
+    await assertFails(uploadBytes(at('mia', 'source.restore.json'), json, meta));
+    await assertFails(getBytes(at('mia', 'source.restore.json')));
+    await assertFails(uploadBytes(at('mia', 'before.restore.json'), json, meta));
+    await assertFails(uploadBytes(at('mia', 'preview.restore.json'), json, meta));
+    await env.withSecurityRulesDisabled((c) => uploadBytes(ref(c.storage(), `${path}/preview.restore.json`), json, meta));
+    await assertSucceeds(getBytes(at('mia', 'preview.restore.json')));
+    await assertFails(getBytes(at('dan', 'preview.restore.json')));
   });
 });

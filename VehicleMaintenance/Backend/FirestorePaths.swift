@@ -12,6 +12,10 @@ enum FS {
     /// fleetCreators/{uid}: accounts the app's owner allows to create fleets.
     static func fleetCreator(_ uid: String) -> DocumentReference { db.collection("fleetCreators").document(uid) }
 
+    /// appOwners/{uid}: who can read app crash reports.
+    static func appOwner(_ uid: String) -> DocumentReference { db.collection("appOwners").document(uid) }
+    static var crashReports: CollectionReference { db.collection("crashReports") }
+
     static var fleets: CollectionReference { db.collection("fleets") }
     static func fleet(_ fleetId: String) -> DocumentReference { fleets.document(fleetId) }
     static func members(_ fleetId: String) -> CollectionReference { fleet(fleetId).collection("members") }

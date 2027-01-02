@@ -8,6 +8,7 @@ import { photoQueue } from '../data/photos';
 import { onSnapshot } from 'firebase/firestore';
 import { connectDropbox, copyToDropboxNow, disconnectDropbox, dropboxLink, type DropboxStatus } from '../data/dropbox';
 import { docData } from '../data/convert';
+import { jokesOn, setJokesOn } from '../logic/jokes';
 import { P } from '../data/paths';
 import { makeFleetCopy, saveFile, type FleetCopy } from '../data/fleetCopy';
 import { useObservable } from '../data/store';
@@ -15,7 +16,8 @@ import {
   deleteRecordsBefore, renameFleet, restoreVehicle, setChecklistReminder, setDistanceUnit, setPhotosEnabled, updateMyProfile,
 } from '../data/actions';
 import { BYTES_PER_RECORD, DATABASE_ALLOWANCE, PHOTO_ALLOWANCE, RESTORE_DAYS, addYears, dayAndTime, daysToRestore, formatBytes } from '../logic/logic';
-import { roleName, vehicleName } from '../logic/model';
+import { vehicleName } from '../logic/model';
+import { levelName } from '../logic/abilities';
 
 const SUPPORT = 'https://genaralkenobi.github.io/JabroniJalopies/';
 
@@ -23,6 +25,7 @@ export function SettingsPage() {
   const fleet = useFleet();
   const navigate = useSafeNavigate();
   useObservable(photoQueue);
+  const [jokes, setJokes] = useState(jokesOn);
   const contact = fleet.contacts[fleet.uid];
   const usage = fleet.fleet?.usage ?? {};
   const usageLevel = Math.max((usage.photoBytes ?? 0) / PHOTO_ALLOWANCE, ((usage.recordCount ?? 0) * BYTES_PER_RECORD) / DATABASE_ALLOWANCE);
@@ -41,7 +44,7 @@ export function SettingsPage() {
       <Section header={`Your Profile in ${fleet.fleet?.name ?? 'This Fleet'}`}>
         <Row to="/settings/profile">
           {fleet.me?.displayName}
-          <div className="caption">{fleet.me ? roleName(fleet.me.role) : ''} · {contact?.email ?? fleet.email}</div>
+          <div className="caption">{levelName(fleet.myLevel)} · {contact?.email ?? fleet.email}</div>
         </Row>
       </Section>
 
@@ -52,23 +55,27 @@ export function SettingsPage() {
         <Row className="destructive" onClick={leave} chevron={false}>Leave Fleet</Row>
       </Section>
 
-      {fleet.isManager && (
-        <Section header="Manager">
-          <Row to="/settings/checklists" value={fleet.checklists.length}>Checklists</Row>
-          <Row to="/settings/equipment" value={fleet.equipment.length}>Chainsaws &amp; Ropes</Row>
-          <Row to="/settings/chains">Chain Totals</Row>
-          <ToggleRow label="Defect Photos" checked={fleet.photosEnabled} onChange={(v) => setPhotosEnabled(fleet, v)} />
-          <Row to="/settings/deleted" value={fleet.deletedVehicles.length || undefined}>Recently Deleted</Row>
-          <Row to="/settings/storage" value={usageLevel >= 0.8 ? <span className="orange"><Icon name="warning" /></span> : undefined}>Data &amp; Storage</Row>
-          <Field label="Distance">
-            <select value={fleet.fleetUnit} onChange={(e) => setDistanceUnit(fleet, e.target.value as 'mi' | 'km')}>
-              <option value="mi">Miles</option><option value="km">Kilometers</option>
-            </select>
-          </Field>
-          <Row onClick={() => {
-            const name = window.prompt('Fleet name', fleet.fleet?.name ?? '');
-            if (name?.trim()) renameFleet(fleet, name);
-          }} chevron={false} className="accent">Rename Fleet</Row>
+      {(fleet.isManager || fleet.can('editChecklists') || fleet.can('editEquipment')) && (
+        <Section header="Manage">
+          {fleet.can('editChecklists') && <Row to="/settings/checklists" value={fleet.checklists.length}>Checklists</Row>}
+          {(fleet.isManager || fleet.can('editEquipment')) && <>
+            <Row to="/settings/equipment" value={fleet.equipment.length}>Chainsaws &amp; Ropes</Row>
+            <Row to="/settings/chains">Chain Totals</Row>
+          </>}
+          {fleet.isManager && <>
+            <ToggleRow label="Defect Photos" checked={fleet.photosEnabled} onChange={(v) => setPhotosEnabled(fleet, v)} />
+            <Row to="/settings/deleted" value={fleet.deletedVehicles.length || undefined}>Recently Deleted</Row>
+            <Row to="/settings/storage" value={usageLevel >= 0.8 ? <span className="orange"><Icon name="warning" /></span> : undefined}>Data &amp; Storage</Row>
+            <Field label="Distance">
+              <select value={fleet.fleetUnit} onChange={(e) => setDistanceUnit(fleet, e.target.value as 'mi' | 'km')}>
+                <option value="mi">Miles</option><option value="km">Kilometers</option>
+              </select>
+            </Field>
+            <Row onClick={() => {
+              const name = window.prompt('Fleet name', fleet.fleet?.name ?? '');
+              if (name?.trim()) renameFleet(fleet, name);
+            }} chevron={false} className="accent">Rename Fleet</Row>
+          </>}
         </Section>
       )}
       {fleet.isManager && (
@@ -94,6 +101,10 @@ export function SettingsPage() {
           )}
         </Section>
       )}
+
+      <Section footer="Shows a joke when a checklist passes with nothing wrong, and when there are no open defects. This device only.">
+        <ToggleRow label="Jokes" checked={jokes} onChange={(on) => { setJokesOn(on); setJokes(on); }} />
+      </Section>
 
       <Section header="Account">
         <Row value={session.email}>Signed in as</Row>
@@ -133,7 +144,7 @@ export function RecentlyDeletedPage() {
                   <span className="caption">Deleted by {v.deletedByName ?? 'a manager'}{v.deletedAt ? `, ${dayAndTime(v.deletedAt)}` : ''}</span>
                   <span className={`caption ${days <= 5 ? 'orange' : ''}`}>{days === 0 ? 'Being erased soon' : `${days} day${days === 1 ? '' : 's'} left`}</span>
                 </span>
-                <button className="btn small secondary" onClick={() => {
+                <button className="btn small secondary" disabled={!fleet.can('editTrucks')} onClick={() => {
                   restoreVehicle(fleet, v);
                   notices.show(`${vehicleName(v)} restored`);
                 }}>Restore<span className="visually-hidden"> {vehicleName(v)}</span></button>
@@ -172,7 +183,7 @@ export function DeleteAccountPage() {
   return (
     <Page back title="Delete Account" inlineTitle>
       <h1 className="page-title" style={{ fontSize: 26 }}>Delete Account</h1>
-      <Section footer="This removes you from every fleet and deletes your login, profile and contact details. Checklists and reports you submitted stay in each fleet's records. If you're the only manager of a fleet with other members, make someone else a manager first. This can't be undone and needs a connection.">
+      <Section footer="This removes you from every fleet and deletes your login, profile and contact details. Checklists and reports you submitted stay in each fleet's records. If you're the only owner of a fleet with other members, make someone else an owner first. This can't be undone and needs a connection.">
         <Field><input type="password" placeholder="Your password" aria-label="Your password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
       </Section>
       {error && <Banner color="red">{error}</Banner>}
@@ -204,7 +215,7 @@ export function DataStoragePage() {
   const worst = Math.max(photoFraction, dbFraction);
   const bar = (fraction: number) => (
     <div style={{ height: 6, background: 'var(--field)', borderRadius: 3, marginTop: 6 }}>
-      <div style={{ width: `${Math.min(100, fraction * 100)}%`, height: '100%', borderRadius: 3, background: fraction >= 0.95 ? 'var(--red)' : fraction >= 0.8 ? 'var(--orange)' : 'var(--accent)' }} />
+      <div style={{ width: `${Math.min(100, fraction * 100)}%`, height: '100%', borderRadius: 3, background: fraction >= 0.95 ? 'var(--red)' : fraction >= 0.8 ? 'var(--warning)' : 'var(--accent)' }} />
     </div>
   );
   return (
@@ -215,10 +226,15 @@ export function DataStoragePage() {
         <div className="pad"><div>Photos</div><div className="caption">{usage.photoCount ?? 0} photos · {formatBytes(photoBytes)} of {formatBytes(PHOTO_ALLOWANCE)}</div>{bar(photoFraction)}</div>
         <div className="pad"><div>Records</div><div className="caption">{records} records · about {formatBytes(dbBytes)} of {formatBytes(DATABASE_ALLOWANCE)}</div>{bar(dbFraction)}</div>
       </Section>
-      <Section><div className="row"><span className="subtitle"><Icon name="history" /> Records are deleted automatically 5 years after they're created (defects: 5 years after they're closed).</span></div></Section>
-      {fleet.isManager && <DownloadCopySection photoBytes={photoBytes} />}
-      {fleet.isManager && <DropboxSection />}
-      <Section header="Free Up Space" footer={online ? 'Deletes completed checklists, closed defects with their photos, reviewed service records, chain logs and reviewed rope changes from before this date. Open defects and anything awaiting approval are kept.' : 'Needs a connection.'}>
+      <Section><div className="row"><span className="subtitle"><Icon name="history" /> Records and photos are kept until someone deletes them. Nothing is erased for being old.</span></div></Section>
+      {fleet.isOwner && <DownloadCopySection photoBytes={photoBytes} />}
+      {fleet.isOwner && <DropboxSection />}
+      {fleet.isOwner && (
+        <Section footer="Puts back records and photos that were deleted or changed by mistake, from a Dropbox copy or one you made here.">
+          <Row to="/settings/restore">Restore From a Copy</Row>
+        </Section>
+      )}
+      {fleet.isOwner && <Section header="Free Up Space" footer={online ? 'Deletes completed checklists, closed defects with their photos, reviewed service records, chain logs and reviewed rope changes from before this date. Open defects and anything awaiting approval are kept.' : 'Needs a connection.'}>
         <Field label="Delete before"><input type="date" className="right" max={toDateInput(new Date())} value={toDateInput(cutoff)} onChange={(e) => { const d = fromDateInput(e.target.value); if (d) setCutoff(d); }} /></Field>
         <Row className="destructive" chevron={false} disabled={working || !online} onClick={async () => {
           if (!confirmAction(`Permanently delete records from before ${cutoff.toLocaleDateString()}? This can't be undone.`)) return;
@@ -230,7 +246,7 @@ export function DataStoragePage() {
           setWorking(false);
         }}>{working ? 'Deleting…' : 'Delete Old Records'}</Row>
         {result && <div className="row"><span className="subtitle">{result}</span></div>}
-      </Section>
+      </Section>}
     </Page>
   );
 }

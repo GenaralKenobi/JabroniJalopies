@@ -53,7 +53,7 @@ export function ChecklistEditorPage() {
   const [openItem, setOpenItem] = useState<string | undefined>(() => (draft.items.length === 1 && !draft.items[0].title ? draft.items[0].id : undefined));
   const saving = useUnsavedChanges(useChanged(draft));
   if (checklistId !== 'new' && !original) return <Page back title="Checklist"><Empty title="Checklist not found" /></Page>;
-  if (!fleet.isManager) return <Page back title="Checklist"><Empty title="Managers only" /></Page>;
+  if (!fleet.can('editChecklists')) return <Page back title="Checklist"><Empty title="You can't edit checklists" /></Page>;
 
   if (printing) return <PrintView doc={printChecklist(draft)} onBack={() => setPrinting(false)} />;
   const scheduled = draft.schedule != null || draft.readingInterval != null;
@@ -97,7 +97,7 @@ export function ChecklistEditorPage() {
       <Section><Field><input placeholder="Checklist name (e.g. Morning Checklist)" value={draft.name} onChange={(e) => set({ name: e.target.value })} aria-label="Checklist name" /></Field></Section>
 
       <Section header="Schedule" footer={draft.readingInterval != null
-        ? `Each vehicle needs this checklist every ${formatNumber(draft.readingInterval || 0)} of its own reading (hours, miles or kilometres), counted from the reading when it was last done there. Managers are alerted when a vehicle gets within a tenth (${formatNumber(alertMargin(Math.max(draft.readingInterval || 1, 1)))}) of it; once the reading passes it, drivers see it marked Overdue.`
+        ? `Each vehicle needs this checklist every ${formatNumber(draft.readingInterval || 0)} of its own reading (hours, miles or kilometres), counted from the reading when it was last done there. Managers are alerted ${formatNumber(alertMargin(Math.max(draft.readingInterval || 1, 1), 'hr'))} hours before it's due, or ${formatNumber(alertMargin(Math.max(draft.readingInterval || 1, 1), 'mi'))} miles or kilometres before; once the reading passes it, drivers see it marked Overdue.`
         : draft.schedule ? `Each truck needs this checklist ${draft.schedule.kind === 'monthly' ? (months === 1 ? 'every month' : `every ${months} months`) : `every ${draft.schedule.days ?? 1} days`}, counted from when it was last done on that truck. Trucks that haven't done it yet are due on the first due date. Managers are alerted ${ALERT_LEAD_DAYS} days before it's due and can plan a day for it. If it isn't done by the due date, drivers see it marked Overdue.`
           : 'Drivers can do this checklist any time, such as every morning.'}>
         <Field label="Schedule">
@@ -144,7 +144,7 @@ export function ChecklistEditorPage() {
                   <Disclosure open={isOpen} />
                   <span className="grow stack">
                     <span className={item.title ? '' : 'muted'}>{item.title || 'New item'}</span>
-                    {notes && <span className={`caption ${item.unsafeIfFailed ? 'red' : ''}`}>{notes}</span>}
+                    {notes && <span className="caption">{notes}</span>}
                     {!isOpen && detailLines(item).map((line, d) => <span className="caption" key={d}>• {line}</span>)}
                   </span>
                 </button>

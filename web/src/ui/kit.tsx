@@ -7,6 +7,7 @@ import type { FleetStore } from '../data/fleet';
 import { hasUnsentChanges, whenSent } from '../data/offline';
 import { photoQueue } from '../data/photos';
 import { signal } from '../data/signal';
+import { deviceName } from './wide';
 
 /**
  * Like useNavigate, but "back" (-1) goes to the home screen when there's no earlier page
@@ -100,7 +101,7 @@ export function ToggleRow({ label, checked, onChange, disabled, detail }: {
   );
 }
 
-export function Badge({ color, children }: { color: 'red' | 'orange' | 'green' | 'gray' | 'blue'; children: ReactNode }) {
+export function Badge({ color, children }: { color: 'red' | 'orange' | 'solid-orange' | 'green' | 'gray' | 'blue'; children: ReactNode }) {
   return <span className={`badge ${color}`}>{children}</span>;
 }
 
@@ -121,7 +122,7 @@ export function LoadingScreen({ waitingFor }: { waitingFor: string[] }) {
       {slow && (
         <div className="empty" style={{ paddingTop: 0 }}>
           <h2>Still loading…</h2>
-          <p>{!online ? "This phone is offline. Sign-in and the first load need a connection." : `Waiting for ${waitingFor.join(', ') || 'Firebase'}.`}</p>
+          <p>{!online ? `This ${deviceName()} is offline. Sign-in and the first load need a connection.` : `Waiting for ${waitingFor.join(', ') || 'Firebase'}.`}</p>
           {loadingProblems.length > 0 && (
             <div className="banner red" style={{ textAlign: 'left', display: 'block', fontSize: 13 }}>
               <b>What went wrong:</b>
@@ -253,7 +254,7 @@ export function OfflineBanner() {
   }, [online]);
   const photos = photoQueue.pending.length;
   if (!online) {
-    return <Banner color="orange" icon="offline">You're offline. Changes are saved on this phone. Open the website again when you have signal to send them.{photos > 0 && ` Photos waiting: ${photos}.`}</Banner>;
+    return <Banner color="orange" icon="offline">You're offline. Changes are saved on this {deviceName()}. Open the website again when you have signal to send them.{photos > 0 && ` Photos waiting: ${photos}.`}</Banner>;
   }
   if (sending || photos > 0) {
     return <Banner color="blue" icon="sync">Sending {sending ? 'your saved changes' : `${photos} photo${photos === 1 ? '' : 's'}`}… Keep the website open until this goes away.</Banner>;

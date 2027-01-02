@@ -8,7 +8,7 @@ struct ReceiptRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "doc.text")
-                .foregroundStyle(.tint)
+                .foregroundStyle(Color.secondary)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 if let vehicleName {
@@ -32,18 +32,22 @@ struct ReceiptRow: View {
         switch receipt.status {
         case .waiting, .reading:
             Label(receipt.isTakingTooLong() ? "Taking longer than it should" : "Being read", systemImage: "hourglass").labelStyle(.tight)
-                .foregroundStyle(receipt.isTakingTooLong() ? Color.orange : Color.blue)
+                .foregroundStyle(receipt.isTakingTooLong() ? Color.warning : Color.blue)
         case .needsReview:
             let count = receipt.worthAskingCount
             Label(count == 0 ? "Ready to check" : "Ready to check, \(count) possible double charge\(count == 1 ? "" : "s")",
                   systemImage: count == 0 ? "checkmark.circle" : "exclamationmark.triangle.fill").labelStyle(.tight)
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.warning)
         case .failed:
-            Label("Couldn't be read. Try again or type it in.", systemImage: "exclamationmark.circle").labelStyle(.tight).foregroundStyle(.orange)
+            Label("Couldn't be read. Try again or type it in.", systemImage: "exclamationmark.circle").labelStyle(.tight).foregroundStyle(Color.warning)
         case .approved:
             Label("Approved", systemImage: "checkmark.seal").labelStyle(.tight).foregroundStyle(.green)
         case .setAside:
             Label("Set aside", systemImage: "archivebox").labelStyle(.tight).foregroundStyle(Color.secondary)
+        case .deleted:
+            let days = RecentlyDeleted.daysLeft(deletedAt: receipt.deletedAt ?? .now)
+            Text("Deleted by \(receipt.deletedByName ?? "a manager"), \(days == 0 ? "being erased soon" : "\(days) day\(days == 1 ? "" : "s") left")")
+                .foregroundStyle(days <= 5 ? Color.warning : Color.secondary)
         }
     }
 }
@@ -59,7 +63,9 @@ struct ReceiptsSection: View {
 
     var body: some View {
         Section {
-            Button(action: onScan) { Label("Scan a Receipt", systemImage: "doc.viewfinder") }
+            if fleet.canContribute {
+                Button(action: onScan) { Label("Scan a Receipt", systemImage: "doc.viewfinder") }
+            }
             ForEach(queue.jobs(on: vehicleId, fleetId: fleet.fleetId)) { job in
                 Button { opened = job } label: { waitingRow(job) }
             }
@@ -70,7 +76,7 @@ struct ReceiptsSection: View {
                     ReceiptRow(receipt: receipt)
                 }
             }
-            if fleet.isManager {
+            if fleet.can(.seeCosts) {
                 NavigationLink("All Receipts") { ReceiptListView(vehicleId: vehicleId) }
             }
         } header: {
@@ -81,13 +87,13 @@ struct ReceiptsSection: View {
 
     private func waitingRow(_ job: ReceiptUploadQueue.Job) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "iphone").foregroundStyle(.tint).frame(width: 28)
+            Image(systemName: "iphone").foregroundStyle(Color.secondary).frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Receipt, \(job.pageCount) page\(job.pageCount == 1 ? "" : "s")").foregroundStyle(Color.primary)
                 Text("Scanned \(Formatting.dayAndTime(job.createdAt))").font(.caption).foregroundStyle(Color.secondary)
                 Label(job.problem ?? "Saved on this phone, waiting to upload", systemImage: "arrow.up.circle").labelStyle(.tight)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(job.problem == nil ? Color.blue : Color.orange)
+                    .foregroundStyle(job.problem == nil ? Color.blue : Color.warning)
             }
         }
         .padding(.vertical, 2)
@@ -150,11 +156,17 @@ struct ReceiptListView: View {
     }
 
     var body: some View {
-        List(filtered) { receipt in
-            NavigationLink {
-                ReceiptDetailView(vehicleId: vehicleId, receiptId: receipt.id ?? "")
-            } label: {
-                ReceiptRow(receipt: receipt)
+        let deleted = filtered.filter { $0.status == .deleted }
+        List {
+            ForEach(filtered.filter { $0.status != .deleted }) { row($0) }
+            if !deleted.isEmpty {
+                Section {
+                    ForEach(deleted) { row($0) }
+                } header: {
+                    Text("Recently Deleted")
+                } footer: {
+                    Text("Open one to restore it, with the services it added. After \(RecentlyDeleted.days) days it's erased for good.")
+                }
             }
         }
         .overlay {
@@ -178,6 +190,14 @@ struct ReceiptListView: View {
         .onDisappear {
             listener?.remove()
             listener = nil
+        }
+    }
+
+    private func row(_ receipt: ScannedReceipt) -> some View {
+        NavigationLink {
+            ReceiptDetailView(vehicleId: vehicleId, receiptId: receipt.id ?? "")
+        } label: {
+            ReceiptRow(receipt: receipt)
         }
     }
 }

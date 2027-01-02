@@ -125,12 +125,14 @@ async function main() {
     });
     await set(`${F}/contacts/${uid}`, { email: EMAIL, phone: '555-0142' });
     await set(`users/${uid}/memberships/demo-fleet`, { fleetName: 'Acme Delivery', joinedAt: daysAgo(400) });
-    // Two drivers (profiles only; they never sign in to the emulators).
-    for (const [driverId, name, phone, email] of [
+    // Profiles only; they never sign in to the emulators.
+    for (const [driverId, name, phone, email, access] of [
       ['driver-dan', 'Dan Okafor', '555-0155', 'dan@demo.test'],
       ['driver-ana', 'Ana Lima', '555-0167', 'ana@demo.test'],
+      ['mechanic-ray', 'Ray Novak', '555-0171', 'ray@demo.test', { kind: 'mechanic', can: { seeCosts: true } }],
+      ['viewer-lou', 'Lou Bennett', '555-0183', 'lou@demo.test', { kind: 'viewer' }],
     ]) {
-      await set(`${F}/members/${driverId}`, { role: 'driver', displayName: name, seesAllVehicles: true, joinedAt: daysAgo(300) });
+      await set(`${F}/members/${driverId}`, { role: 'driver', displayName: name, seesAllVehicles: true, joinedAt: daysAgo(300), ...access });
       await set(`${F}/contacts/${driverId}`, { email, phone });
     }
 
@@ -288,10 +290,13 @@ async function main() {
       ['truck-3', 'oilChange', 5000, 6, 175, 113900],
       ['van-7', 'inspection', null, 12, 340, 30000],
       ['car-2', 'oilChange', 5000, 6, 90, 50100],
+      // Every 250 hours, 198 to go: not due soon yet (that starts 60 hours ahead).
+      ['chipper-1', 'oilChange', 250, null, 20, 1180],
     ];
     for (const [vid, type, dist, months, ago, odo] of reminders) {
-      const r = { serviceType: type, title: '', intervalMonths: months, lastServiceDate: daysAgo(ago),
+      const r = { serviceType: type, title: '', lastServiceDate: daysAgo(ago),
         lastServiceOdometer: odo, notificationsEnabled: false };
+      if (months) r.intervalMonths = months;
       if (dist) r.intervalDistance = dist;
       await set(`${F}/vehicles/${vid}/reminders/${id('rem')}`, r);
     }
@@ -313,6 +318,8 @@ async function main() {
           { description: 'Shop supplies', category: 'fee', partNumber: null, quantity: null, unitPrice: null, amount: 12 },
         ],
         subtotal: 284.45, tax: 5.43, total: 289.88, services: ['oilChange', 'tireRotation'],
+        jobs: [{ title: 'Oil and filter change', services: ['oilChange'], lines: [0, 1, 2] },
+          { title: 'Tire rotation', services: ['tireRotation'], lines: [3, 4] }],
       },
       flags: [
         { what: 'Tire rotation may be charged twice', lines: [3, 4], amounts: [40, 40], verdict: 'worthAsking',
@@ -321,6 +328,34 @@ async function main() {
           reason: 'The oil change price is labor, and parts are listed separately.', evidence: 'Oil and filter change' },
       ],
     });
+
+    // One that was approved, and one scanned twice and deleted.
+    const past = {
+      createdBy: uid, createdByName: mia, createdAt: daysAgo(20), requestedAt: daysAgo(20), readAt: daysAgo(20),
+      status: 'approved', fileId: 'demo', pageCount: 1, expireAt: yearsFromNow(5), flagsChecked: true, flags: [],
+      reviewedBy: uid, reviewedByName: mia, reviewedAt: daysAgo(19), serviceIds: [],
+      result: {
+        shopName: 'Hilltop Truck Service', invoiceNumber: '7731', odometer: 64100, vehicle: '2021 Ford Transit 250', date: null,
+        lineItems: [
+          { description: 'Replace front brake pads and rotors', category: 'labor', partNumber: null, quantity: 1, unitPrice: 240, amount: 240 },
+          { description: 'Front pad set', category: 'part', partNumber: 'BP-118', quantity: 1, unitPrice: 96.4, amount: 96.4 },
+          { description: 'Front rotor', category: 'part', partNumber: 'RT-220', quantity: 2, unitPrice: 88, amount: 176 },
+          { description: 'Wheel alignment', category: 'labor', partNumber: null, quantity: 1, unitPrice: 129, amount: 129 },
+          { description: 'Multi-point inspection', category: 'labor', partNumber: null, quantity: 1, unitPrice: 0, amount: 0 },
+          { description: 'Shop supplies', category: 'fee', partNumber: null, quantity: null, unitPrice: null, amount: 18 },
+        ],
+        subtotal: 659.4, tax: 31.2, total: 690.6, services: ['brakes', 'alignment'],
+        jobs: [{ title: 'Front brake pads and rotors', services: ['brakes'], lines: [0, 1, 2] },
+          { title: 'Wheel alignment', services: ['alignment'], lines: [3] },
+          { title: 'Multi-point inspection', services: [], lines: [4] }],
+      },
+    };
+    await set(`${F}/vehicles/van-12/receipts/demo-approved`, past);
+    await set(`${F}/vehicles/van-12/receipts/demo-deleted`, { ...past, createdAt: daysAgo(21), status: 'deleted', statusBefore: 'setAside',
+      deletedBy: uid, deletedByName: mia, deletedAt: daysAgo(4) });
+    for (const name of ['demo-approved', 'demo-deleted']) {
+      await upload(`${F}/vehicles/van-12/receipts/${name}/demo.pdf`, textPdf(['HILLTOP TRUCK SERVICE', 'Invoice 7731', '', 'TOTAL 690.60']), 'application/pdf');
+    }
 
     await upload(`${F}/vehicles/van-12/receipts/demo-receipt/demo.pdf`, textPdf(['MAIN STREET TRUCK & AUTO', 'Invoice 48213', '',
       'Oil and filter change 89.95', 'Engine oil 15W-40 x12 78.00', 'Oil filter 24.50', 'Tire rotation 40.00',
@@ -417,6 +452,18 @@ async function main() {
     await chainLog('added', 1, 'driver-ana', 'Ana Lima', [chainItem(18, { added: 6 }), chainItem(20, { added: 2 })]);
     await chainLog('usedBox', 1, 'driver-ana', 'Ana Lima', [chainItem(16, { dull: 1 }), chainItem(18, { dull: 2 })]);
     await chainLog('usedBox', 2, 'driver-dan', 'Dan Okafor', [chainItem(18, { dull: 2, discarded: 1 }), chainItem(20, { discarded: 1 })]);
+
+    await set(`appOwners/${uid}`, { addedAt: daysAgo(400) });
+    await set('crashReports/crash-1', {
+      kind: 'crash', note: 'Adding a photo to a checklist', reportedBy: 'driver-dan', reportedByName: 'Dan Okafor',
+      createdAt: daysAgo(0, 7), receivedAt: daysAgo(0, 7), expireAt: yearsFromNow(1), appVersion: '1.3 (30.1)',
+      osVersion: 'iOS 27.3', device: 'iPhone17,1', summary: 'Exception type 6, code 1, signal 5', log: '{}',
+    });
+    await set('crashReports/problem-1', {
+      kind: 'problem', note: 'The Upcoming tab was stuck loading', reportedBy: 'driver-ana', reportedByName: 'Ana Lima',
+      createdAt: daysAgo(2, 15), receivedAt: daysAgo(2, 15), expireAt: yearsFromNow(1), appVersion: '1.3 (30.1)',
+      osVersion: 'iOS 26.4', device: 'iPhone15,4',
+    });
 
     await set('invites/invite-sam', {
       fleetId: 'demo-fleet', fleetName: 'Acme Delivery', email: 'sam.new@demo.test', role: 'driver',

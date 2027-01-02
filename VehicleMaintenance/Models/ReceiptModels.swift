@@ -12,6 +12,8 @@ enum ReceiptStatus: String, Codable {
     case approved
     /// A manager decided not to record it.
     case setAside
+    /// In Recently Deleted: can be put back for 30 days. The server keeps the services it added.
+    case deleted
 
     /// Receipts that still need something to happen.
     static let open: [ReceiptStatus] = [.waiting, .reading, .needsReview, .failed]
@@ -37,6 +39,11 @@ struct ScannedReceipt: Codable, Identifiable, Hashable {
     var flagsChecked: Bool?
     var reviewedByName: String?
     var reviewedAt: Date?
+    /// What it was before it was deleted.
+    var statusBefore: ReceiptStatus?
+    var deletedByName: String?
+    /// Nil for a moment, until the server confirms it.
+    var deletedAt: Date?
 }
 
 /// What was read from the receipt. Anything that isn't on it, or can't be made out, is nil.
@@ -54,6 +61,17 @@ struct ReceiptResult: Codable, Hashable {
     var total: Double?
     /// `ServiceType` values.
     var services: [String]?
+    /// The lines sorted into the jobs the shop did. Nil on receipts read before that existed.
+    var jobs: [ReceiptJob]?
+}
+
+/// One job on a receipt. Lines in no job, such as shop supplies, are for the whole visit.
+struct ReceiptJob: Codable, Hashable {
+    var title: String?
+    /// `ServiceType` values.
+    var services: [String]?
+    /// Positions in `lineItems`.
+    var lines: [Int]?
 }
 
 struct ReceiptLine: Codable, Hashable {
@@ -100,6 +118,9 @@ extension ScannedReceipt {
         guard status == .waiting || status == .reading, let requestedAt else { return false }
         return now.timeIntervalSince(requestedAt) > 11 * 60
     }
+
+    /// Not while it's being read. The security rules say the same.
+    var canBeDeleted: Bool { [.needsReview, .failed, .approved, .setAside].contains(status) }
 
     var worthAskingCount: Int { (flags ?? []).filter(\.isWorthAsking).count }
 }

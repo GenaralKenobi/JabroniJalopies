@@ -43,7 +43,7 @@ struct VehicleListView: View {
                     }
                     // Floats above the tabs, within reach of a thumb, so the trucks start at the top.
                     .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
-                        if searchText.trimmed.isEmpty { quickDefectButton }
+                        if searchText.trimmed.isEmpty, fleet.canContribute { quickDefectButton }
                     }
                     .searchable(text: $searchText, prompt: "Search vehicles")
                 }
@@ -63,7 +63,7 @@ struct VehicleListView: View {
                         }
                     }
                 }
-                if fleet.isManager {
+                if fleet.isManager && fleet.can(.editTrucks) {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
                             showingAddVehicle = true
@@ -110,6 +110,7 @@ struct VehicleListView: View {
                 .padding(.horizontal, 4)
         }
         .buttonStyle(.borderedProminent)
+        .tint(.brand)
         .buttonBorderShape(.capsule)
         .controlSize(.large)
         .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
@@ -119,7 +120,7 @@ struct VehicleListView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if fleet.isManager {
+        if fleet.isManager && fleet.can(.editTrucks) {
             ContentUnavailableView {
                 Label("No Vehicles Yet", systemImage: "car.2")
             } description: {
@@ -127,6 +128,7 @@ struct VehicleListView: View {
             } actions: {
                 Button("Add Vehicle") { showingAddVehicle = true }
                     .buttonStyle(.borderedProminent)
+                    .tint(.brand)
             }
         } else {
             ContentUnavailableView("No Vehicles Assigned", systemImage: "car.2",
@@ -144,7 +146,7 @@ struct VehicleListView: View {
             showingQuickDefect = true
         }
         guard !didOpenDemoScreen, let screen = DemoConfig.screen,
-              ["vehicle", "specs", "contents", "checklist", "defect", "truckchains", "equipment-detail", "receipt"].contains(screen),
+              ["vehicle", "specs", "contents", "checklist", "checklistdone", "defect", "truckchains", "equipment-detail", "receipt", "receiptjobs", "receipts"].contains(screen),
               !fleet.vehicles.isEmpty, fleet.openDefects.count >= fleet.vehicles.count,
               let worst = fleet.sortedVehicles.max(by: { fleet.condition(of: $0.id) < fleet.condition(of: $1.id) }),
               let id = worst.id else { return }
@@ -225,8 +227,8 @@ struct VehicleRow: View {
         .fixedSize()
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .foregroundStyle(doNotUse ? Color.red : Color.orange)
-        .background((doNotUse ? Color.red : Color.orange).opacity(0.15), in: Capsule())
+        .foregroundStyle(doNotUse ? Color.red : Color.warning)
+        .background((doNotUse ? Color.red : Color.warning).badgeFill, in: Capsule())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Equipment needs attention: \(alerts.map(\.equipment.displayName).joined(separator: ", "))")
     }

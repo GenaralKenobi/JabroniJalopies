@@ -12,7 +12,7 @@ struct ReceiptDetailView: View {
     var body: some View {
         Group {
             if let receipt = live?.value, let vehicle = fleet.vehicle(vehicleId) {
-                if fleet.isManager {
+                if fleet.canReviewReceipts {
                     ReceiptReviewView(receipt: receipt, vehicle: vehicle)
                 } else {
                     ReceiptStatusView(receipt: receipt, vehicleId: vehicleId)
@@ -48,6 +48,7 @@ private struct ReceiptStatusView: View {
                 case .needsReview: Text("A manager will check it.")
                 case .failed: Text("\(receipt.error ?? "") The receipt is saved, and a manager can type in the details.")
                 case .approved, .setAside: Text("A manager has dealt with this one.")
+                case .deleted: Text("A manager deleted this one.")
                 }
             }
             if receipt.status == .failed || receipt.isTakingTooLong() {
@@ -66,6 +67,7 @@ private struct ReceiptReviewView: View {
     @State private var draft: ReceiptDraft
     @State private var typingItIn = false
     @State private var confirmingSetAside = false
+    @State private var confirmingDelete = false
     @State private var errorMessage: String?
     @State private var sameInvoice = false
 
@@ -79,8 +81,8 @@ private struct ReceiptReviewView: View {
     }
 
     private var isBeingRead: Bool { receipt.status == .waiting || receipt.status == .reading }
-    private var showsForm: Bool { receipt.status != .approved && (!isBeingRead || typingItIn) }
-    private var canApprove: Bool { !draft.services.isEmpty || !draft.otherWork.trimmed.isEmpty }
+    private var showsForm: Bool { receipt.status != .approved && receipt.status != .deleted && (!isBeingRead || typingItIn) }
+    private var canApprove: Bool { draft.hasWork }
 
     var body: some View {
         List {
@@ -91,7 +93,19 @@ private struct ReceiptReviewView: View {
                 servicesSection
                 decisionSection
             }
-            if let lines = receipt.result?.lineItems, !lines.isEmpty { linesSection(lines) }
+            if let lines = receipt.result?.lineItems, !lines.isEmpty {
+                if hasJobs {
+                    if !showsForm { jobsSection(lines) }
+                    sharedSection(lines)
+                } else {
+                    linesSection(lines)
+                }
+            }
+            if receipt.canBeDeleted {
+                Section {
+                    Button("Delete Receipt", role: .destructive) { confirmingDelete = true }
+                }
+            }
         }
         .readableWidth()
         .dismissesKeyboardOnScroll()
@@ -102,6 +116,16 @@ private struct ReceiptReviewView: View {
             }
         } message: {
             Text("Nothing is added to the service history. The receipt stays in All Receipts, where you can still approve it.")
+        }
+        .confirmationDialog("Delete this receipt?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete Receipt", role: .destructive) {
+                fleet.delete(receipt, vehicleId: vehicleId)
+                dismiss()
+            }
+        } message: {
+            Text(receipt.status == .approved
+                ? "The services it added leave the history, with their costs. You can restore all of it for \(RecentlyDeleted.days) days from All Receipts. Reminders and mileage stay as they are."
+                : "You can restore it for \(RecentlyDeleted.days) days from All Receipts.")
         }
         // Just read: fill in the form, unless someone is already typing the details in.
         .onChange(of: receipt.result) { _, result in
@@ -137,12 +161,12 @@ private struct ReceiptReviewView: View {
         if sameInvoice {
             Label("Another receipt on this vehicle has the same invoice number. Check that it isn't already recorded.",
                   systemImage: "doc.on.doc")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.warning)
         }
         switch receipt.status {
         case .waiting, .reading:
             if receipt.isTakingTooLong() {
-                Label("This is taking longer than it should.", systemImage: "clock.badge.exclamationmark").foregroundStyle(.orange)
+                Label("This is taking longer than it should.", systemImage: "clock.badge.exclamationmark").foregroundStyle(Color.warning)
                 Button("Try Again") { fleet.readAgain(receipt, vehicleId: vehicleId) }
             } else {
                 HStack(spacing: 10) {
@@ -154,15 +178,22 @@ private struct ReceiptReviewView: View {
         case .failed:
             Label("\(receipt.error ?? "This receipt couldn't be read.") The receipt itself is saved. You can type in the details below.",
                   systemImage: "exclamationmark.circle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.warning)
             Button("Try Reading It Again") { fleet.readAgain(receipt, vehicleId: vehicleId) }
         case .approved:
             Label(decision("Approved"), systemImage: "checkmark.seal.fill").foregroundStyle(.green)
         case .setAside:
             Label(decision("Set aside"), systemImage: "archivebox").foregroundStyle(Color.secondary)
+        case .deleted:
+            Label(deletion, systemImage: "trash").foregroundStyle(Color.secondary)
+            Button("Restore Receipt") { fleet.restore(receipt, vehicleId: vehicleId) }
         case .needsReview:
             EmptyView()
         }
+    }
+
+    private var deletion: String {
+        "Deleted by \(receipt.deletedByName ?? "a manager")\(receipt.deletedAt.map { " \(Formatting.dayAndTime($0))" } ?? "")"
     }
 
     private func decision(_ word: String) -> String {
@@ -177,7 +208,7 @@ private struct ReceiptReviewView: View {
                     Label(flag.isWorthAsking ? "Worth asking" : "Probably fine",
                           systemImage: flag.isWorthAsking ? "exclamationmark.triangle.fill" : "checkmark.circle").labelStyle(.tight)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(flag.isWorthAsking ? Color.orange : Color.green)
+                        .foregroundStyle(flag.isWorthAsking ? Color.warning : Color.green)
                     Text(flag.what)
                     if let amounts = flag.amounts, !amounts.isEmpty {
                         Text(amounts.map(Formatting.currency).joined(separator: " and "))
@@ -194,7 +225,7 @@ private struct ReceiptReviewView: View {
             }
             if receipt.flagsChecked == false {
                 Label("The check for double charges didn't finish, so look over the prices yourself.", systemImage: "exclamationmark.circle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.warning)
             }
         } header: {
             Text("Possible Double Charges")
@@ -222,7 +253,7 @@ private struct ReceiptReviewView: View {
             }
             checkNote(.total, "The total wasn't clear.")
             ForEach(warnings, id: \.self) { warning in
-                Label(warning, systemImage: "exclamationmark.triangle").labelStyle(.tight).font(.footnote).foregroundStyle(.orange)
+                Label(warning, systemImage: "exclamationmark.triangle").labelStyle(.tight).font(.footnote).foregroundStyle(Color.warning)
             }
         } header: {
             Text(receipt.result == nil ? "Type In the Details" : "Check the Details")
@@ -242,32 +273,31 @@ private struct ReceiptReviewView: View {
     @ViewBuilder
     private func checkNote(_ field: ReceiptDraft.Field, _ text: String) -> some View {
         if draft.unclear.contains(field) {
-            Label(text, systemImage: "eye").labelStyle(.tight).font(.footnote).foregroundStyle(.orange)
+            Label(text, systemImage: "eye").labelStyle(.tight).font(.footnote).foregroundStyle(Color.warning)
         }
     }
 
-    /// The services found, any this vehicle has reminders for, then the rest behind "More".
-    private var suggested: [ServiceType] {
-        let reminded = Set((fleet.reminders[vehicleId] ?? []).map(\.serviceType))
-        let found = Set((receipt.result?.services ?? []).compactMap(ServiceType.init(rawValue:)))
-        return ServiceType.allCases.filter { $0 != .other && (found.contains($0) || reminded.contains($0) || draft.services.contains($0)) }
+    /// Services that can still be added, with the ones this vehicle has reminders for first.
+    private var addable: [ServiceType] {
+        let used = Set(draft.jobs.flatMap(\.services))
+        let left = ServiceType.allCases.filter { $0 != .other && !used.contains($0) }
+        return left.filter(hasReminder) + left.filter { !hasReminder($0) }
     }
 
     private var servicesSection: some View {
-        Section {
-            ForEach(suggested) { type in
-                Toggle(isOn: binding(type)) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label(type.displayName, systemImage: type.symbolName)
-                        if draft.services.contains(type), hasReminder(type) {
-                            Text("Resets its reminder").font(.caption).foregroundStyle(Color.secondary)
-                        }
-                    }
+        let lines = receipt.result?.lineItems ?? []
+        let costs = ReceiptReview.costs(of: draft.jobs, lines: lines, total: NumberParsing.decimal(draft.total))
+        return Section {
+            ForEach($draft.jobs) { $job in
+                jobRow($job, cost: costs[job.id])
+                if !job.lines.isEmpty {
+                    DisclosureGroup("Parts and Labor") { jobLines(job, lines: lines, cost: costs[job.id]) }
+                        .font(.subheadline)
                 }
             }
             Menu {
-                ForEach(ServiceType.allCases.filter { $0 != .other && !suggested.contains($0) }) { type in
-                    Button { draft.services.insert(type) } label: { Label(type.displayName, systemImage: type.symbolName) }
+                ForEach(addable) { type in
+                    Button { draft.add(type) } label: { Label(type.displayName, systemImage: type.symbolName) }
                 }
             } label: {
                 Label("Add Another Service", systemImage: "plus")
@@ -276,17 +306,35 @@ private struct ReceiptReviewView: View {
         } header: {
             Text("Work Done")
         } footer: {
-            Text("Each service is added to the history, and the total is counted once.")
+            Text(costs.isEmpty ? "Each service is added to the history, and the total is counted once."
+                : "Each job is added to the history with its own cost, including its share of tax and shop fees. Turn off any you don't want to add.")
         }
+    }
+
+    private func jobRow(_ job: Binding<ReceiptDraft.Job>, cost: Double?) -> some View {
+        let value = job.wrappedValue
+        let name = value.services.isEmpty ? value.title : value.services.map(\.displayName).joined(separator: ", ")
+        return HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                if value.services.isEmpty {
+                    TextField("What was done", text: job.title, axis: .vertical)
+                } else {
+                    ForEach(value.services) { type in Label(type.displayName, systemImage: type.symbolName) }
+                }
+                if value.included, value.services.contains(where: hasReminder) {
+                    Text("Resets its reminder").font(.caption).foregroundStyle(Color.secondary)
+                }
+                if let cost { Text(Formatting.currency(cost)).font(.subheadline.weight(.semibold).monospacedDigit()) }
+            }
+            .opacity(value.included ? 1 : 0.5)
+            Spacer(minLength: 8)
+            Toggle("Add \(name) to the history", isOn: job.included).labelsHidden()
+        }
+        .padding(.vertical, 2)
     }
 
     private func hasReminder(_ type: ServiceType) -> Bool {
         (fleet.reminders[vehicleId] ?? []).contains { $0.serviceType == type }
-    }
-
-    private func binding(_ type: ServiceType) -> Binding<Bool> {
-        Binding(get: { draft.services.contains(type) },
-                set: { if $0 { draft.services.insert(type) } else { draft.services.remove(type) } })
     }
 
     private var decisionSection: some View {
@@ -318,27 +366,98 @@ private struct ReceiptReviewView: View {
         }
     }
 
-    private func linesSection(_ lines: [ReceiptLine]) -> some View {
-        Section("Everything on the Receipt") {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(line.description ?? "Couldn't read this line")
-                        let details = lineDetails(line)
-                        if !details.isEmpty { Text(details).font(.caption).foregroundStyle(Color.secondary) }
-                    }
-                    Spacer(minLength: 8)
-                    if let amount = line.amount {
-                        Text(Formatting.currency(amount)).monospacedDigit()
-                    } else {
-                        Text("Check").foregroundStyle(.orange)
+    private var hasJobs: Bool { !(receipt.result?.jobs ?? []).isEmpty }
+
+    /// Each job with its cost. Tapping one opens the parts and labor behind it.
+    private func jobsSection(_ lines: [ReceiptLine]) -> some View {
+        // From the receipt as it was read, so it doesn't change with what someone types.
+        let jobs = ReceiptReview.draft(from: receipt.result, currentReading: vehicle.odometer).jobs
+        let costs = ReceiptReview.costs(of: jobs, lines: lines, total: receipt.result?.total)
+        return Section {
+            ForEach(jobs) { job in
+                if job.lines.isEmpty {
+                    Text(jobName(job))
+                } else {
+                    DisclosureGroup {
+                        jobLines(job, lines: lines, cost: costs[job.id])
+                    } label: {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(jobName(job))
+                            Spacer(minLength: 8)
+                            if let cost = costs[job.id] { Text(Formatting.currency(cost)).monospacedDigit() }
+                        }
                     }
                 }
-                .font(.subheadline)
             }
-            if let tax = receipt.result?.tax { LabeledContent("Tax", value: Formatting.currency(tax)) }
-            if let total = receipt.result?.total { LabeledContent("Total", value: Formatting.currency(total)).font(.headline) }
+        } header: {
+            Text("Jobs on the Receipt")
+        } footer: {
+            Text("Tap a job to see its parts and labor. If a manager corrected anything, the service history has the corrected version.")
         }
+    }
+
+    private func jobName(_ job: ReceiptDraft.Job) -> String {
+        if !job.title.isEmpty { return job.title }
+        return job.services.isEmpty ? "Other work" : job.services.map(\.displayName).joined(separator: ", ")
+    }
+
+    @ViewBuilder
+    private func jobLines(_ job: ReceiptDraft.Job, lines: [ReceiptLine], cost: Double?) -> some View {
+        let own = job.lines.filter(lines.indices.contains).map { lines[$0] }
+        ForEach(Array(own.enumerated()), id: \.offset) { _, line in lineRow(line) }
+        if let cost {
+            let share = cost - own.compactMap(\.amount).reduce(0, +)
+            if abs(share) >= 0.005 {
+                HStack {
+                    Text("Share of tax and fees")
+                    Spacer(minLength: 8)
+                    Text(Formatting.currency(share)).monospacedDigit()
+                }
+                .font(.subheadline)
+                .foregroundStyle(Color.secondary)
+            }
+        }
+    }
+
+    /// What isn't part of any one job, then the total.
+    private func sharedSection(_ lines: [ReceiptLine]) -> some View {
+        let used = Set((receipt.result?.jobs ?? []).flatMap { $0.lines ?? [] })
+        let shared = lines.indices.filter { !used.contains($0) }.map { lines[$0] }
+        return Section("Whole Visit") {
+            ForEach(Array(shared.enumerated()), id: \.offset) { _, line in lineRow(line) }
+            totalRows
+        }
+    }
+
+    /// Receipts whose lines weren't sorted into jobs.
+    private func linesSection(_ lines: [ReceiptLine]) -> some View {
+        Section("Everything on the Receipt") {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in lineRow(line) }
+            totalRows
+        }
+    }
+
+    @ViewBuilder
+    private var totalRows: some View {
+        if let tax = receipt.result?.tax { LabeledContent("Tax", value: Formatting.currency(tax)) }
+        if let total = receipt.result?.total { LabeledContent("Total", value: Formatting.currency(total)).font(.headline) }
+    }
+
+    private func lineRow(_ line: ReceiptLine) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(line.description ?? "Couldn't read this line")
+                let details = lineDetails(line)
+                if !details.isEmpty { Text(details).font(.caption).foregroundStyle(Color.secondary) }
+            }
+            Spacer(minLength: 8)
+            if let amount = line.amount {
+                Text(Formatting.currency(amount)).monospacedDigit()
+            } else {
+                Text("Check").foregroundStyle(Color.warning)
+            }
+        }
+        .font(.subheadline)
     }
 
     private func lineDetails(_ line: ReceiptLine) -> String {
@@ -354,6 +473,9 @@ private struct ReceiptReviewView: View {
         guard receipt.status != .approved, let invoice = receipt.result?.invoiceNumber, !invoice.isEmpty else { return }
         let query = FS.receipts(fleet.fleetId, vehicleId).whereField("result.invoiceNumber", isEqualTo: invoice)
         guard let snapshot = try? await query.getDocuments() else { return }
-        sameInvoice = snapshot.documents.contains { $0.documentID != receipt.id && $0.get("status") as? String != ReceiptStatus.setAside.rawValue }
+        sameInvoice = snapshot.documents.contains { document in
+            let status = (document.get("status") as? String).flatMap(ReceiptStatus.init)
+            return document.documentID != receipt.id && status != .setAside && status != .deleted
+        }
     }
 }

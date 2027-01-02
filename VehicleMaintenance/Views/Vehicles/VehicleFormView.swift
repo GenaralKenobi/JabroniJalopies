@@ -160,6 +160,7 @@ struct VehicleFormView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }.disabled(!isValid)
+                        .tint(.brand)
                 }
             }
             .checksReading($readingQuestion) { save(readingConfirmed: true) }
@@ -225,7 +226,7 @@ struct VehicleFormView: View {
             if VIN.isWellFormed(vin), !VIN.hasValidCheckDigit(vin) {
                 Text("This VIN may have a typo: its check digit doesn't match. Compare it with the one on the vehicle.")
                     .font(.footnote)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.warning)
             }
             if let vinProblem {
                 Text(vinProblem).font(.footnote).foregroundStyle(.red)

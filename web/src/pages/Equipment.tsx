@@ -16,7 +16,7 @@ export function EquipmentListPage() {
   const byTruck = fleet.sortedVehicles.map((v) => ({ vehicle: v, items: fleet.equipmentOn(v.id) })).filter((g) => g.items.length);
   const unassigned = fleet.unassignedEquipment;
   return (
-    <Page back title="Chainsaws & Ropes" inlineTitle actions={fleet.isManager ? <Link className="btn plain" to="/equipment/new"><Icon name="add" /> Add</Link> : undefined}>
+    <Page back title="Chainsaws & Ropes" inlineTitle actions={fleet.can('editEquipment') ? <Link className="btn plain" to="/equipment/new"><Icon name="add" /> Add</Link> : undefined}>
       <h1 className="page-title" style={{ fontSize: 26 }}>Chainsaws &amp; Ropes</h1>
       {fleet.equipment.length === 0 && <Empty icon="chainsaw" title="None Yet">Add chainsaws and ropes to track problems and rope length.</Empty>}
       {byTruck.map(({ vehicle, items }) => (
@@ -71,7 +71,7 @@ export function EquipmentPage() {
   const below = item.type === 'rope' && item.lengthFeet != null && item.minLengthFeet != null && item.lengthFeet < item.minLengthFeet;
 
   return (
-    <Page back title={equipmentName(item)} inlineTitle actions={fleet.isManager ? <Link className="btn plain" to={`/equipment/${item.id}/edit`}>Edit</Link> : undefined}>
+    <Page back title={equipmentName(item)} inlineTitle actions={fleet.can('editEquipment') ? <Link className="btn plain" to={`/equipment/${item.id}/edit`}>Edit</Link> : undefined}>
       <h1 className="page-title" style={{ fontSize: 26 }}>{equipmentName(item)}</h1>
       <div className="page-subtitle">{equipmentTypeName(item.type)}{truck ? ` on ${vehicleName(truck)}` : ' · not on a truck'}</div>
       {below && <Banner color="red" icon="warning">Shorter than the minimum length ({formatFeet(item.minLengthFeet!)}).</Banner>}
@@ -96,9 +96,9 @@ export function EquipmentPage() {
         {openDefects.map((d) => (
           <Link key={d.id} className="row link" to={`/defect/equipment/${item.id}/${d.id}`}><span className="grow"><DefectRowContent defect={d} /></span></Link>
         ))}
-        <Row to={`/equipment/${item.id}/report`} icon="problem">Report a Problem</Row>
+        {fleet.canContribute && <Row to={`/equipment/${item.id}/report`} icon="problem">Report a Problem</Row>}
       </Section>
-      {item.type === 'rope' && (
+      {item.type === 'rope' && fleet.canContribute && (
         <Section header="Cut Off a Section" footer="A manager approves length changes before they're applied.">
           <Field label="Feet removed"><input inputMode="decimal" className="right" placeholder="e.g. 12" value={feet} onChange={(e) => setFeet(e.target.value)} /></Field>
           <Field><textarea rows={2} placeholder="Why? (e.g. flat spot from a pinch)" aria-label="Why? (e.g. flat spot from a pinch)" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
@@ -120,7 +120,7 @@ export function EquipmentPage() {
                 {c.reason && <span className="subtitle">{c.reason}</span>}
                 <span className="caption">{c.submittedByName} · {dayAndTime(c.submittedAt)}{c.reviewedByName ? ` · ${c.status} by ${c.reviewedByName}` : ''}</span>
               </span>
-              {c.status === 'pending' && fleet.isManager ? (
+              {c.status === 'pending' && fleet.can('editEquipment') ? (
                 <span className="stack" style={{ gap: 6 }}>
                   <button className="btn small green" onClick={() => reviewLengthChange(fleet, item, c, true)}>Approve</button>
                   <button className="btn small red" onClick={() => reviewLengthChange(fleet, item, c, false)}>Reject</button>
@@ -130,7 +130,7 @@ export function EquipmentPage() {
           ))}
         </Section>
       )}
-      {fleet.isManager && (
+      {fleet.can('editEquipment') && (
         <Section header="Truck">
           <Field label="On truck">
             <select value={truck ? item.vehicleId : ''} onChange={(e) => e.target.value && moveEquipment(fleet, item, e.target.value)}>
@@ -138,10 +138,11 @@ export function EquipmentPage() {
               {fleet.sortedVehicles.map((v) => <option key={v.id} value={v.id}>{vehicleName(v)}</option>)}
             </select>
           </Field>
-          <Row className="destructive" chevron={false} onClick={async () => {
+          {/* Removing one erases its history for good. */}
+          {fleet.isOwner && <Row className="destructive" chevron={false} onClick={async () => {
             if (!confirmAction(`Delete ${equipmentName(item)} with its problems, photos and length history? It needs a connection.`)) return;
             try { await removeEquipment(fleet, item); navigate(-1); } catch (e) { window.alert(friendlyError(e)); }
-          }}>Delete {equipmentTypeName(item.type)}</Row>
+          }}>Delete {equipmentTypeName(item.type)}</Row>}
         </Section>
       )}
     </Page>
@@ -160,7 +161,7 @@ export function EquipmentFormPage() {
   });
   const [numbers, setNumbers] = useState({ bar: String(original?.barLengthInches ?? ''), length: String(original?.lengthFeet ?? ''), min: String(original?.minLengthFeet ?? '') });
   const saving = useUnsavedChanges(useChanged([draft, numbers]));
-  if (!fleet.isManager) return <Page back title="Equipment"><Empty title="Managers only" /></Page>;
+  if (!fleet.can('editEquipment')) return <Page back title="Equipment"><Empty title="You can't edit saws and ropes" /></Page>;
   if (equipmentId && !original) return <Page back title="Equipment"><Empty title="Not found" /></Page>;
   const set = (change: Partial<Equipment>) => setDraft({ ...draft, ...change });
   const valid = !!draft.vehicleId;

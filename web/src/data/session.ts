@@ -4,7 +4,7 @@ import {
   type User,
 } from 'firebase/auth';
 import {
-  clearIndexedDbPersistence, deleteDoc, getDocs, getDocsFromServer, onSnapshot, query, serverTimestamp, terminate, updateDoc, where,
+  arrayRemove, clearIndexedDbPersistence, deleteDoc, getDocFromServer, getDocs, getDocsFromServer, onSnapshot, query, serverTimestamp, terminate, updateDoc, where,
   writeBatch, type Unsubscribe,
 } from 'firebase/firestore';
 import { docData, toFirestore } from './convert';
@@ -17,10 +17,12 @@ import { hasUnsentChanges } from './offline';
 import { photoQueue } from './photos';
 import { clearDraftPhotos } from './draftPhotos';
 import { signal } from './signal';
-import type { Invite, Member, Membership, Role } from '../logic/model';
+import { isOnlyOwner } from '../logic/abilities';
+import type { Fleet, Invite, Member, Membership, Role } from '../logic/model';
 import { deleteFleetData } from './deleter';
 import { collection as _collection, doc as _doc } from 'firebase/firestore';
 import { morningChecklist } from '../logic/defaults';
+import { jokesOn, setJokesOn } from '../logic/jokes';
 
 /** Sign-in state, the person's fleets and invites, and which fleet is open. Mirrors AuthModel + SessionModel. */
 class Session extends Observable {
@@ -228,6 +230,7 @@ class Session extends Observable {
     const batch = writeBatch(fb().db);
     const member: Omit<Member, 'id' | 'joinedAt'> & { joinedAt: unknown } = {
       role: invite.role, displayName: profile.displayName.trim(), seesAllVehicles: true, inviteId: invite.id,
+      ...(invite.kind ? { kind: invite.kind } : {}),
       joinedAt: serverTimestamp(),
     };
     batch.set(updateRefs.member(invite.fleetId, this.uid), member);
@@ -246,12 +249,13 @@ class Session extends Observable {
   /** Leaves a fleet. Past inspections stay in the fleet's records. Needs a connection. */
   async leave(fleetId: string) {
     const members = (await getDocsFromServer(P.members(fleetId))).docs.map((d) => docData<Member>(d));
-    const managers = members.filter((m) => m.role === 'manager');
-    if (managers.length === 1 && managers[0].id === this.uid && members.length > 1) {
-      throw new Error("You're the only manager. Make someone else a manager before leaving.");
+    const fleet = docData<Fleet>(await getDocFromServer(P.fleet(fleetId)));
+    if (isOnlyOwner(this.uid, fleet, members)) {
+      throw new Error("You're the only owner. Make someone else an owner before leaving.");
     }
     if (members.length === 1) await deleteFleetData(fleetId);
     const batch = writeBatch(fb().db);
+    if (members.length > 1 && fleet.ownerUids?.includes(this.uid)) batch.update(P.fleet(fleetId), { ownerUids: arrayRemove(this.uid) });
     batch.delete(updateRefs.contact(fleetId, this.uid));
     batch.delete(updateRefs.member(fleetId, this.uid));
     batch.delete(docRefMembership(this.uid, fleetId));
@@ -269,9 +273,9 @@ class Session extends Observable {
     await this.reauthenticate(password);
     for (const membership of this.memberships) {
       const members = (await getDocsFromServer(P.members(membership.id))).docs.map((d) => docData<Member>(d));
-      const managers = members.filter((m) => m.role === 'manager');
-      if (managers.length === 1 && managers[0].id === this.uid && members.length > 1) {
-        throw new Error(`You're the only manager of ${membership.fleetName}. Make someone else a manager first.`);
+      const fleet = docData<Fleet>(await getDocFromServer(P.fleet(membership.id)));
+      if (isOnlyOwner(this.uid, fleet, members)) {
+        throw new Error(`You're the only owner of ${membership.fleetName}. Make someone else an owner first.`);
       }
     }
     for (const membership of [...this.memberships]) await this.leave(membership.id);
@@ -313,7 +317,9 @@ async function clearBrowserCopy() {
   } catch { /* not fatal */ }
   await savedPhotos.clear();
   await clearDraftPhotos().catch(() => undefined);
+  const jokes = jokesOn();
   try { localStorage.clear(); } catch { /* ignore */ }
+  setJokesOn(jokes);
   window.location.replace(window.location.pathname.startsWith('/') ? '/' : window.location.pathname);
 }
 

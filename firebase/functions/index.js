@@ -1,5 +1,6 @@
-// Three jobs: instant defect alerts, telling managers a scanned receipt was read (../receipts reads
-// them), and nightly copies to Dropbox (at the bottom).
+// Six jobs: instant defect alerts, telling managers a scanned receipt was read (../receipts reads
+// them), deleting receipts, telling the app's owner about crash reports, and nightly copies to Dropbox
+// and restoring from them (at the bottom).
 //
 // Instant defect alerts: when a defect is reported on a vehicle or a chainsaw/rope,
 // send a push notification to the fleet's managers (except whoever reported it).
@@ -14,22 +15,30 @@ const { getFirestore } = require('firebase-admin/firestore');
 const { getMessaging } = require('firebase-admin/messaging');
 const { getStorage } = require('firebase-admin/storage');
 const logger = require('firebase-functions/logger');
-const { buildAlert, buildReceiptAlert, isDeadTokenError, chunk } = require('./alerts');
+const { buildAlert, buildReceiptAlert, buildCrashAlert, isDeadTokenError, chunk } = require('./alerts');
 const { connectionRef, copyFleet, disconnected, requestAll } = require('./dropboxCopy');
+const { eraseOld, settle } = require('./deletedReceipts');
+const { runRestore } = require('./restore');
 
 initializeApp();
 
 const REGION = 'us-central1'; // keep next to the Firestore database
 
-/** The registered devices of the fleet's managers, other than `excludeUid`. */
-async function managerDevices(db, fleetId, excludeUid) {
-  const managers = await db.collection(`fleets/${fleetId}/members`).where('role', '==', 'manager').get();
-  const uids = managers.docs.map((doc) => doc.id).filter((uid) => uid !== excludeUid);
+/** Every registered phone of these people. */
+async function devicesOf(db, uids) {
   const snapshots = await Promise.all(uids.map((uid) => db.collection(`users/${uid}/devices`).get()));
   const devices = [];
   snapshots.forEach((snapshot, index) => {
     for (const doc of snapshot.docs) devices.push({ uid: uids[index], token: doc.get('token') || doc.id, ref: doc.ref });
   });
+  return { devices, snapshots };
+}
+
+/** The registered devices of the fleet's managers, other than `excludeUid`. */
+async function managerDevices(db, fleetId, excludeUid) {
+  const managers = await db.collection(`fleets/${fleetId}/members`).where('role', '==', 'manager').get();
+  const uids = managers.docs.map((doc) => doc.id).filter((uid) => uid !== excludeUid);
+  const { devices, snapshots } = await devicesOf(db, uids);
   // Explains a missing alert: no other managers, or managers whose phones never registered.
   logger.info('Alert recipients', {
     fleetId,
@@ -73,7 +82,7 @@ exports.onVehicleDefect = onDocumentCreated(
   async (event) => {
     const { fleetId, vehicleId, defectId } = event.params;
     const defect = event.data?.data();
-    if (!defect) return;
+    if (!defect || defect.restoredAt) return; // put back from a copy, not a new problem
     const db = getFirestore();
     const [fleet, vehicle, devices] = await Promise.all([
       db.doc(`fleets/${fleetId}`).get(),
@@ -95,7 +104,7 @@ exports.onEquipmentDefect = onDocumentCreated(
   async (event) => {
     const { fleetId, equipmentId, defectId } = event.params;
     const defect = event.data?.data();
-    if (!defect) return;
+    if (!defect || defect.restoredAt) return; // put back from a copy, not a new problem
     const db = getFirestore();
     const equipment = await db.doc(`fleets/${fleetId}/equipment/${equipmentId}`).get();
     const vehicleId = equipment.get('vehicleId');
@@ -134,6 +143,39 @@ exports.onReceiptRead = onDocumentUpdated(
       receipt,
     });
     await send(devices, { title, body, data: { fleetId, vehicleId, receiptId, kind: 'receipt' } });
+  },
+);
+
+// A manager deleted a receipt, or put one back: its services leave the truck's history, or return to it.
+exports.onReceiptDeleted = onDocumentWritten(
+  // Tried again if it fails, so a deleted receipt's costs don't stay in the history.
+  { document: 'fleets/{fleetId}/vehicles/{vehicleId}/receipts/{receiptId}', region: REGION, retry: true },
+  async (event) => {
+    const after = event.data?.after.data();
+    if (!after || (after.status === 'deleted' ? event.data.before.data()?.status === 'deleted' : !after.removed)) return;
+    const services = await settle(getFirestore(), event.data.after.ref);
+    logger.info('Receipt deleted or put back', { ...event.params, status: after.status, services });
+  },
+);
+
+exports.nightlyReceiptErase = onSchedule(
+  { schedule: '30 3 * * *', timeZone: 'America/New_York', region: REGION },
+  async () => {
+    logger.info('Receipts erased', { receipts: await eraseOld({ db: getFirestore(), bucket: getStorage().bucket() }) });
+  },
+);
+
+// Someone sent in a crash or an app problem: tell the app's owner (appOwners), whichever fleet it came from.
+exports.onCrashReport = onDocumentCreated(
+  { document: 'crashReports/{reportId}', region: REGION },
+  async (event) => {
+    const report = event.data?.data();
+    if (!report) return;
+    const db = getFirestore();
+    const owners = await db.collection('appOwners').get();
+    const { devices } = await devicesOf(db, owners.docs.map((doc) => doc.id));
+    const { title, body } = buildCrashAlert(report);
+    await send(devices, { title, body, data: { fleetId: 'app', reportId: event.params.reportId, kind: 'crashReport' } });
   },
 );
 
@@ -177,6 +219,23 @@ exports.nightlyDropboxCopies = onSchedule(
   { schedule: '30 2 * * *', timeZone: 'America/New_York', region: REGION },
   async () => {
     logger.info('Nightly Dropbox copies', { fleets: await requestAll(getFirestore()) });
+  },
+);
+
+// ---------- Putting records back from a copy ----------
+// Each step the manager takes on the website changes fleets/{id}/restores/{id} (see restore.js).
+exports.onRestore = onDocumentWritten(
+  { document: 'fleets/{fleetId}/restores/{restoreId}', region: REGION, timeoutSeconds: 540, memory: '1GiB', concurrency: 1, maxInstances: 5 },
+  async (event) => {
+    const { fleetId, restoreId } = event.params;
+    const restore = event.data?.after.data();
+    if (!['checking', 'confirmed'].includes(restore?.status)) return;
+    const db = getFirestore();
+    const result = await runRestore({ db, bucket: getStorage().bucket(), fleetId, id: restoreId });
+    if (!result || !(result.added + result.replaced)) return;
+    const person = await db.doc(`fleets/${fleetId}/members/${restore.confirmedBy}`).get();
+    const parts = [result.added && `${result.added} missing`, result.replaced && `${result.replaced} changed`].filter(Boolean).join(' and ');
+    await tellManagers(db, fleetId, 'Records restored', `${person.get('displayName') ?? 'A manager'} put back ${parts} records from a copy.`);
   },
 );
 

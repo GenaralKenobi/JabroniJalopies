@@ -93,3 +93,42 @@ export class ZipBuilder {
     return candidate;
   }
 }
+
+export interface ZipEntry { name: string; modified: Date; read(): Promise<Blob> }
+
+/** Lists the files in a zip, including one that another program has compressed again. */
+export async function readZip(zip: Blob): Promise<ZipEntry[]> {
+  const bytes = async (start: number, length: number) => new DataView(await zip.slice(start, start + length).arrayBuffer());
+  const tailAt = Math.max(0, zip.size - 66_000);
+  const tail = await bytes(tailAt, zip.size - tailAt);
+  let end = tail.byteLength - 22;
+  while (end >= 0 && tail.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error("That zip can't be read. Try downloading it again.");
+  const count = tail.getUint16(end + 10, true);
+  const directory = await bytes(tail.getUint32(end + 16, true), tail.getUint32(end + 12, true));
+  const entries: ZipEntry[] = [];
+  let at = 0;
+  for (let i = 0; i < count && at + 46 <= directory.byteLength; i++) {
+    const method = directory.getUint16(at + 10, true);
+    const time = directory.getUint16(at + 12, true);
+    const date = directory.getUint16(at + 14, true);
+    const size = directory.getUint32(at + 20, true);
+    const nameLength = directory.getUint16(at + 28, true);
+    const offset = directory.getUint32(at + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(directory.buffer, at + 46, nameLength));
+    entries.push({
+      name,
+      modified: new Date((date >> 9) + 1980, ((date >> 5) & 15) - 1, date & 31, time >> 11, (time >> 5) & 63, (time & 31) * 2),
+      async read() {
+        const local = await bytes(offset, 30);
+        const start = offset + 30 + local.getUint16(26, true) + local.getUint16(28, true);
+        const data = zip.slice(start, start + size);
+        if (method === 0) return data;
+        if (method !== 8) throw new Error("That zip can't be read. Download it from Dropbox again.");
+        return new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+      },
+    });
+    at += 46 + nameLength + directory.getUint16(at + 30, true) + directory.getUint16(at + 32, true);
+  }
+  return entries;
+}

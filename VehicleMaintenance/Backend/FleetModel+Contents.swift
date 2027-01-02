@@ -4,10 +4,10 @@ import Foundation
 extension FleetModel {
     // MARK: Truck contents
 
-    /// Managers, and the truck's lead, can change what's listed on a truck.
+    /// People who can edit every truck's list, and the truck's lead, can change what's listed on a truck.
     func canEditContents(of vehicle: Vehicle?) -> Bool {
         guard let vehicle else { return false }
-        return isManager || (vehicle.contentsEditorUid != nil && vehicle.contentsEditorUid == uid)
+        return can(.editContents) || (canContribute && isTruckLead(of: vehicle))
     }
 
     /// The person a manager picked to look after this truck's contents list, if they're still in the fleet.
@@ -30,7 +30,7 @@ extension FleetModel {
     /// Who can be picked as a truck's lead: drivers, plus whoever is lead now
     /// (in case they've since become a manager).
     func leadOptions(for vehicle: Vehicle) -> [Member] {
-        var options = members.filter { $0.role == .driver }
+        var options = members.filter { $0.role == .driver && $0.level != .viewer }
         if let current = truckLead(of: vehicle), !options.contains(where: { $0.id == current.id }) {
             options.append(current)
         }

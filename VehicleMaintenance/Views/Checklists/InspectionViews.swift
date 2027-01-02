@@ -8,7 +8,7 @@ struct InspectionRow: View {
         HStack(spacing: 12) {
             Image(systemName: inspection.unsafe ? "exclamationmark.octagon.fill"
                   : inspection.failedCount > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(inspection.unsafe ? Color.red : inspection.failedCount > 0 ? Color.orange : Color.green)
+                .foregroundStyle(inspection.unsafe ? Color.red : inspection.failedCount > 0 ? Color.warning : Color.green)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(inspection.checklistName).foregroundStyle(Color.primary)
@@ -25,7 +25,7 @@ struct InspectionRow: View {
             if inspection.failedCount > 0 {
                 Text("\(inspection.failedCount) failed")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(inspection.unsafe ? Color.red : Color.orange)
+                    .foregroundStyle(inspection.unsafe ? Color.red : Color.warning)
             }
         }
     }

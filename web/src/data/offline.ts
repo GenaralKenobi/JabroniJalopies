@@ -72,7 +72,7 @@ export async function saveOfflineCopy(s: FleetStore, stopped: () => boolean) {
       getDocFromServer(P.chainInventory(f, v)),
       getDocsFromServer(query(P.chainLogs(f, v), orderBy('loggedAt', 'desc'), limit(5))),
     ]);
-    if (s.isManager && !services.empty) {
+    if (s.can('seeCosts') && !services.empty) {
       await getDocsFromServer(query(P.costs(f, v), where(documentId(), 'in', services.docs.map((d) => d.id))));
     }
     done(v);
@@ -89,7 +89,7 @@ export async function saveOfflineCopy(s: FleetStore, stopped: () => boolean) {
 
   const paths = s.allOpenDefects.flatMap((e) => Object.values(e.defect.photos ?? {}).map((p) => p.path)).filter((p): p is string => !!p);
   savedPhotos.keep(paths);
-  if (!s.isManager) return;
+  if (!s.isManager && !s.can('closeProblems')) return;
   for (const path of paths) {
     if (!canGoOn()) return;
     await savedPhotos.save(path);

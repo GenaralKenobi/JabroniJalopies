@@ -48,6 +48,7 @@ struct ReceiptScanView: View {
                 if !saved, !pages.isEmpty {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save", action: save).disabled(isWorking)
+                            .tint(.brand)
                     }
                 }
             }
@@ -67,7 +68,7 @@ struct ReceiptScanView: View {
                 Label("Claude reads the shop, date, work and prices, and points out anything that looks charged twice.", systemImage: "text.magnifyingglass")
                 Label("A manager checks it before it counts toward service history and reminders.", systemImage: "checkmark.seal")
             } footer: {
-                Text("The whole receipt, including any names and addresses on it, is sent to Claude, an AI service from Anthropic, to be read. The PDF is stored with your fleet's records, and only managers can open it.")
+                Text("The whole receipt, including any names and addresses on it, is sent to Claude, an AI service from Anthropic, to be read. The PDF is stored with your fleet's records, and only managers and people allowed to see costs can open it.")
             }
             Section {
                 Button {
@@ -80,6 +81,7 @@ struct ReceiptScanView: View {
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(.brand)
                 .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
             }
         }
@@ -230,11 +232,12 @@ struct ReceiptScanView: View {
             Label("Receipt Saved", systemImage: "checkmark.circle.fill")
         } description: {
             Text(ConnectivityMonitor.shared.isOnline
-                 ? "Claude is about to read it, which takes a minute or two. \(fleet.isManager ? "You'll" : "A manager will") be told when it's ready to check. You can keep using the app."
+                 ? "Claude is about to read it, which takes a minute or two. \(fleet.canReviewReceipts ? "You'll" : "A manager will") be told when it's ready to check. You can keep using the app."
                  : "You're offline, so it's safe on this phone and will be sent as soon as there's signal. There's nothing else you need to do.")
         } actions: {
             Button("Done") { dismiss() }
                 .buttonStyle(.borderedProminent)
+                .tint(.brand)
             Button("Scan Another") {
                 pages = []
                 saved = false

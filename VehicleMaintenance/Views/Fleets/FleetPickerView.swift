@@ -32,12 +32,13 @@ struct FleetPickerView: View {
                     ForEach(session.invites) { invite in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(invite.fleetName).font(.headline)
-                            Text("\(invite.invitedByName) invited you as a \(invite.role.displayName.lowercased()).")
+                            Text("\(invite.invitedByName) invited you as a \(invite.level.displayName.lowercased()).")
                                 .font(.subheadline)
                                 .foregroundStyle(Color.secondary)
                             HStack {
                                 Button("Join") { acceptingInvite = invite }
                                     .buttonStyle(.borderedProminent)
+                                    .tint(.brand)
                                 Button("Decline", role: .destructive) { session.decline(invite) }
                                     .buttonStyle(.bordered)
                             }
@@ -132,7 +133,7 @@ struct CreateFleetView: View {
                     TextField("Fleet name (e.g. Acme Delivery)", text: $name)
                         .textInputAutocapitalization(.words)
                 } footer: {
-                    Text("You'll be the fleet's manager. You can invite drivers and other managers next.\n\nIf your company already uses Jabroni Jalopies, don't create a new fleet: ask your manager to invite \(session.email) instead.")
+                    Text("You'll be the fleet's owner. You can invite managers, mechanics and drivers next.\n\nIf your company already uses Jabroni Jalopies, don't create a new fleet: ask your manager to invite \(session.email) instead.")
                 }
                 Section {
                     ProfileFields(profile: $profile)
@@ -161,6 +162,7 @@ struct CreateFleetView: View {
                         }
                     }
                     .disabled(name.trimmed.isEmpty || !profile.isValid)
+                        .tint(.brand)
                 }
             }
         }
@@ -181,7 +183,7 @@ struct AcceptInviteView: View {
             Form {
                 Section {
                     LabeledContent("Fleet", value: invite.fleetName)
-                    LabeledContent("Role", value: invite.role.displayName)
+                    LabeledContent("Role", value: invite.level.displayName)
                     LabeledContent("Invited by", value: invite.invitedByName)
                 }
                 Section {
@@ -211,6 +213,7 @@ struct AcceptInviteView: View {
                         }
                     }
                     .disabled(!profile.isValid)
+                        .tint(.brand)
                 }
             }
         }

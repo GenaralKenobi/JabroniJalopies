@@ -14,6 +14,8 @@ final class SessionModel {
     private(set) var invites: [Invite] = []
     /// Only accounts the app's owner has allowed can create fleets; everyone else joins by invite.
     private(set) var canCreateFleets = false
+    /// Whether this account gets the app's crash reports.
+    private(set) var isAppOwner = false
     private(set) var fleetModel: FleetModel?
 
     private var listeners: [ListenerRegistration] = []
@@ -43,6 +45,11 @@ final class SessionModel {
         listeners.append(FS.fleetCreator(uid).addSnapshotListener { [weak self] snapshot, _ in
             let allowed = snapshot?.exists == true
             Task { @MainActor in self?.canCreateFleets = allowed }
+        })
+
+        listeners.append(FS.appOwner(uid).addSnapshotListener { [weak self] snapshot, _ in
+            let isOwner = snapshot?.exists == true
+            Task { @MainActor in self?.isAppOwner = isOwner }
         })
     }
 
@@ -124,7 +131,7 @@ final class SessionModel {
         guard let inviteId = invite.id else { return }
         let batch = FS.db.batch()
         try batch.setData(from: Member(role: invite.role, displayName: profile.displayName.trimmed, seesAllVehicles: true,
-                                       inviteId: inviteId),
+                                       inviteId: inviteId, kind: invite.kind),
                           forDocument: FS.members(invite.fleetId).document(uid))
         try batch.setData(from: MemberContact(email: email, phone: profile.phone.trimmed),
                           forDocument: FS.contacts(invite.fleetId).document(uid))
@@ -148,18 +155,27 @@ final class SessionModel {
         }
     }
 
+    /// True if this person leaving would leave others in a fleet nobody owns.
+    static func isOnlyOwner(_ uid: String, of fleet: Fleet, members: [Member]) -> Bool {
+        let owners = members.filter { fleet.isOwner($0, members: members) }
+        return members.count > 1 && owners.count == 1 && owners.first?.id == uid
+    }
+
     /// Leaves a fleet. The person's past inspections stay in the fleet's records.
     func leave(fleetId: String) async throws {
         let members = try await FS.members(fleetId).getDocuments().documents.compactMap { try? $0.data(as: Member.self) }
-        let managers = members.filter { $0.role == .manager }
-        if managers.count == 1, managers.first?.id == uid, members.count > 1 {
-            throw AppError("You're the only manager. Make someone else a manager before leaving.")
+        let fleet = try await FS.fleet(fleetId).getDocument().data(as: Fleet.self)
+        if Self.isOnlyOwner(uid, of: fleet, members: members) {
+            throw AppError("You're the only owner. Make someone else an owner before leaving.")
         }
         if members.count == 1 {
-            // Last person out: remove the fleet's data entirely while still a manager.
+            // Last person out: remove the fleet's data entirely while still its owner.
             try await FleetDeleter.deleteFleetData(fleetId: fleetId)
         }
         let batch = FS.db.batch()
+        if members.count > 1, fleet.ownerUids?.contains(uid) == true {
+            batch.updateData(["ownerUids": FieldValue.arrayRemove([uid])], forDocument: FS.fleet(fleetId))
+        }
         batch.deleteDocument(FS.contacts(fleetId).document(uid))
         batch.deleteDocument(FS.members(fleetId).document(uid))
         batch.deleteDocument(FS.memberships(uid).document(fleetId))
@@ -179,9 +195,9 @@ final class SessionModel {
         for membership in memberships {
             guard let fleetId = membership.id else { continue }
             let members = try await FS.members(fleetId).getDocuments().documents.compactMap { try? $0.data(as: Member.self) }
-            let managers = members.filter { $0.role == .manager }
-            if managers.count == 1, managers.first?.id == uid, members.count > 1 {
-                throw AppError("You're the only manager of \(membership.fleetName). Make someone else a manager first.")
+            let fleet = try await FS.fleet(fleetId).getDocument().data(as: Fleet.self)
+            if Self.isOnlyOwner(uid, of: fleet, members: members) {
+                throw AppError("You're the only owner of \(membership.fleetName). Make someone else an owner first.")
             }
         }
         for membership in memberships {

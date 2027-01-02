@@ -20,12 +20,14 @@ struct SettingsView: View {
     @State private var confirmingSignOut = false
     @State private var signOutWarning: String?
     @AppStorage(PushRegistration.preferenceKey) private var pushAlerts = true
+    @AppStorage(Jokes.preferenceKey) private var showsJokes = true
     @AppStorage(PushRegistration.problemKey) private var pushProblem: String?
     @Environment(ConnectivityMonitor.self) private var connectivity
     @Environment(PhotoUploadQueue.self) private var photoQueue
     @State private var photoCache = PhotoCache.shared
     @State private var receiptQueue = ReceiptUploadQueue.shared
     @State private var confirmingClearPhotos = false
+    @State private var reportingProblem = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -36,7 +38,7 @@ struct SettingsView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(me.displayName).foregroundStyle(Color.primary)
-                                    Text("\(me.role.displayName) · \(session.email)").font(.caption).foregroundStyle(Color.secondary)
+                                    Text("\(fleet.level(of: me).displayName) · \(session.email)").font(.caption).foregroundStyle(Color.secondary)
                                 }
                                 Spacer()
                                 Text("Edit").foregroundStyle(.tint)
@@ -49,7 +51,7 @@ struct SettingsView: View {
 
                 fleetSection
 
-                if fleet.isManager {
+                if fleet.isManager || fleet.can(.editChecklists) || fleet.can(.editEquipment) {
                     managerSection
                 }
 
@@ -68,10 +70,16 @@ struct SettingsView: View {
                             Text("Get a notification on this phone the moment a driver reports a problem. It needs notifications to be on for this app in iPhone Settings.")
                             if pushAlerts, let pushProblem {
                                 Label(pushProblem, systemImage: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(Color.warning)
                             }
                         }
                     }
+                }
+
+                Section {
+                    Toggle("Jokes", isOn: $showsJokes)
+                } footer: {
+                    Text("Shows a joke when a checklist passes with nothing wrong, and when there are no open defects. This phone only.")
                 }
 
                 Section {
@@ -90,6 +98,9 @@ struct SettingsView: View {
                     Link(destination: AppLinks.support) {
                         Label("Help & Support", systemImage: "questionmark.circle")
                     }
+                    Button { reportingProblem = true } label: {
+                        Label("Report an App Problem", systemImage: "ladybug")
+                    }
                     Link(destination: AppLinks.privacyPolicy) {
                         Label("Privacy Policy", systemImage: "hand.raised")
                     }
@@ -105,6 +116,9 @@ struct SettingsView: View {
 
                 Section {
                     LabeledContent("Jabroni Jalopies", value: Bundle.main.appVersion)
+                    if session.isAppOwner {
+                        NavigationLink("App Reports", value: "appreports")
+                    }
                     NavigationLink("Open-Source Licenses") { AcknowledgementsView() }
                     Text("Made by Tailgate Labs")
                         .font(.footnote)
@@ -132,15 +146,18 @@ struct SettingsView: View {
             .navigationDestination(for: String.self) { screen in
                 switch screen {
                 case "members": MembersView()
+                case "member": MemberDetailView(memberId: "mechanic-ray") // demo screenshots only
                 case "storage": DataStorageView()
                 case "deleted": RecentlyDeletedView()
                 case "checklists": ChecklistTemplatesView()
                 case "equipment": EquipmentListView()
                 case "chains": ChainTotalsView()
+                case "appreports": AppReportsView()
                 default: EmptyView()
                 }
             }
             .sheet(isPresented: $editingProfile) { ProfileEditView() }
+            .sheet(isPresented: $reportingProblem) { SendAppReportView(isCrash: false) }
             .alert("Rename Fleet", isPresented: $renamingFleet) {
                 TextField("Fleet name", text: $fleetName)
                 Button("Save") { if !fleetName.trimmed.isEmpty { fleet.renameFleet(fleetName) } }
@@ -296,48 +313,59 @@ struct SettingsView: View {
 
     private var managerSection: some View {
         Section {
-            NavigationLink(value: "checklists") {
-                LabeledContent("Checklists", value: "\(fleet.checklists.count)")
-            }
-            NavigationLink(value: "equipment") {
-                LabeledContent("Chainsaws & Ropes", value: "\(fleet.equipment.count)")
-            }
-            NavigationLink(value: "chains") {
-                Text("Chain Totals")
-            }
-            Toggle("Defect Photos", isOn: Binding(
-                get: { fleet.photosEnabled },
-                set: { fleet.setPhotosEnabled($0) }
-            ))
-            Toggle("Receipt Scanning", isOn: Binding(
-                get: { fleet.receiptScanningEnabled },
-                set: { fleet.setReceiptScanning($0) }
-            ))
-            NavigationLink(value: "deleted") {
-                if fleet.deletedVehicles.isEmpty {
-                    Text("Recently Deleted")
-                } else {
-                    LabeledContent("Recently Deleted", value: "\(fleet.deletedVehicles.count)")
+            if fleet.can(.editChecklists) {
+                NavigationLink(value: "checklists") {
+                    LabeledContent("Checklists", value: "\(fleet.checklists.count)")
                 }
             }
-            NavigationLink(value: "storage") {
-                HStack {
-                    Text("Data & Storage")
-                    Spacer()
-                    if fleet.usage.level != .ok {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(fleet.usage.level == .critical ? Color.red : Color.orange)
-                    }
+            if fleet.isManager || fleet.can(.editEquipment) {
+                NavigationLink(value: "equipment") {
+                    LabeledContent("Chainsaws & Ropes", value: "\(fleet.equipment.count)")
+                }
+                NavigationLink(value: "chains") {
+                    Text("Chain Totals")
                 }
             }
-            Button("Rename Fleet") {
-                fleetName = fleet.fleet?.name ?? ""
-                renamingFleet = true
-            }
+            if fleet.isManager { managerRows }
         } header: {
-            Text("Manager")
+            Text("Manage")
         } footer: {
-            Text("With Defect Photos on, people can attach photos when they report a problem. A deleted vehicle stays in Recently Deleted for \(RecentlyDeleted.days) days.\n\nScanned receipts are sent to Claude, an AI service from Anthropic, to be read. You approve each one before it counts.")
+            if fleet.isManager {
+                Text("With Defect Photos on, people can attach photos when they report a problem. A deleted vehicle stays in Recently Deleted for \(RecentlyDeleted.days) days.\n\nScanned receipts are sent to Claude, an AI service from Anthropic, to be read. Someone approves each one before it counts.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var managerRows: some View {
+        Toggle("Defect Photos", isOn: Binding(
+            get: { fleet.photosEnabled },
+            set: { fleet.setPhotosEnabled($0) }
+        ))
+        Toggle("Receipt Scanning", isOn: Binding(
+            get: { fleet.receiptScanningEnabled },
+            set: { fleet.setReceiptScanning($0) }
+        ))
+        NavigationLink(value: "deleted") {
+            if fleet.deletedVehicles.isEmpty {
+                Text("Recently Deleted")
+            } else {
+                LabeledContent("Recently Deleted", value: "\(fleet.deletedVehicles.count)")
+            }
+        }
+        NavigationLink(value: "storage") {
+            HStack {
+                Text("Data & Storage")
+                Spacer()
+                if fleet.usage.level != .ok {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(fleet.usage.level == .critical ? Color.red : Color.warning)
+                }
+            }
+        }
+        Button("Rename Fleet") {
+            fleetName = fleet.fleet?.name ?? ""
+            renamingFleet = true
         }
     }
 
@@ -365,7 +393,8 @@ struct SettingsView: View {
     }
 
     private func openDemoScreenIfNeeded() {
-        guard path.isEmpty, let screen = DemoConfig.screen, ["members", "storage", "deleted", "checklists", "equipment", "chains"].contains(screen) else { return }
+        if DemoConfig.screen == "appproblem" { reportingProblem = true }
+        guard path.isEmpty, let screen = DemoConfig.screen, ["members", "member", "storage", "deleted", "checklists", "equipment", "chains", "appreports"].contains(screen) else { return }
         path.append(screen)
     }
 }
@@ -431,6 +460,7 @@ struct ProfileEditView: View {
                         dismiss()
                     }
                     .disabled(!profile.isValid)
+                        .tint(.brand)
                 }
             }
             .onAppear {
@@ -475,13 +505,14 @@ struct RecentlyDeletedView: View {
                     .foregroundStyle(Color.secondary)
                 Text(days == 0 ? "Being erased soon" : "\(days) day\(days == 1 ? "" : "s") left")
                     .font(.caption)
-                    .foregroundStyle(days <= 5 ? Color.orange : Color.secondary)
+                    .foregroundStyle(days <= 5 ? Color.warning : Color.secondary)
             }
             Spacer(minLength: 8)
             Button("Restore") {
                 fleet.restore(vehicle)
                 NoticeCenter.shared.show("\(vehicle.displayName) restored")
             }
+            .disabled(!fleet.can(.editTrucks))
             .buttonStyle(.bordered)
             .accessibilityLabel("Restore \(vehicle.displayName)")
         }
@@ -504,7 +535,7 @@ struct DataStorageView: View {
             if report.level != .ok {
                 Section {
                     Label(report.summary, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(report.level == .critical ? Color.red : Color.orange)
+                        .foregroundStyle(report.level == .critical ? Color.red : Color.warning)
                 }
             }
 
@@ -522,32 +553,34 @@ struct DataStorageView: View {
             }
 
             Section {
-                Label("Records are deleted automatically 5 years after they're created (defects: 5 years after they're closed).",
+                Label("Records and photos are kept until someone deletes them. Nothing is erased for being old.",
                       systemImage: "clock.arrow.circlepath")
                     .font(.subheadline)
             }
 
-            Section {
-                DatePicker("Delete records before", selection: $cutoff, in: ...Date.now, displayedComponents: .date)
-                Button(role: .destructive) {
-                    confirmingPurge = true
-                } label: {
-                    if isPurging {
-                        HStack { ProgressView(); Text("Deleting…") }
-                    } else {
-                        Text("Delete Old Records")
+            if fleet.isOwner {
+                Section {
+                    DatePicker("Delete records before", selection: $cutoff, in: ...Date.now, displayedComponents: .date)
+                    Button(role: .destructive) {
+                        confirmingPurge = true
+                    } label: {
+                        if isPurging {
+                            HStack { ProgressView(); Text("Deleting…") }
+                        } else {
+                            Text("Delete Old Records")
+                        }
                     }
+                    .disabled(isPurging || !connectivity.isOnline)
+                    if let resultMessage {
+                        Text(resultMessage).font(.subheadline)
+                    }
+                } header: {
+                    Text("Free Up Space")
+                } footer: {
+                    Text(connectivity.isOnline
+                         ? "Deletes completed checklists, closed defects with their photos, reviewed service records, chain logs and reviewed rope changes from before this date. Open defects and anything awaiting approval are kept."
+                         : "Needs a connection.")
                 }
-                .disabled(isPurging || !connectivity.isOnline)
-                if let resultMessage {
-                    Text(resultMessage).font(.subheadline)
-                }
-            } header: {
-                Text("Free Up Space")
-            } footer: {
-                Text(connectivity.isOnline
-                     ? "Deletes completed checklists, closed defects with their photos, reviewed service records, chain logs and reviewed rope changes from before this date. Open defects and anything awaiting approval are kept."
-                     : "Needs a connection.")
             }
         }
         .navigationTitle("Data & Storage")
@@ -568,7 +601,7 @@ struct DataStorageView: View {
                     .foregroundStyle(Color.secondary)
             }
             ProgressView(value: min(fraction, 1))
-                .tint(fraction >= UsageReport.criticalFraction ? Color.red : fraction >= UsageReport.warningFraction ? Color.orange : Color.brand)
+                .tint(fraction >= UsageReport.criticalFraction ? Color.red : fraction >= UsageReport.warningFraction ? Color.warning : Color.brand)
             Text(detail).font(.caption).foregroundStyle(Color.secondary)
         }
         .padding(.vertical, 4)
@@ -608,7 +641,7 @@ struct DeleteAccountView: View {
             Section {
                 Text("Deleting your account removes your login, your profiles, and your membership in every fleet. Checklists and reports you submitted stay in each fleet's records, labelled with your name, until they're deleted under the fleet's retention policy.")
                     .font(.subheadline)
-                Text("If you're the only manager of a fleet with other members, make someone else a manager first. If you're the only member, the fleet and all its data are deleted.")
+                Text("If you're the only owner of a fleet with other members, make someone else an owner first. If you're the only member, the fleet and all its data are deleted.")
                     .font(.subheadline)
                     .foregroundStyle(Color.secondary)
             }

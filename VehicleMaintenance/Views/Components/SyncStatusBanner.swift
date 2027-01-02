@@ -27,11 +27,11 @@ struct SyncStatusBanner: View {
                     }
                     .font(.caption.weight(.bold))
                     .buttonStyle(.bordered)
-                    .tint(.white)
+                    .tint(bannerColor == .warningFill ? Color.black : Color.white)
                 }
             }
             .font(.footnote.weight(.medium))
-            .foregroundStyle(.white)
+            .foregroundStyle(bannerColor == .warningFill ? Color.black : .white)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(bannerColor, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -43,7 +43,7 @@ struct SyncStatusBanner: View {
 
     private var bannerColor: Color {
         if !connectivity.isOnline { return .gray }
-        return error == nil ? .blue : .orange
+        return error == nil ? .blue : .warningFill
     }
 
     /// "2 photos and 1 receipt", or nil if nothing is waiting.

@@ -4,7 +4,8 @@ import { session } from '../data/session';
 import { useObservable } from '../data/store';
 import { Banner, Field, Page, Row, Section } from '../ui/kit';
 import { Icon } from '../ui/icons';
-import { roleName, type Invite } from '../logic/model';
+import type { Invite } from '../logic/model';
+import { levelName, storedLevel } from '../logic/abilities';
 
 /** Switch fleets, accept invites, or create a new fleet. */
 export function FleetPickerPage({ initial = false }: { initial?: boolean }) {
@@ -33,7 +34,7 @@ export function FleetPickerPage({ initial = false }: { initial?: boolean }) {
           {session.invites.map((invite) => (
             <div className="pad" key={invite.id}>
               <div className="strong">{invite.fleetName}</div>
-              <div className="subtitle mb">{invite.invitedByName} invited you as a {roleName(invite.role).toLowerCase()}.</div>
+              <div className="subtitle mb">{invite.invitedByName} invited you as a {levelName(storedLevel(invite)).toLowerCase()}.</div>
               <div className="btn-row">
                 <button className="btn small" onClick={() => setAccepting(invite)}>Join</button>
                 <button className="btn small red" onClick={() => session.decline(invite)}>Decline</button>
@@ -82,7 +83,7 @@ function CreateFleet({ onDone, onCancel }: { onDone: () => void; onCancel: () =>
   return (
     <Page title="New Fleet" inlineTitle back={false} actions={<button className="btn plain" onClick={onCancel}>Cancel</button>}>
       <h1 className="page-title">New Fleet</h1>
-      <Section footer={<>You'll be the fleet's manager. You can invite drivers and other managers next.<br /><br />If your company already uses Jabroni Jalopies, don't create a new fleet: ask your manager to invite {session.email} instead.</>}>
+      <Section footer={<>You'll be the fleet's owner. You can invite managers, mechanics and drivers next.<br /><br />If your company already uses Jabroni Jalopies, don't create a new fleet: ask your manager to invite {session.email} instead.</>}>
         <Field><input placeholder="Fleet name (e.g. Acme Delivery)" value={name} onChange={(e) => setName(e.target.value)} aria-label="Fleet name" /></Field>
         <Field label="Distance">
           <select value={unit} onChange={(e) => setUnit(e.target.value as 'mi' | 'km')}>
@@ -111,7 +112,7 @@ function AcceptInvite({ invite, onDone, onCancel }: { invite: Invite; onDone: ()
       <h1 className="page-title">Join Fleet</h1>
       <Section>
         <Row value={invite.fleetName}>Fleet</Row>
-        <Row value={roleName(invite.role)}>Role</Row>
+        <Row value={levelName(storedLevel(invite))}>Role</Row>
         <Row value={invite.invitedByName}>Invited by</Row>
       </Section>
       <Section header="Your Profile in This Fleet" footer="Each fleet has its own profile. Your name is shown to the fleet; your phone number and email are only visible to its managers.">

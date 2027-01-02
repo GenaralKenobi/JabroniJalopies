@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Banner, useFleet } from '../ui/kit';
+import { deviceName } from '../ui/wide';
 import { Icon, type IconName } from '../ui/icons';
 import type { EquipmentAlert } from '../data/fleet';
 import { photoQueue, photoUrl } from '../data/photos';
@@ -19,10 +20,10 @@ export function ConditionBadge({ condition }: { condition: Condition }) {
 }
 
 export function DueBadge({ status }: { status: DueStatus }) {
-  return <Badge color={status === 2 ? 'red' : status === 1 ? 'orange' : 'green'}><Icon name={status === 2 ? 'warning' : status === 1 ? 'clock' : 'checked'} /> {dueLabel(status)}</Badge>;
+  return <Badge color={status === 2 ? 'solid-orange' : status === 1 ? 'orange' : 'green'}><Icon name={status === 2 ? 'warning' : status === 1 ? 'clock' : 'checked'} /> {dueLabel(status)}</Badge>;
 }
 
-export const OverdueBadge = ({ count }: { count: number }) => count > 0 ? <Badge color="orange"><Icon name="calendarOverdue" /> {count} overdue</Badge> : null;
+export const OverdueBadge = ({ count }: { count: number }) => count > 0 ? <Badge color="solid-orange"><Icon name="calendarOverdue" /> {count} overdue</Badge> : null;
 
 /** Fleet list: a truck with a saw or rope that has a problem. */
 export function EquipmentBadge({ alerts }: { alerts: EquipmentAlert[] }) {
@@ -77,7 +78,7 @@ export function DefectStatusBadge({ defect }: { defect: Defect }) {
   const tag = defectTag(defect);
   const minor = isMinorDefect(defect);
   if (!tag) return <Badge color={minor ? 'gray' : 'orange'}>{defectStatusLabel(defect.status)}</Badge>;
-  return <Badge color={minor ? 'gray' : tag === 'soon' ? 'orange' : 'red'}>{tag === 'unsafe' ? 'Unsafe' : priorityLabel(tag)}</Badge>;
+  return <Badge color={minor ? 'gray' : tag === 'soon' ? 'orange' : tag === 'immediately' ? 'solid-orange' : 'red'}>{tag === 'unsafe' ? 'Unsafe' : priorityLabel(tag)}</Badge>;
 }
 
 /** "Do not use" or "2 problems" for a saw or rope; nothing when only minor problems are open. */
@@ -156,7 +157,7 @@ export function DefectPhotoView({ photoId, photo, onOpen }: { photoId: string; p
     const stale = Date.now() - photo.addedAt.getTime() > 24 * 3600_000;
     return <div className="photo">{stale ? `Photo never arrived — ask ${photo.addedByName}` : `Photo pending from ${photo.addedByName}'s phone`}</div>;
   }
-  return <div className="photo">{!failed ? 'Loading…' : signal.online ? "Can't load photo" : 'Not saved on this phone yet. Needs signal.'}</div>;
+  return <div className="photo">{!failed ? 'Loading…' : signal.online ? "Can't load photo" : `Not saved on this ${deviceName()} yet. Needs signal.`}</div>;
 }
 
 export function Lightbox({ url, onClose }: { url?: string; onClose: () => void }) {

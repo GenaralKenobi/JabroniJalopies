@@ -19,9 +19,10 @@ import {
   isMinorDefect, isOpen, vehicleName, type ChainInventory, type ChainLogItem, type ChainLogKind, type ChainSize, type ChecklistTemplate,
   type Defect, type DefectEvent, type DefectEventType, type DefectOwner, type DefectPhoto, type DefectResolution,
   type DefectPriority,
-  type Equipment, type Invite, type LengthChange, type Member, type Reminder, type Role, type ServiceRecord,
+  type Equipment, type Invite, type LengthChange, type Member, type Reminder, type ServiceRecord,
   type SpecSection, type TruckItem, type Vehicle, type ServiceType, type KitPart, type TruckKit, type ItemMove,
 } from '../logic/model';
+import { fleetOwners, levelIncludes, levelKind, levelRole, storedLevel, type Ability, type AccessLevel } from '../logic/abilities';
 
 // Every write the website makes, matching VehicleMaintenance/Backend/FleetModel+*.swift so the
 // app and the website keep the same records (and pass the same security rules). Writes go to
@@ -35,7 +36,7 @@ const ownerDoc = (s: FleetStore, owner: DefectOwner): DocumentReference =>
 
 /** Estimated record count (for the storage estimate); sent on its own so it can't block real records. */
 function bumpRecordCount(s: FleetStore, count: number) {
-  if (count) updateDoc(P.fleet(s.fleetId), { 'usage.recordCount': increment(count) }).catch(() => undefined);
+  if (count && s.canContribute) updateDoc(P.fleet(s.fleetId), { 'usage.recordCount': increment(count) }).catch(() => undefined);
 }
 
 /** Adjusts summary counts, e.g. { openDefects: 1 }. Sent on its own so it never blocks the action. */
@@ -111,7 +112,7 @@ export function restoreVehicle(s: FleetStore, vehicle: Vehicle) {
  * the wrong date can't erase anything early. Quiet: whatever isn't finished is tried again next time.
  */
 export async function eraseExpiredVehicles(s: FleetStore) {
-  if (!s.isManager || !navigator.onLine) return;
+  if (!s.isOwner || !navigator.onLine) return;
   for (const vehicle of s.expiredVehicles) {
     try {
       // A transaction needs the server, so this can't wait on the phone and go through later.
@@ -144,11 +145,32 @@ export function updateMyProfile(s: FleetStore, displayName: string, phone: strin
   inBackground(b.commit(), 'Saving profile');
 }
 
-export function setRole(s: FleetStore, member: Member, role: Role) {
-  if (member.role === 'manager' && role !== 'manager' && s.managers.length <= 1) {
-    throw new Error('A fleet needs at least one manager.');
+/** Owners only. A new role starts with that role's usual abilities. */
+export function setLevel(s: FleetStore, member: Member, level: AccessLevel) {
+  if (!s.fleet || level === s.levelOf(member)) return;
+  const others = s.owners.map((m) => m.id).filter((id) => id !== member.id);
+  if (level !== 'owner' && !others.length && s.levelOf(member) === 'owner') {
+    throw new Error('A fleet needs at least one owner. Make someone else an owner first.');
   }
-  inBackground(updateDoc(doc(P.members(s.fleetId), member.id), { role }), 'Changing role');
+  const b = batch();
+  b.update(doc(P.members(s.fleetId), member.id), {
+    role: levelRole(level), kind: levelKind(level) ?? deleteField(), can: deleteField(),
+  });
+  const before = fleetOwners(s.fleet);
+  const after = level === 'owner' ? [...others, member.id] : others;
+  if (after.length !== before.length || after.some((id) => !before.includes(id))) b.update(P.fleet(s.fleetId), { ownerUids: after });
+  inBackground(b.commit(), 'Changing role');
+}
+
+/** Owners only. Stores only what differs from the person's role, so the role stays the starting point. */
+export function setAbility(s: FleetStore, member: Member, ability: Ability, on: boolean) {
+  inBackground(updateDoc(doc(P.members(s.fleetId), member.id), {
+    [`can.${ability}`]: on === levelIncludes(storedLevel(member), ability) ? deleteField() : on,
+  }), `Changing what ${member.displayName} can do`);
+}
+
+export function resetAbilities(s: FleetStore, member: Member) {
+  inBackground(updateDoc(doc(P.members(s.fleetId), member.id), { can: deleteField() }), `Changing what ${member.displayName} can do`);
 }
 
 export function setSeesAllVehicles(s: FleetStore, member: Member, seesAll: boolean) {
@@ -164,6 +186,7 @@ export function setAssigned(s: FleetStore, memberId: string, vehicleId: string, 
 export function removeMember(s: FleetStore, member: Member) {
   if (member.role === 'manager' && s.managers.length <= 1) throw new Error('A fleet needs at least one manager.');
   const b = batch();
+  if (s.fleet?.ownerUids?.includes(member.id)) b.update(P.fleet(s.fleetId), { ownerUids: arrayRemove(member.id) });
   b.delete(doc(P.contacts(s.fleetId), member.id));
   b.delete(doc(P.members(s.fleetId), member.id));
   for (const v of s.vehicles) {
@@ -175,15 +198,17 @@ export function removeMember(s: FleetStore, member: Member) {
   inBackground(b.commit(), 'Removing member');
 }
 
-export function invite(s: FleetStore, email: string, role: Role) {
+export function invite(s: FleetStore, email: string, level: AccessLevel) {
   const normalized = email.trim().toLowerCase();
   if (!normalized.includes('@') || !normalized.includes('.')) throw new Error('Enter a valid email address.');
   if (Object.values(s.contacts).some((c) => c.email === normalized)) throw new Error(`${normalized} is already in this fleet.`);
   if (s.invites.some((i) => i.email === normalized)) throw new Error(`${normalized} has already been invited.`);
   const record: Omit<Invite, 'id' | 'createdAt'> = {
-    fleetId: s.fleetId, fleetName: s.fleet?.name ?? '', email: normalized, role, invitedBy: s.uid,
+    fleetId: s.fleetId, fleetName: s.fleet?.name ?? '', email: normalized, role: levelRole(level), invitedBy: s.uid,
     invitedByName: s.myName, status: 'pending',
   };
+  const kind = levelKind(level);
+  if (kind) record.kind = kind;
   inBackground(writeBatch(fb().db).set(doc(P.invites()), { ...record, createdAt: serverTimestamp() }).commit(), 'Sending invite');
 }
 
@@ -338,23 +363,23 @@ function applyApprovedService(s: FleetStore, b: ReturnType<typeof batch>, record
   }
 }
 
-/** Managers' entries are approved straight away; drivers' wait for sign-off. */
+/** Entries from people who don't need approval count straight away; others wait for sign-off. */
 export function logService(s: FleetStore, vehicle: Vehicle, draft: Omit<ServiceRecord, 'id' | 'status' | 'createdBy' | 'createdByName'>
   & Partial<ServiceRecord>, cost: number | undefined) {
   const isNew = !draft.id;
   const ref = isNew ? doc(P.services(s.fleetId, vehicle.id)) : doc(P.services(s.fleetId, vehicle.id), draft.id!);
   const record: Omit<ServiceRecord, 'id'> = {
     ...draft,
-    status: isNew ? (s.isManager ? 'approved' : 'pending') : draft.status!,
+    status: isNew ? (s.servicesCountImmediately ? 'approved' : 'pending') : draft.status!,
     createdBy: isNew ? s.uid : draft.createdBy!,
     createdByName: isNew ? s.myName : draft.createdByName!,
     expireAt: retentionExpiry(draft.date),
   };
-  if (isNew && s.isManager) Object.assign(record, { reviewedBy: s.uid, reviewedByName: s.myName, reviewedAt: new Date() });
+  if (isNew && s.servicesCountImmediately) Object.assign(record, { reviewedBy: s.uid, reviewedByName: s.myName, reviewedAt: new Date() });
   delete (record as Partial<ServiceRecord>).id;
   const b = batch();
   b.set(ref, isNew ? { ...toFirestore(record), createdAt: serverTimestamp() } : toFirestore(record));
-  if (s.isManager) {
+  if (s.canEditCosts) {
     const costRef = doc(P.costs(s.fleetId, vehicle.id), ref.id);
     if (cost != null) b.set(costRef, { amount: cost, expireAt: record.expireAt });
     else if (!isNew) b.delete(costRef);
@@ -388,7 +413,7 @@ export function rejectService(s: FleetStore, vehicleId: string, record: ServiceR
 export function deleteService(s: FleetStore, vehicleId: string, record: ServiceRecord) {
   const b = batch();
   b.delete(doc(P.services(s.fleetId, vehicleId), record.id));
-  if (s.isManager) b.delete(doc(P.costs(s.fleetId, vehicleId), record.id));
+  if (s.isOwner || s.canEditCosts) b.delete(doc(P.costs(s.fleetId, vehicleId), record.id));
   inBackground(b.commit(), 'Deleting service record');
   if (record.status === 'pending') adjustSummary(s, { kind: 'vehicle', id: vehicleId }, { pendingServices: -1 });
 }

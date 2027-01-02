@@ -70,9 +70,23 @@ describe('copy contents', () => {
     const records = data();
     records.vehicles[0].receipts[1] = { ...records.vehicles[0].receipts[1], status: 'approved', serviceIds: ['s1'], reviewedAt: at };
     const [read, typed] = receiptsToCopy(records);
+    // Two jobs from one receipt: the file name holds what both cost.
+    const { services, costs } = records.vehicles[0];
+    services.push({ ...services[0], id: 's2', serviceType: 'other', title: 'Water pump' });
+    costs.push({ id: 's2', amount: 300.02 });
+    records.vehicles[0].receipts[1].serviceIds = ['s1', 's2'];
+    expect(receiptsToCopy(records)[1].name).toContain('Oil Change, Water pump - Quick Lube - $390.01');
     expect(typed.name).toBe('Receipts/Van 12/2026-12-26 Oil Change - Quick Lube - $89.99 - Van 12.pdf');
     expect(typed.changedAt).toBe(at);
     expect(read.text.split('\n')).toEqual(["Van: 12 2021 Ford Transit X", "2026-12-20 Joe's Tire/Brake Joe's Tire/Brake", 'Oil Change', 'Tire Rotation', 'Oil 40.00', 'Total 412.50']);
+  });
+  test('a deleted receipt leaves the spreadsheets, so nothing is counted twice, but its PDF is still copied', () => {
+    const records = data();
+    records.vehicles[0].receipts[0].status = 'deleted';
+    const sheets = spreadsheets(records, new Map());
+    expect(sheets['Receipts.csv']).not.toContain('r1');
+    expect(sheets['Receipt Lines.csv']).not.toContain('r1');
+    expect(receiptsToCopy(records).map((r) => r.id)).toEqual(['r1', 'r2']);
   });
   test('the full records keep every field, with truck pictures as text', () => {
     const json = JSON.parse(recordsJson(data({ photo: new Uint8Array([255, 216, 0]) })));

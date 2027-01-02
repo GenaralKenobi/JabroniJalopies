@@ -30,7 +30,7 @@ export function VehicleFormPage() {
   }, [draft.photo]);
 
   if (vehicleId && !original) return <Page back title="Vehicle"><Empty title="Vehicle not found" /></Page>;
-  if (!fleet.isManager) return <Page back title="Vehicle"><Empty title="Managers only">Only managers can add or edit vehicles.</Empty></Page>;
+  if (!fleet.can('editTrucks') || (!original && !fleet.isManager)) return <Page back title="Vehicle"><Empty title={original ? "You can't edit vehicles" : 'Only managers can add vehicles'} /></Page>;
 
   const unit = draft.readingUnit === 'hr' ? 'hr' : fleet.fleetUnit;
   const set = (change: Partial<Vehicle>) => setDraft({ ...draft, ...change });

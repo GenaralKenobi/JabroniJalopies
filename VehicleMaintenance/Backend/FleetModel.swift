@@ -53,6 +53,8 @@ final class FleetModel {
     private(set) var contacts: [String: MemberContact] = [:]
     private var contactsListener: ListenerRegistration?
     private var contactsListenerIsManager: Bool?
+    /// Whether receipts were asked for from everyone or only this person.
+    private var receiptsForEveryone: Bool?
 
     private let onLostAccess: () -> Void
     private var baseListeners: [ListenerRegistration] = []
@@ -104,6 +106,34 @@ final class FleetModel {
     var members: [Member] { allMembers ?? (myMember.map { [$0] } ?? []) }
     var membersLoaded: Bool { allMembers != nil }
     var isManager: Bool { me?.role == .manager }
+    var isOwner: Bool { myLevel == .owner }
+    var myLevel: AccessLevel { me.map { level(of: $0) } ?? .driver }
+    /// Everyone but viewers: checklists, problems, mileage and services for approval.
+    var canContribute: Bool { myLevel != .viewer }
+    func can(_ ability: Ability) -> Bool { me?.allows(ability) ?? false }
+    var canEditCosts: Bool { can(.seeCosts) && (can(.approve) || can(.logServices)) }
+    /// Receipts show prices.
+    var canReviewReceipts: Bool { can(.seeCosts) && can(.approve) }
+    /// People who deal with what others report load every truck's details, to keep the counts right.
+    private var overseesFleet: Bool { isManager || can(.closeProblems) || can(.approve) || can(.editEquipment) }
+
+    /// Doesn't need a manager's approval for services.
+    var servicesCountImmediately: Bool { can(.logServices) || can(.approve) }
+
+    /// Approvers can change any entry. Others only their own, until it's reviewed (or any time if it needed no approval).
+    func canEdit(_ record: ServiceRecord) -> Bool {
+        guard canContribute else { return false }
+        return can(.approve) || (record.createdBy == uid && (can(.logServices) || record.status == .pending))
+    }
+
+    /// Service history is permanent, so only an owner can delete from it.
+    func canDelete(_ record: ServiceRecord) -> Bool {
+        isOwner || (canContribute && record.createdBy == uid && record.status == .pending)
+    }
+
+    func level(of member: Member) -> AccessLevel {
+        fleet?.isOwner(member, members: allMembers) == true ? .owner : member.level
+    }
     var myName: String { me?.displayName ?? email }
     var person: InspectionPlanner.Person { .init(uid: uid, name: myName) }
     var photosEnabled: Bool { fleet?.photosEnabled ?? false }
@@ -119,6 +149,7 @@ final class FleetModel {
     }
 
     var managers: [Member] { members.filter { $0.role == .manager } }
+    var owners: [Member] { members.filter { level(of: $0) == .owner } }
 
     func vehicle(_ id: String?) -> Vehicle? {
         guard let id else { return nil }
@@ -139,10 +170,10 @@ final class FleetModel {
     func reminderStatus(of vehicle: Vehicle) -> DueStatus? {
         guard let id = vehicle.id else { return nil }
         if let items = reminders[id] {
-            return items.isEmpty ? nil : items.map { $0.status(currentOdometer: vehicle.odometer) }.max()
+            return items.isEmpty ? nil : items.map { $0.status(currentOdometer: vehicle.odometer, unit: vehicle.unit) }.max()
         }
         // Not loaded on this phone: use the truck's summary.
-        return VehicleSummaries.reminderStatus(vehicle.summary, odometer: vehicle.odometer)
+        return VehicleSummaries.reminderStatus(vehicle.summary, odometer: vehicle.odometer, unit: vehicle.unit)
     }
 
     func checklists(for vehicleId: String) -> [ChecklistTemplate] {
@@ -173,6 +204,27 @@ final class FleetModel {
             if lhs.defect.urgencyRank != rhs.defect.urgencyRank { return lhs.defect.urgencyRank < rhs.defect.urgencyRank }
             return lhs.defect.reportedAt > rhs.defect.reportedAt
         }
+    }
+
+    /// The list of saws and ropes has arrived, so none with a problem is still missing.
+    private var equipmentLoaded: Bool {
+        !equipmentListeners.isEmpty && equipmentListeners.keys.allSatisfy { equipmentByQuery[$0] != nil }
+    }
+
+    /// Nothing open on this truck or the saws and ropes on it. False while that isn't known yet.
+    func hasNoOpenDefects(on vehicle: Vehicle) -> Bool {
+        let id = vehicle.id ?? ""
+        return equipmentLoaded && VehicleSummaries.nothingOpen(loaded: openDefects[id], count: vehicle.summary?.openDefects)
+            && equipment.allSatisfy { $0.vehicleId != id || hasNoOpenDefects(on: $0) }
+    }
+
+    private func hasNoOpenDefects(on item: Equipment) -> Bool {
+        VehicleSummaries.nothingOpen(loaded: equipmentDefects[item.id ?? ""], count: item.summary?.openDefects)
+    }
+
+    /// Nothing open anywhere this person can see.
+    var hasNoOpenDefects: Bool {
+        !sortedVehicles.isEmpty && sortedVehicles.allSatisfy { hasNoOpenDefects(on: $0) } && equipment.allSatisfy { hasNoOpenDefects(on: $0) }
     }
 
     var allPendingServices: [(vehicle: Vehicle, record: ServiceRecord)] {
@@ -421,6 +473,14 @@ final class FleetModel {
         }
 
         updateMemberListListener()
+        // Which receipts can be asked for depends on seeing costs, so ask again if that changes.
+        if receiptsForEveryone != can(.seeCosts) {
+            receiptsForEveryone = can(.seeCosts)
+            for vehicleId in Array(perVehicle.keys) {
+                perVehicle[vehicleId]?.removeValue(forKey: .receipts)?.remove()
+                clear(.receipts, vehicleId: vehicleId)
+            }
+        }
         // What's loaded per truck depends on the role (managers load more).
         updatePerVehicleListeners()
         updatePerEquipmentListeners()
@@ -430,17 +490,19 @@ final class FleetModel {
             Task { await PushRegistration.shared.enableIfWanted() }
         }
 
-        if me.role == .manager, inviteListener == nil {
+        if can(.invite), inviteListener == nil {
             let query = FS.invites
                 .whereField("fleetId", isEqualTo: fleetId)
                 .whereField("status", isEqualTo: InviteStatus.pending.rawValue)
             inviteListener = firestoreListen(query) { [weak self] (items: [Invite], _) in
                 self?.invites = items.sorted { $0.email < $1.email }
             }
-        } else if me.role != .manager {
+        } else if !can(.invite) {
             inviteListener?.remove()
             inviteListener = nil
             invites = []
+        }
+        if me.role != .manager {
             // Maintenance reminder and schedule notifications are for managers only.
             ReminderNotifications.sync([], prefix: fleetId)
             ScheduleAlerts.sync(fleetId: fleetId, alerts: [])
@@ -574,9 +636,9 @@ final class FleetModel {
         let watched = (watchedVehicles[id] ?? 0) > 0
         var feeds: Set<VehicleFeed> = []
         // A missing summary means "unknown", so load to find out.
-        if watched || isManager || (vehicle.summary?.openDefects ?? 1) != 0 { feeds.insert(.defects) }
+        if watched || overseesFleet || (vehicle.summary?.openDefects ?? 1) != 0 { feeds.insert(.defects) }
         if watched || isManager || allRemindersWatchers > 0 { feeds.insert(.reminders) }
-        if watched || isManager { feeds.formUnion([.pendingServices, .receipts]) }
+        if watched || overseesFleet { feeds.formUnion([.pendingServices, .receipts]) }
         if watched || allChainsWatchers > 0 { feeds.insert(.chains) }
         return feeds
     }
@@ -627,6 +689,7 @@ final class FleetModel {
                 guard let self else { return }
                 reminders[vehicleId] = items.sorted { ($0.nextDueDate ?? .distantFuture) < ($1.nextDueDate ?? .distantFuture) }
                 syncReminderNotifications()
+                scheduleAlertsSoon()
                 if snapshot.isServerConfirmed { reconcileReminderSummary(vehicleId: vehicleId, reminders: items) }
             }
         case .pendingServices:
@@ -644,8 +707,8 @@ final class FleetModel {
             }
         case .receipts:
             var query = FS.receipts(fleetId, vehicleId).whereField("status", in: ReceiptStatus.open.map(\.rawValue))
-            // The security rules let drivers ask only for their own.
-            if !isManager { query = query.whereField("createdBy", isEqualTo: uid) }
+            // Receipts show prices, so without seeing costs people can ask only for their own.
+            if !can(.seeCosts) { query = query.whereField("createdBy", isEqualTo: uid) }
             return firestoreListen(query) { [weak self] (items: [ScannedReceipt], _) in
                 guard let self else { return }
                 openReceipts[vehicleId] = items.sorted { $0.createdAt > $1.createdAt }
@@ -658,8 +721,8 @@ final class FleetModel {
         guard let id = item.id else { return [] }
         let watched = (watchedEquipment[id] ?? 0) > 0
         var feeds: Set<EquipmentFeed> = []
-        if watched || isManager || (item.summary?.openDefects ?? 1) != 0 { feeds.insert(.defects) }
-        if item.type == .rope, watched || isManager { feeds.insert(.lengthChanges) }
+        if watched || overseesFleet || (item.summary?.openDefects ?? 1) != 0 { feeds.insert(.defects) }
+        if item.type == .rope, watched || overseesFleet { feeds.insert(.lengthChanges) }
         return feeds
     }
 
@@ -784,13 +847,13 @@ extension FleetModel {
             var paths = Set(defects.flatMap { defect in
                 defect.photos.values.compactMap { $0.status == .uploaded ? $0.path : nil }
             })
-            if isManager {
+            if canReviewReceipts {
                 // Receipts to review too, so they can be approved without signal.
                 for (vehicleId, receipts) in openReceipts {
                     paths.formUnion(receipts.map { $0.pdfPath(fleetId: self.fleetId, vehicleId: vehicleId) })
                 }
             }
-            PhotoCache.shared.keepOpenDefectPhotos(paths, download: isManager)
+            PhotoCache.shared.keepOpenDefectPhotos(paths, download: overseesFleet)
         }
     }
 }

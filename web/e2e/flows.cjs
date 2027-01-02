@@ -23,8 +23,8 @@ async function emulatorUser(email, password) {
   const browser = await chromium.launch();
   const failures = []; global.__failures = failures;
   let step = '';
-  async function session(email, password, run) {
-    const context = await browser.newContext({ ...devices['iPhone 15'] });
+  async function session(email, password, run, device = devices['iPhone 15']) {
+    const context = await browser.newContext({ ...device });
     const page = await context.newPage();
     page.setDefaultTimeout(12_000);
     page.on('pageerror', (e) => failures.push(`[${step}] pageerror: ${e.message}`));
@@ -99,6 +99,7 @@ async function emulatorUser(email, password) {
     await pressure.getByPlaceholder('Enter number').fill('20');
     await page.getByRole('button', { name: /Submit Checklist/ }).click();
     await check('checklist-submitted');
+    if (!(await page.getByText(/Checklist saved\.[^]*Chuck Norris/).count())) failures.push('[jokes] no joke after a clean checklist');
     await page.getByRole('button', { name: 'OK' }).click();
 
     // Report and close a problem
@@ -227,6 +228,12 @@ async function emulatorUser(email, password) {
     // Plan Van 12's monthly service
     await page.goto(BASE + '/upcoming');
     await page.getByRole('button', { name: 'Expand All' }).click();
+    // Hour meters warn 60 hours ahead: with 198 to go, the chipper's oil change isn't due soon
+    const chipperOil = page.locator('div.row', { hasText: '1,430 hr' });
+    await chipperOil.waitFor(); // each truck's reminders load after its row appears
+    if (/due soon/i.test(await chipperOil.innerText())) failures.push('[hours-reminder] due soon with 198 hours to go');
+    await chipperOil.scrollIntoViewIfNeeded();
+    await check('hours-reminder');
     await page.getByRole('link', { name: 'Plan' }).first().click();
     await page.getByRole('checkbox').uncheck();
     await page.getByRole('button', { name: 'Save' }).click();
@@ -444,14 +451,63 @@ async function emulatorUser(email, password) {
     if (!/^Acme Delivery copy \d{4}-\d\d-\d\d\.zip$/.test(download.suggestedFilename())) failures.push(`[fleet-copy] named ${download.suggestedFilename()}`);
     expectIn('Spreadsheets/Trucks.csv', 'Truck 99');
     expectIn('Spreadsheets/Service History.csv', '412.5');
-    expectIn('Spreadsheets/Problems.csv', 'Dent in rear door.jpg');
+    expectIn('Spreadsheets/Problems.csv', 'Dent in rear door (');
     expectIn('Spreadsheets/Truck Contents.csv', 'Gauze pads x4; Eyewash');
     expectIn('Spreadsheets/Members.csv', 'dan@demo.test');
     expectIn('All Records.json', 'new.driver@demo.test');
-    const jpg = unzip('-p', zip, 'Photos/Van 7/*Dent in rear door.jpg');
+    const jpg = unzip('-p', zip, 'Photos/Van 7/*Dent in rear door (*.jpg');
     if (jpg[0] !== 0xff || jpg[1] !== 0xd8) failures.push('[fleet-copy] the photo in the copy is not a JPEG.');
-    const receipt = unzip('-p', zip, 'Receipts/Van 12/*Main Street Truck*Van 12.pdf');
+    const receipt = unzip('-p', zip, 'Receipts/Van 12/*Main Street Truck*Van 12 (*.pdf');
     if (!receipt.toString('latin1').startsWith('%PDF')) failures.push('[fleet-copy] the scanned receipt is missing from the copy.');
+
+    // Someone deletes that problem with its photo, and spoils a truck's plate. The copy puts them back.
+    const owner = { headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' } };
+    const van7 = async () => (await (await fetch(`${FIRESTORE}/vehicles/van-7`, owner)).json()).fields;
+    const dent = async () => ((await (await fetch(`${FIRESTORE}/vehicles/van-7/defects`, owner)).json()).documents ?? []).find((d) => d.fields.title.stringValue === 'Dent in rear door');
+    const plate = (await van7()).licensePlate;
+    const lost = await dent();
+    const photoPath = Object.values(lost.fields.photos.mapValue.fields)[0].mapValue.fields.path.stringValue;
+    const photoUrl = `http://127.0.0.1:9199/v0/b/demo-maintenance.appspot.com/o/${encodeURIComponent(photoPath)}`;
+    await fetch(photoUrl, { method: 'DELETE', ...owner });
+    await fetch(`http://127.0.0.1:8080/v1/${lost.name}`, { method: 'DELETE', ...owner });
+    await fetch(`${FIRESTORE}/vehicles/van-7?updateMask.fieldPaths=licensePlate`, { method: 'PATCH', ...owner, body: JSON.stringify({ fields: { licensePlate: { stringValue: 'SPOILED' } } }) });
+    // The functions aren't running here, so take the server's next step by hand.
+    const serverStep = () => require('child_process').execFileSync('node', ['test/restoreStep.js', page.url().split('/').pop()], { cwd: `${__dirname}/../../firebase/functions` });
+    // Browsers inside other apps answer pop-up questions with "no" without showing them. Restoring must work there too.
+    await page.evaluate(() => {
+      window.confirm = () => false;
+      // For later: a live connection that has gone quiet, as on a phone that was in another app for a moment.
+      const { read } = ReadableStreamDefaultReader.prototype;
+      ReadableStreamDefaultReader.prototype.read = function (...args) {
+        return read.apply(this, args).then((chunk) => (window.__quiet ? new Promise(() => {}) : chunk));
+      };
+    });
+    await page.getByRole('link', { name: 'Restore From a Copy' }).click();
+    await check('restore');
+    await page.getByLabel('Copy', { exact: true }).setInputFiles(zip);
+    await page.getByText('Comparing the copy').waitFor({ timeout: 30000 });
+    serverStep();
+    await page.getByText(/^Missing from the app \(1\)/).waitFor();
+    await page.getByText('License plate: now “SPOILED”').waitFor();
+    if (await page.getByLabel(/The truck and its specs/).isChecked()) failures.push('[restore] a changed record was chosen without asking.');
+    await page.getByLabel(/The truck and its specs/).check();
+    await check('restore-choose');
+    await page.screenshot({ path: `${OUT}/flow-restore-choose-full.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Put Back 2 Records' }).click();
+    await page.getByText('1 record in the app will be replaced').waitFor();
+    await page.getByRole('button', { name: 'Replace', exact: true }).scrollIntoViewIfNeeded();
+    await check('restore-confirm');
+    await page.getByRole('button', { name: 'Replace', exact: true }).click();
+    await page.getByText('Putting records back').waitFor();
+    await page.waitForTimeout(1000); // the confirmation has been sent
+    await page.evaluate(() => { window.__quiet = true; });
+    serverStep();
+    await page.getByText('All photos and receipts are back.').waitFor({ timeout: 30000 });
+    await check('restore-done');
+    if (!(await dent())) failures.push('[restore] the deleted problem did not come back.');
+    if (!(await fetch(photoUrl, owner)).ok) failures.push('[restore] its photo did not come back.');
+    if ((await van7()).licensePlate.stringValue !== plate.stringValue) failures.push('[restore] the license plate did not go back.');
+    await page.goto(BASE + '/settings/storage');
     require('fs').unlinkSync(zip);
 
     // Connect Dropbox (its sign-in is faked): the connection is saved where nobody can read it back, and the status shows.
@@ -524,7 +580,19 @@ async function emulatorUser(email, password) {
     await check('driver-reading-question');
     await page.getByRole('button', { name: /Yes, It's Right/ }).click();
     await check('driver-checklist');
+    // No jokes while something is open: Van 7 still has its dent, and the Defects tab lists it.
+    if (await page.getByText(/Chuck Norris/).count()) failures.push('[jokes] shown on a truck with an open problem');
     await page.getByRole('button', { name: 'OK' }).click();
+    await page.goto(BASE + '/defects');
+    await page.locator('button.row', { hasText: 'Van 7' }).waitFor();
+    if (await page.getByText('Joke of the Day').count()) failures.push('[jokes] shown next to open defects');
+    await page.goto(BASE + '/settings');
+    await page.getByLabel('Jokes').uncheck();
+    await page.reload();
+    await page.getByLabel('Jokes').waitFor();
+    if (await page.getByLabel('Jokes').isChecked()) failures.push('[jokes] turning them off was not remembered');
+    await check('jokes-off');
+    await page.goto(BASE + '/v/van-7');
     await page.getByText('Report a Problem').click();
     await page.getByLabel('Problem').fill('Door won\'t lock');
     await page.getByRole('button', { name: 'Report Problem' }).click();
@@ -553,6 +621,94 @@ async function emulatorUser(email, password) {
     await page.getByRole('button', { name: 'Save' }).click();
     await check('driver-profile');
   });
+
+  // ---------- Roles: the owner makes that driver a mechanic, then a viewer ----------
+  const samIsNow = async (page, role) => {
+    await page.goto(BASE + '/settings/members');
+    await page.getByRole('link', { name: /Sam/ }).click();
+    await page.getByLabel('Role').selectOption(role);
+  };
+  await session('mia.manager@demo.test', 'demo-password', async (page, check) => {
+    await samIsNow(page, 'mechanic');
+    if (await page.getByLabel('See Costs', { exact: true }).isChecked()) failures.push('[roles] a mechanic starts out seeing costs');
+    await page.getByLabel('Edit Checklists').click();
+    await page.getByRole('button', { name: 'Reset to Usual for a Mechanic' }).waitFor();
+    await page.screenshot({ path: `${OUT}/roles-member.png`, fullPage: true });
+    await page.goto(BASE + '/settings/members');
+    await page.getByText('Customized').first().waitFor();
+    await check('roles-members');
+    // The only owner can't step down and leave nobody in charge.
+    await page.getByRole('link', { name: /\(you\)/ }).click();
+    await page.getByLabel('Role').selectOption('manager');
+    await page.getByText('A fleet needs at least one owner.').waitFor();
+    if (await page.getByLabel('Role').inputValue() !== 'owner') failures.push('[roles] the only owner stepped down');
+  });
+  await session('sam.new@demo.test', 'sam-password', async (page, check) => {
+    await page.goto(BASE + '/v/van-7/services/new');
+    await page.getByLabel('Shop').fill('Our own shop');
+    if (await page.getByText('A manager will review this').count() || await page.getByLabel('Cost').count()) failures.push('[roles] the mechanic\'s service form is the driver\'s, or shows costs');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await check('roles-mechanic-service');
+    const logged = (await (await fetch(`${FIRESTORE}/vehicles/van-7/services?pageSize=100`, { headers: { Authorization: 'Bearer owner' } })).json()).documents
+      .find((d) => d.fields.shop?.stringValue === 'Our own shop');
+    if (logged?.fields.status.stringValue !== 'approved') failures.push('[roles] the mechanic\'s service did not count straight away');
+    await page.goto(BASE + '/v/van-7');
+    await page.getByRole('link', { name: /Door won't lock/ }).click();
+    await page.getByRole('button', { name: 'Mark Repaired' }).click();
+    await page.getByRole('dialog').getByLabel('Note').fill('New latch');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await check('roles-mechanic-closed');
+    await page.goto(BASE + '/settings');
+    await page.getByRole('link', { name: 'Checklists' }).waitFor();
+    if (await page.getByText('Rename Fleet').count()) failures.push('[roles] the mechanic sees fleet settings');
+    await check('roles-mechanic-settings');
+  });
+  await session('mia.manager@demo.test', 'demo-password', async (page, check) => {
+    await samIsNow(page, 'viewer');
+    await page.getByText(/can't change anything/).waitFor();
+    if (await page.getByLabel('Close Problems').count()) failures.push('[roles] a viewer has switches');
+    await check('roles-viewer');
+  });
+  await session('sam.new@demo.test', 'sam-password', async (page, check) => {
+    await page.getByText('Van 7').first().waitFor();
+    if (await page.getByRole('link', { name: 'Quick Defect' }).count()) failures.push('[roles] a viewer can report from the home screen');
+    await page.goto(BASE + '/v/van-7');
+    await page.getByText("What's on the Truck").waitFor();
+    for (const name of ['Start Checklist', 'Continue Checklist', 'Report a Problem', 'Log a Service', 'Edit']) {
+      if (await page.getByText(name, { exact: true }).count()) failures.push(`[roles] a viewer is offered "${name}"`);
+    }
+    await check('roles-viewer-truck');
+  });
+
+  // ---------- On a computer: side menu, and the truck list beside the open truck ----------
+  await session('mia.manager@demo.test', 'demo-password', async (page, check) => {
+    const list = page.getByRole('navigation', { name: 'Vehicles' });
+    if (await list.count()) failures.push('[computer] the side list shows with no truck open');
+    await page.getByRole('main').getByText('Van 12').click();
+    await list.getByText('Truck 3').waitFor();
+    await page.getByRole('button', { name: 'Other Checklists' }).click();
+    await page.mouse.move(900, 500); await page.mouse.wheel(0, 900);
+    await list.getByText('Truck 3').click();
+    await page.getByRole('heading', { name: 'Truck 3', level: 1 }).waitFor();
+    if (await page.locator('[aria-expanded="true"]').count()) failures.push('[computer] what was open on one truck stayed open on the next');
+    await page.waitForTimeout(300);
+    if (await page.evaluate(() => scrollY) > 0) failures.push('[computer] the next truck opened part way down');
+    await check('computer-truck');
+    await page.getByRole('link', { name: 'Edit', exact: true }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Changed');
+    page.keepEditing = true; page.dialogs.length = 0;
+    await list.getByText('Van 7').click();
+    await page.waitForTimeout(300);
+    if (!page.dialogs.some((m) => m.includes('Discard')) || !page.url().endsWith('/edit')) failures.push('[computer] unsaved edits were lost by choosing another truck');
+    page.keepEditing = false;
+    await list.getByLabel('Search vehicles').fill('chip');
+    if (await list.getByRole('link').count() !== 1) failures.push('[computer] side list search');
+    await list.getByText('Chipper 1').click();
+    await page.getByRole('heading', { name: 'Chipper 1', level: 1 }).waitFor();
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await page.waitForTimeout(300);
+    if (await list.count()) failures.push('[computer] the side list shows in a narrow window');
+  }, { viewport: { width: 1440, height: 900 } });
 
   await browser.close();
   console.log(failures.length ? 'FAILURES:\n' + failures.join('\n') : 'ALL FLOWS OK');

@@ -12,11 +12,11 @@ struct MembersView: View {
                         NavigationLink {
                             MemberDetailView(memberId: member.id ?? "")
                         } label: {
-                            MemberRow(member: member, isMe: member.id == fleet.uid,
+                            MemberRow(member: member, level: fleet.level(of: member), isMe: member.id == fleet.uid,
                                       email: fleet.contacts[member.id ?? ""]?.email)
                         }
                     } else {
-                        MemberRow(member: member, isMe: member.id == fleet.uid)
+                        MemberRow(member: member, level: fleet.level(of: member), isMe: member.id == fleet.uid)
                     }
                 }
             } header: {
@@ -27,13 +27,13 @@ struct MembersView: View {
                      : "Only managers can see members' email addresses and phone numbers.")
             }
 
-            if fleet.isManager {
+            if fleet.can(.invite) {
                 Section {
                     ForEach(fleet.invites) { invite in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(invite.email)
-                                Text("Invited as \(invite.role.displayName.lowercased())")
+                                Text("Invited as \(invite.level.displayName.lowercased())")
                                     .font(.caption)
                                     .foregroundStyle(Color.secondary)
                             }
@@ -71,14 +71,15 @@ struct MembersView: View {
 
 struct MemberRow: View {
     let member: Member
+    let level: AccessLevel
     var isMe = false
     /// Only passed in for managers.
     var email: String?
 
     var body: some View {
         HStack {
-            Image(systemName: member.role == .manager ? "person.badge.key.fill" : "person.fill")
-                .foregroundStyle(member.role == .manager ? Color.brand : .secondary)
+            Image(systemName: level.symbolName)
+                .foregroundStyle(member.role == .manager ? Color.ink : .secondary)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(member.displayName + (isMe ? " (you)" : ""))
@@ -87,9 +88,14 @@ struct MemberRow: View {
                 }
             }
             Spacer()
-            Text(member.role.displayName)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Color.secondary)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(level.displayName)
+                    .font(.caption.weight(.medium))
+                if level.hasSwitches, member.can?.isEmpty == false {
+                    Text("Customized").font(.caption2)
+                }
+            }
+            .foregroundStyle(Color.secondary)
         }
     }
 }
@@ -101,6 +107,7 @@ struct MemberDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var errorMessage: String?
     @State private var confirmingRemove = false
+    @State private var confirmingOwner = false
 
     var body: some View {
         if let member = fleet.member(memberId) {
@@ -123,18 +130,8 @@ struct MemberDetailView: View {
                     Text("Email and phone are only visible to managers.")
                 }
 
-                Section {
-                    Picker("Role", selection: Binding(
-                        get: { member.role },
-                        set: { newRole in
-                            do { try fleet.setRole(newRole, for: member) } catch { errorMessage = error.localizedDescription }
-                        }
-                    )) {
-                        ForEach(FleetRole.allCases) { Text($0.displayName).tag($0) }
-                    }
-                } footer: {
-                    Text("Managers can edit vehicles, checklists and specs, approve services, close defects, and manage members.")
-                }
+                roleSection(member)
+                if fleet.isOwner, fleet.level(of: member).hasSwitches { abilitiesSection(member) }
 
                 if member.role == .driver {
                     Section {
@@ -168,7 +165,7 @@ struct MemberDetailView: View {
                     }
                 }
 
-                if member.role == .driver || fleet.vehicles.contains(where: { $0.contentsEditorUid == memberId }),
+                if member.role == .driver && member.level != .viewer || fleet.vehicles.contains(where: { $0.contentsEditorUid == memberId }),
                    !fleet.sortedVehicles.isEmpty {
                     Section {
                         ForEach(fleet.sortedVehicles) { vehicle in
@@ -202,7 +199,7 @@ struct MemberDetailView: View {
                     Section { Text(errorMessage).foregroundStyle(.red) }
                 }
 
-                if memberId != fleet.uid {
+                if memberId != fleet.uid, fleet.canRemove(member) {
                     Section {
                         Button("Remove from Fleet", role: .destructive) { confirmingRemove = true }
                     } footer: {
@@ -211,6 +208,11 @@ struct MemberDetailView: View {
                 }
             }
             .navigationTitle(member.displayName)
+            .confirmationDialog("Make \(member.displayName) an owner?", isPresented: $confirmingOwner, titleVisibility: .visible) {
+                Button("Make Owner") { setLevel(.owner, for: member) }
+            } message: {
+                Text("They'll be able to do everything you can, including changing your role, removing you and deleting records for good.")
+            }
             .confirmationDialog("Remove \(member.displayName) from the fleet?", isPresented: $confirmingRemove,
                                 titleVisibility: .visible) {
                 Button("Remove", role: .destructive) {
@@ -226,12 +228,64 @@ struct MemberDetailView: View {
             ContentUnavailableView("Member Not Found", systemImage: "person.slash")
         }
     }
+
+    private func setLevel(_ level: AccessLevel, for member: Member) {
+        do {
+            try fleet.setLevel(level, for: member)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func roleSection(_ member: Member) -> some View {
+        let level = fleet.level(of: member)
+        return Section {
+            if fleet.isOwner {
+                Picker("Role", selection: Binding(
+                    get: { level },
+                    set: { if $0 == .owner { confirmingOwner = true } else { setLevel($0, for: member) } }
+                )) {
+                    ForEach(AccessLevel.allCases) { Text($0.displayName).tag($0) }
+                }
+            } else {
+                LabeledContent("Role", value: level.displayName)
+            }
+        } footer: {
+            Text(level.summary + (fleet.isOwner ? "" : " Only an owner can change roles."))
+        }
+    }
+
+    private func abilitiesSection(_ member: Member) -> some View {
+        Section {
+            ForEach(Ability.allCases) { ability in
+                Toggle(isOn: Binding(
+                    get: { member.allows(ability) },
+                    set: { fleet.setAbility(ability, $0, for: member) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ability.title)
+                        if let note = ability.note {
+                            Text(note).font(.caption).foregroundStyle(Color.secondary)
+                        }
+                    }
+                }
+            }
+            if member.can?.isEmpty == false {
+                Button("Reset to Usual for a \(member.level.displayName)") { fleet.resetAbilities(of: member) }
+            }
+        } header: {
+            Text("What \(member.displayName) Can Do")
+        } footer: {
+            Text("Everyone but viewers can always do checklists and report problems. Changes reach their phone the next time it has signal.")
+        }
+    }
 }
 
 enum InviteMessage {
     static func text(for invite: Invite) -> String {
         """
-        You've been invited to join "\(invite.fleetName)" as a \(invite.role.displayName.lowercased()) in the Jabroni Jalopies app.
+        You've been invited to join "\(invite.fleetName)" as a \(invite.level.displayName.lowercased()) in the Jabroni Jalopies app.
 
         1. Install the Jabroni Jalopies app.
         2. Create an account with this email address: \(invite.email)
@@ -244,7 +298,7 @@ struct InviteFormView: View {
     @Environment(FleetModel.self) private var fleet
     @Environment(\.dismiss) private var dismiss
     @State private var email = ""
-    @State private var role: FleetRole = .driver
+    @State private var level: AccessLevel = .driver
     @State private var sentInvite: Invite?
     @State private var errorMessage: String?
 
@@ -267,11 +321,11 @@ struct InviteFormView: View {
                             .keyboardType(.emailAddress)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                        Picker("Role", selection: $role) {
-                            ForEach(FleetRole.allCases) { Text($0.displayName).tag($0) }
+                        Picker("Role", selection: $level) {
+                            ForEach(fleet.invitableLevels) { Text($0.displayName).tag($0) }
                         }
                     } footer: {
-                        Text("New members can see every vehicle by default. You can limit what drivers see from their member page.")
+                        Text("\(level.summary)\n\nNew members can see every vehicle by default. You can limit what drivers see from their member page.")
                     }
                     if let errorMessage {
                         Text(errorMessage).foregroundStyle(.red)
@@ -288,12 +342,13 @@ struct InviteFormView: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Invite") {
                             do {
-                                sentInvite = try fleet.invite(email: email, role: role)
+                                sentInvite = try fleet.invite(email: email, level: level)
                             } catch {
                                 errorMessage = error.localizedDescription
                             }
                         }
                         .disabled(email.trimmed.isEmpty)
+                            .tint(.brand)
                     }
                 }
             }

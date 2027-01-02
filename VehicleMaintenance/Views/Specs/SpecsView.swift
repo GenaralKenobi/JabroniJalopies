@@ -16,12 +16,13 @@ struct SpecsView: View {
                 ContentUnavailableView {
                     Label("No Specs Yet", systemImage: "list.bullet.rectangle.portrait")
                 } description: {
-                    Text(fleet.isManager
+                    Text(fleet.can(.editTrucks)
                          ? "Add oil type, tire size, pressures and more so drivers can look them up quickly."
                          : "A manager hasn't filled in this vehicle's specs yet.")
                 } actions: {
-                    if fleet.isManager {
+                    if fleet.can(.editTrucks) {
                         Button("Add Specs") { editing = true }.buttonStyle(.borderedProminent)
+                            .tint(.brand)
                     }
                 }
             } else {
@@ -33,7 +34,7 @@ struct SpecsView: View {
                             }
                         }
                     }
-                    if fleet.isManager, let vehicle {
+                    if fleet.can(.editTrucks), let vehicle {
                         let missing = SpecDefaults.emptyRowCount(vehicle.specSections)
                         if missing > 0 {
                             Section {
@@ -48,7 +49,7 @@ struct SpecsView: View {
         .navigationTitle("Specs — \(vehicle?.displayName ?? "")")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if fleet.isManager {
+            if fleet.can(.editTrucks) {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Edit") { editing = true }
                 }
@@ -161,7 +162,7 @@ struct SpecsEditorView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     CancelEditButton(hasChanges: snapshot.differs(from: values)) { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).tint(.brand) }
                 ToolbarItem(placement: .topBarLeading) { EditButton() }
             }
         }

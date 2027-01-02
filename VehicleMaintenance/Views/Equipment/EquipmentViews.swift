@@ -10,7 +10,7 @@ struct EquipmentRow: View {
         let pending = fleet.pendingLengthChanges[item.id ?? ""] ?? []
         HStack(spacing: 12) {
             Image(systemName: item.type.symbolName)
-                .foregroundStyle(condition == .ok ? Color.brand : condition.color)
+                .foregroundStyle(condition == .ok ? Color.secondary : condition.color)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.displayName).foregroundStyle(Color.primary)
@@ -23,7 +23,7 @@ struct EquipmentRow: View {
                 }
                 if !pending.isEmpty {
                     Label("−\(Formatting.feet(pending.reduce(0) { $0 + $1.amountFeet })) pending approval", systemImage: "hourglass").labelStyle(.tight)
-                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        .font(.caption.weight(.semibold)).foregroundStyle(Color.warning)
                 }
             }
             Spacer(minLength: 8)
@@ -39,7 +39,7 @@ struct EquipmentRow: View {
     }
 }
 
-/// Red/orange banner on a truck listing equipment problems, so crews see them before heading out.
+/// Red or yellow banner on a truck listing equipment problems, so crews see them before heading out.
 struct EquipmentAlertBanner: View {
     let alerts: [EquipmentAlert]
 
@@ -54,10 +54,10 @@ struct EquipmentAlertBanner: View {
                     .font(.subheadline)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(doNotUse ? Color.white : .black)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
-        .background(doNotUse ? Color.red : Color.orange, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(doNotUse ? Color.red : Color.warningFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -121,8 +121,10 @@ struct EquipmentDetailView: View {
                         DefectRow(defect: defect)
                     }
                 }
-                Button { showingReport = true } label: {
-                    Label("Report a Problem", systemImage: "exclamationmark.bubble")
+                if fleet.canContribute {
+                    Button { showingReport = true } label: {
+                        Label("Report a Problem", systemImage: "exclamationmark.bubble")
+                    }
                 }
                 if !closedDefects.isEmpty {
                     NavigationLink("Closed Defects (\(closedDefects.count))") {
@@ -132,8 +134,8 @@ struct EquipmentDetailView: View {
             } header: {
                 Text("Defects")
             } footer: {
-                if item.type == .rope && !fleet.isManager {
-                    Text("Only managers can mark a rope \"Do not use\".")
+                if item.type == .rope && fleet.canContribute && !fleet.can(.closeProblems) {
+                    Text("Only managers and mechanics can mark a rope \"Do not use\".")
                 }
             }
         }
@@ -143,12 +145,15 @@ struct EquipmentDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .syncStatusBanner()
         .toolbar {
-            if fleet.isManager {
+            if fleet.can(.editEquipment) {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         Button { showingEdit = true } label: { Label("Edit", systemImage: "pencil") }
                         Button { showingMove = true } label: { Label("Move to Another Truck", systemImage: "arrow.left.arrow.right") }
-                        Button(role: .destructive) { confirmingDelete = true } label: { Label("Remove", systemImage: "trash") }
+                        // Removing one erases its history for good.
+                        if fleet.isOwner {
+                            Button(role: .destructive) { confirmingDelete = true } label: { Label("Remove", systemImage: "trash") }
+                        }
                     } label: {
                         Label("Actions", systemImage: "ellipsis.circle")
                     }
@@ -157,7 +162,7 @@ struct EquipmentDetailView: View {
         }
         .task(id: equipmentId) { await loadHistory() }
         .sheet(isPresented: $showingReport) {
-            ReportDefectView(owner: owner, allowUnsafe: item.type == .chainsaw || fleet.isManager, unsafeLabel: "Do not use")
+            ReportDefectView(owner: owner, allowUnsafe: item.type == .chainsaw || fleet.can(.closeProblems), unsafeLabel: "Do not use")
         }
         .sheet(isPresented: $showingEdit) { EquipmentFormView(item: item) }
         .sheet(isPresented: $showingMove) { MoveEquipmentView(item: item) }
@@ -207,13 +212,13 @@ struct EquipmentDetailView: View {
                 LabeledContent("Minimum", value: Formatting.feet(minimum))
                 if rope.isBelowMinimumLength {
                     Label("Shorter than the minimum length", systemImage: "exclamationmark.triangle.fill").labelStyle(.tight)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.warning)
                 }
             }
             ForEach(pending) { change in
                 VStack(alignment: .leading, spacing: 8) {
                     LengthChangeRow(change: change, ropeName: nil)
-                    if fleet.isManager {
+                    if fleet.can(.editEquipment) {
                         HStack {
                             Button("Approve") { fleet.review(change, of: rope, approve: true) }
                                 .buttonStyle(.borderedProminent).tint(.green)
@@ -223,8 +228,10 @@ struct EquipmentDetailView: View {
                     }
                 }
             }
-            Button { showingReduction = true } label: {
-                Label("Submit Length Reduction", systemImage: "scissors")
+            if fleet.canContribute {
+                Button { showingReduction = true } label: {
+                    Label("Submit Length Reduction", systemImage: "scissors")
+                }
             }
             if !history.isEmpty {
                 NavigationLink("Length History") { LengthHistoryView(changes: history) }
@@ -232,7 +239,7 @@ struct EquipmentDetailView: View {
         } header: {
             Text("Rope Length")
         } footer: {
-            Text(fleet.isManager ? "Approving a reduction updates the rope's length."
+            Text(fleet.can(.editEquipment) ? "Approving a reduction updates the rope's length."
                  : "A manager approves reductions before the length changes. Submissions can't be withdrawn.")
         }
     }
@@ -260,7 +267,7 @@ struct LengthChangeRow: View {
                 Text("−\(Formatting.feet(change.amountFeet))").font(.headline.monospacedDigit()).foregroundStyle(Color.primary)
                 Spacer()
                 switch change.status {
-                case .pending: Text("Pending").font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                case .pending: Text("Pending").font(.caption.weight(.semibold)).foregroundStyle(Color.warning)
                 case .approved: Text("Approved").font(.caption.weight(.semibold)).foregroundStyle(.green)
                 case .rejected: Text("Rejected").font(.caption.weight(.semibold)).foregroundStyle(.red)
                 }
@@ -335,6 +342,7 @@ struct LengthReductionFormView: View {
                         }
                     }
                     .disabled(amount == nil || reason.trimmed.isEmpty)
+                        .tint(.brand)
                 }
             }
         }
@@ -409,6 +417,7 @@ struct EquipmentFormView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save).disabled(draft.name.trimmed.isEmpty)
+                        .tint(.brand)
                 }
             }
         }

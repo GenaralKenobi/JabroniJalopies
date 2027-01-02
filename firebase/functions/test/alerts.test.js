@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildAlert, buildReceiptAlert, isDeadTokenError, chunk } = require('../alerts');
+const { buildAlert, buildReceiptAlert, buildCrashAlert, isDeadTokenError, chunk } = require('../alerts');
 
 test('an unsafe vehicle defect says UNSAFE TO DRIVE', () => {
   const alert = buildAlert({
@@ -70,4 +70,10 @@ test('a receipt alert names the truck and shop, counts what to ask about, and sh
   assert.equal(alert.body, 'Main Street Truck & Auto · 1 charge worth asking about');
   const failed = buildReceiptAlert({ vehicleName: 'Truck 3', receipt: { status: 'failed' } });
   assert.equal(failed.title, "Receipt couldn't be read: Truck 3");
+});
+
+test('a crash alert says who, what they were doing and which version', () => {
+  assert.deepEqual(buildCrashAlert({ kind: 'crash', note: 'Taking a photo', reportedByName: 'Dan', appVersion: '1.3 (30.1)', log: '{}' }),
+    { title: 'The app crashed', body: 'Taking a photo · From Dan · version 1.3 (30.1)' });
+  assert.deepEqual(buildCrashAlert({ kind: 'problem', note: '', reportedByName: '' }), { title: 'App problem reported', body: 'From someone' });
 });

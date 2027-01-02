@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Badge, Banner, Disclosure, Empty, Field, OfflineBanner, Page, Section, useFleet, useOnline, useSafeNavigate } from '../ui/kit';
+import { deviceName } from '../ui/wide';
 import { Icon } from '../ui/icons';
 import { processPhoto } from '../data/photos';
 import { newId } from '../data/paths';
+import { jokesOn, nextJoke } from '../logic/jokes';
 import { submitChecklist } from '../data/actions';
 import { deleteDraftPhotos, getDraftPhoto, putDraftPhoto } from '../data/draftPhotos';
 import {
@@ -204,7 +206,7 @@ export function ChecklistPage() {
     submitted.current = true;
     saveDraftSummary(key, undefined);
     deleteDraftPhotos(Object.keys(photos));
-    const offlineNote = online ? '' : '\n\nSaved on this phone. Open the website again when you have signal to send it.';
+    const offlineNote = online ? '' : `\n\nSaved on this ${deviceName()}. Open the website again when you have signal to send it.`;
     const photoNote = (Object.keys(usedPhotos).length ? '\n\nPhotos will upload in the background.' : '')
       + (skipped.length ? `\n\nNot done yet (still due): ${skipped.map((i) => i.title).join(', ')}.` : '');
     if (plan.unsafeItems.length) {
@@ -213,7 +215,9 @@ export function ChecklistPage() {
       const n = plan.inspection.failedCount;
       setOutcome({ title: 'Checklist Saved', message: `${n} problem${n === 1 ? '' : 's'} reported to your manager.${offlineNote}${photoNote}` });
     } else {
-      setOutcome({ title: 'All Good', message: `Checklist saved.${offlineNote}${photoNote}` });
+      // Only when there's nothing at all to act on.
+      const joke = jokesOn() && !skipped.length && fleet.hasNoOpenDefectsOn(vehicle!) ? `\n\n${nextJoke()}` : '';
+      setOutcome({ title: 'All Good', message: `Checklist saved.${offlineNote}${photoNote}${joke}` });
     }
   }
 
@@ -349,8 +353,8 @@ function ItemCard({ problem, item, answer, existing, lastDone, skips, photosEnab
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <span className="strong" style={{ fontSize: 18 }}>{item.title}</span>
         {item.frequency && <Badge color="blue">{frequencyLabel(item.frequency)}</Badge>}
-        {item.frequency && isSkippedTooOften(skips) && due && <Badge color="orange">Overdue</Badge>}
-        {item.unsafeIfFailed && <Badge color="red">Safety</Badge>}
+        {item.frequency && isSkippedTooOften(skips) && due && <Badge color="solid-orange">Overdue</Badge>}
+        {item.unsafeIfFailed && <Badge color="gray">Safety</Badge>}
       </div>
       {details.length > 0 && (
         // Always in view, with no way to hide them: a hidden line gets forgotten.
@@ -363,7 +367,7 @@ function ItemCard({ problem, item, answer, existing, lastDone, skips, photosEnab
         </div>
       )}
       {existing && (
-        <div className={`banner ${isMinorDefect(existing) ? 'gray' : 'orange'}`} style={{ margin: 0, display: 'block' }}>
+        <div className={`banner ${existing.unsafe ? 'red' : isMinorDefect(existing) ? 'gray' : 'orange'}`} style={{ margin: 0, display: 'block' }}>
           <div className="strong"><Icon name="warning" /> {existing.status === 'reportedFixed' ? 'Defect reported fixed — awaiting manager' : 'Open defect'}</div>
           {existing.details && <div className="subtitle">{existing.details}</div>}
           <div className="caption">{existing.reportedByName}, {relativeTime(existing.reportedAt)}</div>

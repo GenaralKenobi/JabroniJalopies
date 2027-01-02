@@ -9,7 +9,7 @@ struct ServiceRecordRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: record.serviceType.symbolName)
-                .foregroundStyle(.tint)
+                .foregroundStyle(Color.secondary)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(record.displayTitle).foregroundStyle(Color.primary)
@@ -23,7 +23,7 @@ struct ServiceRecordRow: View {
                     Label(showsReviewHint ? "Logged by \(record.createdByName) — tap to review" : "Awaiting manager sign-off",
                           systemImage: "hourglass").labelStyle(.tight)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.warning)
                 case .rejected:
                     Label("Rejected\(record.reviewNote.map { ": \($0)" } ?? "")", systemImage: "xmark.circle").labelStyle(.tight)
                         .font(.caption.weight(.semibold))
@@ -58,6 +58,8 @@ struct ServiceRecordFormView: View {
     @State private var confirmingDelete = false
     @State private var readingQuestion: String?
     @State private var errorMessage: String?
+    /// The scanned receipt this came from, if any (managers).
+    @State private var receipt: ScannedReceipt?
 
     init(vehicle: Vehicle, record: ServiceRecord? = nil, cost: Double? = nil) {
         self.vehicle = vehicle
@@ -72,8 +74,7 @@ struct ServiceRecordFormView: View {
     private var isValid: Bool { draft.serviceType != .other || !draft.title.trimmed.isEmpty }
 
     private var canDelete: Bool {
-        guard let original else { return false }
-        return fleet.isManager || (original.createdBy == fleet.uid && original.status == .pending)
+        original.map { fleet.canDelete($0) } ?? false
     }
 
     private var values: [AnyHashable] { [draft, odometerText, costText] }
@@ -99,7 +100,7 @@ struct ServiceRecordFormView: View {
                             .multilineTextAlignment(.trailing)
                         Text(unit.abbreviation).foregroundStyle(Color.secondary)
                     }
-                    if fleet.isManager {
+                    if fleet.canEditCosts {
                         HStack {
                             Text("Cost")
                             TextField("0.00", text: $costText)
@@ -110,10 +111,12 @@ struct ServiceRecordFormView: View {
                     }
                     TextField("Shop or mechanic", text: $draft.shop)
                 } footer: {
-                    if !fleet.isManager {
+                    if !fleet.servicesCountImmediately {
                         Text("A manager will review this entry before it counts toward maintenance reminders.")
                     }
                 }
+
+                if let receipt { receiptSection(receipt) }
 
                 Section("Notes") {
                     TextField("Parts used, warranty info…", text: $draft.notes, axis: .vertical)
@@ -131,6 +134,10 @@ struct ServiceRecordFormView: View {
                 }
             }
             .dismissesKeyboardOnScroll()
+            .task {
+                guard fleet.can(.seeCosts), let id = original?.id, let vehicleId = vehicle.id else { return }
+                receipt = await fleet.receipt(forService: id, vehicleId: vehicleId)
+            }
             .navigationTitle(original == nil ? "Log Service" : "Edit Service")
             .navigationBarTitleDisplayMode(.inline)
             .protectsEdits(values, since: $snapshot)
@@ -139,7 +146,8 @@ struct ServiceRecordFormView: View {
                     CancelEditButton(hasChanges: snapshot.differs(from: values)) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(fleet.isManager || original != nil ? "Save" : "Submit") { save() }.disabled(!isValid)
+                    Button(fleet.servicesCountImmediately || original != nil ? "Save" : "Submit") { save() }.disabled(!isValid)
+                        .tint(.brand)
                 }
             }
             .checksReading($readingQuestion) { save(readingConfirmed: true) }
@@ -148,6 +156,21 @@ struct ServiceRecordFormView: View {
                     if let original, let vehicleId = vehicle.id { fleet.delete(original, vehicleId: vehicleId) }
                     dismiss()
                 }
+            }
+        }
+    }
+
+    private func receiptSection(_ receipt: ScannedReceipt) -> some View {
+        Section("Receipt") {
+            NavigationLink {
+                ReceiptPDFView(path: receipt.pdfPath(fleetId: fleet.fleetId, vehicleId: vehicle.id ?? ""), title: receipt.title)
+            } label: {
+                Label("View Receipt", systemImage: "doc.text.magnifyingglass")
+            }
+            NavigationLink {
+                ReceiptDetailView(vehicleId: vehicle.id ?? "", receiptId: receipt.id ?? "")
+            } label: {
+                Label("Jobs and Prices", systemImage: "list.bullet.rectangle")
             }
         }
     }
@@ -170,7 +193,7 @@ struct ServiceRecordFormView: View {
         record.notes = record.notes.trimmed
         record.odometer = NumberParsing.int(odometerText) ?? vehicle.odometer
         do {
-            try fleet.logService(record, cost: fleet.isManager ? NumberParsing.decimal(costText) : nil, vehicle: vehicle)
+            try fleet.logService(record, cost: fleet.canEditCosts ? NumberParsing.decimal(costText) : nil, vehicle: vehicle)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
@@ -205,16 +228,18 @@ struct ServiceReviewView: View {
                     }
                 }
                 Section {
-                    HStack {
-                        Text("Cost")
-                        TextField("0.00", text: $costText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                        Text(Formatting.currencyCode).foregroundStyle(Color.secondary)
+                    if fleet.canEditCosts {
+                        HStack {
+                            Text("Cost")
+                            TextField("0.00", text: $costText)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                            Text(Formatting.currencyCode).foregroundStyle(Color.secondary)
+                        }
                     }
                     TextField("Note to driver (optional)", text: $note, axis: .vertical)
                 } footer: {
-                    Text("Approving resets matching maintenance reminders. Costs are only visible to managers.")
+                    Text("Approving resets matching maintenance reminders." + (fleet.canEditCosts ? " Costs are only visible to people who can see costs." : ""))
                 }
                 if let errorMessage {
                     Text(errorMessage).foregroundStyle(.red)
@@ -222,7 +247,7 @@ struct ServiceReviewView: View {
                 Section {
                     Button {
                         do {
-                            try fleet.approve(record, vehicle: vehicle, cost: NumberParsing.decimal(costText), note: note)
+                            try fleet.approve(record, vehicle: vehicle, cost: fleet.canEditCosts ? NumberParsing.decimal(costText) : nil, note: note)
                             dismiss()
                         } catch {
                             errorMessage = error.localizedDescription
@@ -281,18 +306,18 @@ struct ServiceHistoryView: View {
                 Section {
                     ForEach(group.records) { record in
                         Button {
-                            if fleet.isManager || (record.createdBy == fleet.uid && record.status == .pending) {
+                            if fleet.canEdit(record) {
                                 editing = record
                             }
                         } label: {
-                            ServiceRecordRow(record: record, cost: fleet.isManager ? records.cost(of: record) : nil, unit: vehicle.unit)
+                            ServiceRecordRow(record: record, cost: fleet.can(.seeCosts) ? records.cost(of: record) : nil, unit: vehicle.unit)
                         }
                     }
                 } header: {
                     HStack {
                         Text(String(group.year))
                         Spacer()
-                        if fleet.isManager {
+                        if fleet.can(.seeCosts) {
                             Text(Formatting.currency(group.records.compactMap { records.cost(of: $0) }.reduce(0, +)))
                         }
                     }

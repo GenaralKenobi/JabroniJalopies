@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { createBrowserRouter, Navigate, NavLink, Route, RouterProvider, Routes } from 'react-router-dom';
+import { createBrowserRouter, Link, matchPath, Navigate, NavLink, Route, RouterProvider, Routes, useLocation, useParams } from 'react-router-dom';
 import { session } from './data/session';
 import { saveOfflineCopy } from './data/offline';
 import { signal } from './data/signal';
@@ -9,15 +9,17 @@ import { ErrorToast, LoadingScreen, NoticeBar } from './ui/kit';
 import { Icon } from './ui/icons';
 import { eraseExpiredVehicles } from './data/actions';
 import { useReopenForm } from './ui/useKeptForm';
+import { useWide } from './ui/wide';
 import { isMinorDefect } from './logic/model';
 import { SignInPage, VerifyEmailPage } from './pages/Auth';
 import { FleetPickerPage } from './pages/Fleets';
-import { FleetListPage } from './pages/FleetList';
+import { FleetListPage, VehicleSideList } from './pages/FleetList';
 import { VehiclePage } from './pages/Vehicle';
 import { ChecklistPage } from './pages/Checklist';
 import { DefectsPage, DefectDetailPage, ReportDefectPage } from './pages/Defects';
 import { UpcomingPage, PlanChecklistPage } from './pages/Upcoming';
 import { SettingsPage, ProfilePage, DeleteAccountPage, DataStoragePage, RecentlyDeletedPage } from './pages/Settings';
+import { RestorePage, RestoreReviewPage } from './pages/Restore';
 import { SpecsPage, SpecsEditPage } from './pages/Specs';
 import { ContentsPage } from './pages/Contents';
 import { VehicleFormPage } from './pages/VehicleForm';
@@ -72,17 +74,35 @@ function useOfflineCopy(fleet: FleetStore) {
   }, [fleet, ready]);
 }
 
+/** The truck a page belongs to, so a computer can show the truck list beside it. */
+function openVehicleId(path: string, fleet: FleetStore): string | undefined {
+  const ofEquipment = (id = '') => fleet.vehicle(fleet.equipmentItem(id)?.vehicleId ?? '')?.id;
+  const id = matchPath('/v/:id/*', path)?.params.id;
+  if (id) return fleet.vehicle(id)?.id;
+  const defect = matchPath('/defect/:kind/:id/*', path)?.params;
+  if (defect) return defect.kind === 'equipment' ? ofEquipment(defect.id) : fleet.vehicle(defect.id ?? '')?.id;
+  return ofEquipment(matchPath('/equipment/:id/*', path)?.params.id);
+}
+
+/** Starts fresh for each truck: on a computer you can go straight from one truck to another. */
+const VehicleById = () => <VehiclePage key={useParams().vehicleId} />;
+
 function Main() {
   const fleet = useObservable(session.fleet!);
-  const defectsBadge = fleet.allOpenDefects.filter((e) => !isMinorDefect(e.defect)).length + (fleet.isManager ? fleet.allPendingServices.length + fleet.allPendingLengthChanges.length : 0);
+  const defectsBadge = fleet.allOpenDefects.filter((e) => !isMinorDefect(e.defect)).length + (fleet.can('approve') ? fleet.allPendingServices.length : 0)
+    + (fleet.can('editEquipment') ? fleet.allPendingLengthChanges.length : 0);
   useOfflineCopy(fleet);
-  // Trucks deleted over 30 days ago are erased by whichever manager opens the website or app next.
+  // Trucks deleted over 30 days ago are erased by whichever owner opens the website or app next.
   const expired = fleet.expiredVehicles.length;
-  useEffect(() => { if (fleet.isManager && expired) eraseExpiredVehicles(fleet); }, [fleet, fleet.isManager, expired]);
+  useEffect(() => { if (fleet.isOwner && expired) eraseExpiredVehicles(fleet); }, [fleet, fleet.isOwner, expired]);
   useReopenForm(fleet);
+  const wide = useWide();
+  const { pathname } = useLocation();
   if (!fleet.ready) return <LoadingScreen waitingFor={fleet.waitingFor} />;
+  const openId = wide ? openVehicleId(pathname, fleet) : undefined;
   return (
-    <div className="app">
+    <div className={`app${openId ? ' with-list' : ''}${pathname === '/' ? ' fleet-home' : ''}`}>
+      {openId && <VehicleSideList openId={openId} />}
       <main>
       <Routes>
         <Route path="/" element={<FleetListPage />} />
@@ -93,6 +113,8 @@ function Main() {
         <Route path="/settings/fleets" element={<FleetPickerPage />} />
         <Route path="/settings/delete-account" element={<DeleteAccountPage />} />
         <Route path="/settings/storage" element={<DataStoragePage />} />
+        <Route path="/settings/restore" element={<RestorePage />} />
+        <Route path="/settings/restore/:restoreId" element={<RestoreReviewPage />} />
         <Route path="/settings/members" element={<MembersPage />} />
         <Route path="/settings/members/:memberId" element={<MemberPage />} />
         <Route path="/settings/invite" element={<InvitePage />} />
@@ -102,7 +124,7 @@ function Main() {
         <Route path="/settings/equipment" element={<EquipmentListPage />} />
         <Route path="/settings/chains" element={<ChainTotalsPage />} />
         <Route path="/v/new" element={<VehicleFormPage />} />
-        <Route path="/v/:vehicleId" element={<VehiclePage />} />
+        <Route path="/v/:vehicleId" element={<VehicleById />} />
         <Route path="/v/:vehicleId/edit" element={<VehicleFormPage />} />
         <Route path="/v/:vehicleId/checklist/:checklistId" element={<ChecklistPage />} />
         <Route path="/v/:vehicleId/specs" element={<SpecsPage />} />
@@ -129,7 +151,9 @@ function Main() {
       </main>
       <NoticeBar />
       <nav className="tabbar" aria-label="Main">
-        <NavLink to="/" end><Icon name="carFill" size={24} />Fleet</NavLink>
+        {wide && <div className="side-brand"><img src="/icon-192.png" alt="" /><span>{fleet.fleet?.name ?? 'Jabroni Jalopies'}</span></div>}
+        {wide && <Link className="btn side-report" to="/report"><Icon name="warning" />Quick Defect</Link>}
+        <NavLink to="/" end className={({ isActive }) => (isActive || openId ? 'active' : '')}><Icon name="carFill" size={24} />Fleet</NavLink>
         <NavLink to="/defects"><Icon name="warning" size={24} />Defects{defectsBadge > 0 && <span className="tab-badge">{defectsBadge}</span>}</NavLink>
         <NavLink to="/upcoming"><Icon name="calendar" size={24} />Upcoming</NavLink>
         <NavLink to="/settings"><Icon name="settings" size={24} />Settings</NavLink>

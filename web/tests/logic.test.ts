@@ -3,9 +3,9 @@ import {
   addMonths, bulkPassable, chainCount, chainSize, dueReading, dueStatus, groupContents, missingContents,
   parseChainSizes, parseDecimal, normalizeChainInventory, parseIntLenient, periodicIsDue, periodicNextDue, planInspection,
   believableIncrease, daysToRestore, everydayChecklist, itemProblem, readingQuestion,
-  readingStatus, scheduleDueDate, checkReading, readingRequired, scheduleStatus, validateChecklist, type ItemAnswer, emptyAnswer,
+  readingStatus, reminderStatus, summaryReminderStatus, scheduleDueDate, checkReading, readingRequired, scheduleStatus, validateChecklist, type ItemAnswer, emptyAnswer,
 } from '../src/logic/logic';
-import { defectTag, urgencyRank, type ChainInventory, type ChecklistItem, type ChecklistTemplate, type Defect, type TruckItem } from '../src/logic/model';
+import { defectTag, urgencyRank, type ChainInventory, type ChecklistItem, type ChecklistTemplate, type Defect, type Reminder, type TruckItem, type VehicleSummary } from '../src/logic/model';
 
 const day = (y: number, m: number, d: number, h = 0) => new Date(y, m - 1, d, h);
 const item = (id: string, extra: Partial<ChecklistItem> = {}): ChecklistItem =>
@@ -58,9 +58,9 @@ describe('scheduled checklists', () => {
     expect(dueReading(250, undefined, 1180)).toBe(1250);
     expect(dueReading(250, 1000, 1232)).toBe(1250);
     expect(dueReading(250, undefined, 0)).toBe(250);
-    expect(readingStatus(1250, 250, 1200)).toBe(0);
-    expect(readingStatus(1250, 250, 1232)).toBe(1);
-    expect(readingStatus(1250, 250, 1250)).toBe(2);
+    expect(readingStatus(1250, 250, 1189, 'hr')).toBe(0);
+    expect(readingStatus(1250, 250, 1190, 'hr')).toBe(1);
+    expect(readingStatus(1250, 250, 1250, 'hr')).toBe(2);
   });
 });
 
@@ -72,6 +72,20 @@ describe('maintenance reminders', () => {
     expect(dueStatus(day(2027, 6, 1), 40_400, 40_000, now)).toBe(1);
     expect(dueStatus(day(2026, 11, 1), 50_000, 40_000, now)).toBe(2);
     expect(dueStatus(undefined, 40_000, 40_000, now)).toBe(2);
+  });
+  test('60 hours ahead on an hour meter, 500 ahead in miles', () => {
+    const every = (intervalDistance: number): Reminder => ({ id: 'r', serviceType: 'oilChange', title: '', intervalDistance,
+      lastServiceDate: now, lastServiceOdometer: 1000, notificationsEnabled: true });
+    expect(reminderStatus(every(250), 1000, 'hr', now)).toBe(0);
+    expect(reminderStatus(every(250), 1189, 'hr', now)).toBe(0);
+    expect(reminderStatus(every(250), 1190, 'hr', now)).toBe(1);
+    expect(reminderStatus(every(250), 1250, 'hr', now)).toBe(2);
+    expect(reminderStatus(every(250), 1000, 'mi', now)).toBe(1);
+    expect(reminderStatus(every(50), 1000, 'hr', now)).toBe(0);
+    expect(summaryReminderStatus({ nextDueOdometer: 1250 } as VehicleSummary, 1189, 'hr', now)).toBe(0);
+    expect(summaryReminderStatus({ nextDueOdometer: 1250 } as VehicleSummary, 1190, 'hr', now)).toBe(1);
+    expect(readingStatus(45_000, 5_000, 44_499, 'mi')).toBe(0);
+    expect(readingStatus(45_000, 5_000, 44_500, 'mi')).toBe(1);
   });
 });
 

@@ -4,8 +4,8 @@ extension DueStatus {
     var color: Color {
         switch self {
         case .ok: .green
-        case .dueSoon: .orange
-        case .overdue: .red
+        case .dueSoon: .warning
+        case .overdue: .warning
         }
     }
 }
@@ -26,8 +26,8 @@ struct StatusBadge: View {
             .accessibilityElement(children: .combine)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .foregroundStyle(status.color)
-            .background(status.color.opacity(0.15), in: Capsule())
+            .foregroundStyle(status == .overdue ? Color.black : status.color)
+            .background(status == .overdue ? Color.warningFill : status.color.badgeFill, in: Capsule())
     }
 }
 

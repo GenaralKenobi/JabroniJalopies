@@ -9,6 +9,7 @@ import {
   addDefectEvent, addDefectPhotos, closeDefect, reopenDefect, reportDefect, setDefectInProgress, setDefectInProgressNote, setDefectPriority,
 } from '../data/actions';
 import { docData } from '../data/convert';
+import { jokeOfTheDay, jokesOn } from '../logic/jokes';
 import { P } from '../data/paths';
 import { processPhoto } from '../data/photos';
 import { notices } from '../data/store';
@@ -54,10 +55,11 @@ export function DefectsPage() {
   const pending = fleet.allPendingServices;
   const ropeChanges = fleet.allPendingLengthChanges;
 
+  const approves = fleet.can('approve') || fleet.can('editEquipment');
   const approvals = (
     <>
       {ropeChanges.length > 0 && (
-        <Section header={fleet.isManager ? 'Needs Your Approval: Rope Lengths' : 'Rope Length Changes Awaiting Approval'}>
+        <Section header={fleet.can('editEquipment') ? 'Needs Your Approval: Rope Lengths' : 'Rope Length Changes Awaiting Approval'}>
           {ropeChanges.map(({ item, change }) => (
             <div className="row" key={change.id}>
               <span className="grow stack">
@@ -66,7 +68,7 @@ export function DefectsPage() {
                 {change.reason && <span className="subtitle">{change.reason}</span>}
                 <span className="caption">{change.submittedByName} · {dayAndTime(change.submittedAt)}</span>
               </span>
-              {fleet.isManager && (
+              {fleet.can('editEquipment') && (
                 <span className="stack" style={{ gap: 6 }}>
                   <button className="btn small green" onClick={() => reviewLengthChange(fleet, item, change, true)}>Approve</button>
                   <button className="btn small red" onClick={() => reviewLengthChange(fleet, item, change, false)}>Reject</button>
@@ -78,13 +80,13 @@ export function DefectsPage() {
       )}
 
       {pending.length > 0 && (
-        <Section header={fleet.isManager ? 'Needs Your Approval: Services' : 'Services Awaiting Sign-Off'}>
+        <Section header={fleet.can('approve') ? 'Needs Your Approval: Services' : 'Services Awaiting Sign-Off'}>
           {pending.map(({ vehicle, record }) => (
-            <Row key={record.id} to={fleet.isManager ? `/v/${vehicle.id}/services/${record.id}/review` : undefined}>
+            <Row key={record.id} to={fleet.can('approve') ? `/v/${vehicle.id}/services/${record.id}/review` : undefined}>
               <span className="caption strong">{vehicleName(vehicle)}</span>
               <div>{serviceTitle(record)}</div>
               <div className="caption">{shortDate(record.date)} · {formatDistance(record.odometer, fleet.unitOf(vehicle))}{record.shop ? ` · ${record.shop}` : ''}</div>
-              <div className="caption orange"><Icon name="hourglass" /> Logged by {record.createdByName}{fleet.isManager ? ' — tap to review' : ''}</div>
+              <div className="caption orange"><Icon name="hourglass" /> Logged by {record.createdByName}{fleet.can('approve') ? ' — tap to review' : ''}</div>
             </Row>
           ))}
         </Section>
@@ -95,14 +97,15 @@ export function DefectsPage() {
   return (
     <Page title="Defects" actions={sorted.length ? <button className="btn plain" onClick={() => setOpen(allOpen ? new Set() : new Set(sorted.map((g) => g.id)))}>{allOpen ? 'Collapse All' : 'Expand All'}</button> : undefined}>
       <OfflineBanner />
-      {fleet.isManager && approvals}
+      {approves && approvals}
       {sorted.length === 0 && <Section header="Open Defects"><Row className="muted" icon="ok">No open defects</Row></Section>}
+      {fleet.hasNoOpenDefects && jokesOn() && <Section header="Joke of the Day"><Row icon="smile">{jokeOfTheDay()}</Row></Section>}
       {sorted.map((group, index) => {
         const { flagged, unsafe, summary } = counts(group);
         const isOpenGroup = open.has(group.id);
         return (
           <Section key={group.id} header={index === 0 ? 'Open Defects' : undefined}
-            footer={index === sorted.length - 1 ? `Tap a truck to see its problems. ${fleet.isManager ? 'Only managers can close defects.' : "A manager closes defects once they're repaired."}` : undefined}>
+            footer={index === sorted.length - 1 ? `Tap a truck to see its problems. ${fleet.can('closeProblems') ? "Close them once they're repaired." : "A manager or mechanic closes defects once they're repaired."}` : undefined}>
             <button className="row link" aria-expanded={isOpenGroup} onClick={() => { const next = new Set(open); if (isOpenGroup) next.delete(group.id); else next.add(group.id); setOpen(next); }}>
               <DefectIcon unsafe={!!unsafe} minor={!flagged} />
               <span className="grow stack">
@@ -120,7 +123,7 @@ export function DefectsPage() {
         );
       })}
 
-      {!fleet.isManager && approvals}
+      {!approves && approvals}
     </Page>
   );
 }
@@ -132,8 +135,8 @@ type Step = 'confirmed' | 'reportedFixed' | 'repaired' | 'notDefect' | 'reopened
 /** Every change to a defect asks for a note first, as in the app; it's required where the reason matters. */
 const STEPS: Record<Step, { title: string; noteRequired: boolean; footer?: string }> = {
   confirmed: { title: 'Still a Problem', noteRequired: false },
-  reportedFixed: { title: 'Looks Fixed', noteRequired: true, footer: 'A manager will review and close it.' },
-  repaired: { title: 'Mark Repaired', noteRequired: false, footer: 'Closes the defect. Records are kept for 5 years.' },
+  reportedFixed: { title: 'Looks Fixed', noteRequired: true, footer: 'A manager or mechanic will review and close it.' },
+  repaired: { title: 'Mark Repaired', noteRequired: false, footer: 'Closes the defect. It stays in the history.' },
   notDefect: { title: 'Not a Defect', noteRequired: true, footer: 'Closes the defect without a repair.' },
   reopened: { title: 'Reopen', noteRequired: false },
 };
@@ -191,6 +194,7 @@ export function DefectDetailPage() {
     addDefectPhotos(fleet, owner, defect, added);
   }
 
+  const canAddPhotos = fleet.photosEnabled && fleet.canContribute;
   return (
     <Page back title={defect.title} inlineTitle>
       <OfflineBanner />
@@ -208,10 +212,10 @@ export function DefectDetailPage() {
         </div>
       </Section>
 
-      {(photos.length > 0 || fleet.photosEnabled) && (
+      {(photos.length > 0 || canAddPhotos) && (
         <Section header="Photos">
           {photos.length > 0 && <div className="photos">{photos.map(([id, photo]) => <DefectPhotoView key={id} photoId={id} photo={photo} onOpen={setLightbox} />)}</div>}
-          {fleet.photosEnabled && (
+          {canAddPhotos && (
             <>
               <input ref={fileInput} className="hidden-file" type="file" accept="image/*" capture="environment" multiple
                 onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
@@ -221,11 +225,11 @@ export function DefectDetailPage() {
         </Section>
       )}
 
-      {canAct && (
-        <Section footer={fleet.isManager ? 'Closing removes it from the open list and clears the unsafe flag.' : 'Only a manager can close a defect.'}>
+      {canAct && fleet.canContribute && (
+        <Section footer={fleet.can('closeProblems') ? 'Closing removes it from the open list and clears the unsafe flag.' : "A manager or mechanic closes a defect once it's repaired."}>
           <Row className="accent" chevron={false} icon="alert" onClick={() => ask('confirmed')}>Still a Problem</Row>
           {defect.status === 'open' && <Row className="accent" chevron={false} icon="thumbsUp" onClick={() => ask('reportedFixed')}>Looks Fixed</Row>}
-          {fleet.isManager && (
+          {fleet.can('closeProblems') && (
             <>
               <Row className="done" chevron={false} icon="repaired" onClick={() => ask('repaired')}>Mark Repaired</Row>
               <Row className="accent" chevron={false} icon="notDefect" onClick={() => ask('notDefect')}>Not a Defect</Row>
@@ -240,7 +244,7 @@ export function DefectDetailPage() {
         </Section>
       )}
 
-      {canAct && fleet.isManager && (
+      {canAct && fleet.can('closeProblems') && (
         <Section header="Being Worked On" footer="Everyone who can see this truck sees that it's being worked on, until it's closed. Return adds a new line.">
           <Field><textarea rows={3} placeholder='Note (optional), e.g. "Parts ordered, back Thursday"' value={workNote}
             onChange={(e) => setWorkNote(e.target.value)} aria-label="Being worked on note" /></Field>
@@ -252,7 +256,7 @@ export function DefectDetailPage() {
           </div>
         </Section>
       )}
-      {!canAct && fleet.isManager && (
+      {!canAct && fleet.can('closeProblems') && (
         <Section>
           <Row className="accent" chevron={false} icon="undo" onClick={() => ask('reopened')}>Reopen</Row>
         </Section>
@@ -303,7 +307,8 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
   const [error, setError] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
   const saving = useUnsavedChanges(useChanged([title, details, pickedId, Object.keys(photos).length]));
-  const unsafeAllowed = owner.kind === 'vehicle' || fleet.isManager || equipment?.type !== 'rope';
+  const closes = fleet.can('closeProblems');
+  const unsafeAllowed = owner.kind === 'vehicle' || closes || equipment?.type !== 'rope';
   const sent = useKeptForm(fleet, { title, details, priority, truck: pickedId }, (saved) => {
     if (saved.title != null) setTitle(saved.title);
     if (saved.details != null) setDetails(saved.details);
@@ -330,7 +335,7 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
         <Field><textarea rows={3} placeholder="Details (optional)" value={details} onChange={(e) => setDetails(e.target.value)} aria-label="Details" /></Field>
         {quick && (
           <Field label="Truck">
-            <select value={quickId} onChange={(e) => setPickedId(e.target.value)} aria-label="Truck" style={{ color: 'var(--accent)' }}>
+            <select value={quickId} onChange={(e) => setPickedId(e.target.value)} aria-label="Truck">
               {!quickId && <option value="">Choose a truck…</option>}
               {vehicles.map((v) => <option key={v.id} value={v.id}>{vehicleName(v)}</option>)}
             </select>
@@ -338,8 +343,8 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
         )}
       </Section>
       <Section header="How urgent is it?" footer={priority === 'unsafe'
-        ? (owner.kind === 'vehicle' ? 'Marks the vehicle UNSAFE TO DRIVE until a manager clears it.' : 'Marks it DO NOT USE until a manager clears it.')
-        : !unsafeAllowed ? 'Only a manager can mark a rope "do not use".' : undefined}>
+        ? (owner.kind === 'vehicle' ? 'Marks the vehicle UNSAFE TO DRIVE until a manager or mechanic clears it.' : 'Marks it DO NOT USE until a manager or mechanic clears it.')
+        : !unsafeAllowed ? 'Only a manager or mechanic can mark a rope "do not use".' : undefined}>
         {DEFECT_PRIORITIES.filter((p) => unsafeAllowed || p !== 'unsafe').map((p) => (
           <label key={p} className="row" style={{ cursor: 'pointer' }}>
             <input type="radio" name="priority" checked={priority === p} onChange={() => setPriority(p)} />
@@ -364,7 +369,7 @@ export function ReportDefectPage({ quick = false }: { quick?: boolean }) {
           sent();
           saving();
           if (quick) notices.show(`Reported on ${fleet.context(owner)}: ${title.trim()}`);
-          else notices.show(fleet.isManager ? `Reported: ${title.trim()}` : `Reported to your manager: ${title.trim()}`);
+          else notices.show(closes ? `Reported: ${title.trim()}` : `Reported to your manager: ${title.trim()}`);
           navigate(-1);
         }}>Report Problem</button>
         {quick && title.trim() && !owner.id && <div className="section-footer" style={{ textAlign: 'center' }}>Choose a truck to report this.</div>}

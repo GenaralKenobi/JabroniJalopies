@@ -137,7 +137,7 @@ struct TruckContentsView: View {
                     Label("Truck Lead", systemImage: "person.badge.key")
                 }
             } footer: {
-                Text("Managers and the truck lead can change this list. Everyone who can see \(vehicle.displayName) can look at it.")
+                Text("The truck lead can change this list, and so can people allowed to edit every truck's. Everyone who can see \(vehicle.displayName) can look at it.")
             }
         } else if let leadName = fleet.truckLeadName(of: vehicle) {
             Section {
@@ -393,6 +393,7 @@ struct TruckItemFormView: View {
                         if save() { dismiss() }
                     }
                     .disabled(!isValid)
+                        .tint(.brand)
                 }
             }
             .onAppear { if isNew { nameFocused = true } }
@@ -460,7 +461,7 @@ struct KitsView: View {
             }
             .navigationTitle("Kits")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.tint(.brand) } }
         }
     }
 }
@@ -525,6 +526,7 @@ struct MoveItemView: View {
                         }
                     }
                     .disabled(targetId.isEmpty)
+                        .tint(.brand)
                 }
             }
         }

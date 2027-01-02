@@ -11,7 +11,7 @@ struct ChainSummaryRows: View {
             LabeledContent {
                 Text("\(count) sharp")
                     .font(.body.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(count <= 0 ? Color.orange : Color.primary)
+                    .foregroundStyle(count <= 0 ? Color.warning : Color.primary)
             } label: {
                 Text("\(size.label) chains")
             }
@@ -37,12 +37,12 @@ struct ChainsView: View {
                 Section {
                     ChainSummaryRows(inventory: inventory)
                     if inventory.hasNegativeCount {
-                        Label(fleet.isManager
+                        Label(fleet.can(.editEquipment)
                               ? "Below zero. Chains may have been added on a phone that hasn't synced yet. If it stays below zero, use Correct Counts after counting what's on the truck."
                               : "Below zero. Chains may have been added on a phone that hasn't synced yet. If it stays that way, a manager will count them.",
                               systemImage: "exclamationmark.triangle.fill")
                             .font(.subheadline)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(Color.warning)
                     }
                 } header: {
                     Text("On This Truck")
@@ -52,32 +52,34 @@ struct ChainsView: View {
                     }
                 }
 
-                Section {
-                    Button { form = .usedBox } label: {
-                        Label("Empty Used Chain Box", systemImage: "tray.and.arrow.up")
-                            .font(.headline)
-                    }
-                    Button { form = .add } label: {
-                        Label("Add Chains", systemImage: "plus.circle")
-                    }
-                    if fleet.isManager {
-                        Button { form = .correct } label: {
-                            Label("Correct Counts", systemImage: "slider.horizontal.3")
+                if fleet.canContribute {
+                    Section {
+                        Button { form = .usedBox } label: {
+                            Label("Empty Used Chain Box", systemImage: "tray.and.arrow.up")
+                                .font(.headline)
                         }
+                        Button { form = .add } label: {
+                            Label("Add Chains", systemImage: "plus.circle")
+                        }
+                        if fleet.can(.editEquipment) {
+                            Button { form = .correct } label: {
+                                Label("Correct Counts", systemImage: "slider.horizontal.3")
+                            }
+                        }
+                    } footer: {
+                        Text("At the end of the day, take the chains out of the used chain box and record how many are dull (to resharpen) and how many are thrown away."
+                             + (fleet.can(.editEquipment) ? " Correct Counts makes what you count the new starting point; anything logged after it is added on top." : ""))
                     }
-                } footer: {
-                    Text("At the end of the day, take the chains out of the used chain box and record how many are dull (to resharpen) and how many are thrown away."
-                         + (fleet.isManager ? " Correct Counts makes what you count the new starting point; anything logged after it is added on top." : ""))
                 }
             } else {
                 Section {
-                    Text(fleet.isManager ? "Set which chain sizes this truck carries to start tracking chains."
+                    Text(fleet.can(.editEquipment) ? "Set which chain sizes this truck carries to start tracking chains."
                          : "A manager hasn't set up chain sizes for this truck yet.")
                         .foregroundStyle(Color.secondary)
                 }
             }
 
-            if fleet.isManager {
+            if fleet.can(.editEquipment) {
                 Section {
                     Button { editingSizes = true } label: {
                         Label(inventory?.sizes.isEmpty ?? true ? "Set Chain Sizes" : "Edit Chain Sizes", systemImage: "ruler")
@@ -89,7 +91,7 @@ struct ChainsView: View {
                 Section("History") {
                     ForEach(logs) { log in
                         HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: log.kind.symbolName).foregroundStyle(.tint).frame(width: 24)
+                            Image(systemName: log.kind.symbolName).foregroundStyle(Color.secondary).frame(width: 24)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(log.kind.label).font(.subheadline.weight(.semibold))
                                 Text(log.summary).font(.subheadline)
@@ -183,7 +185,7 @@ struct ChainLogFormView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).tint(.brand) }
             }
         }
     }
@@ -299,6 +301,7 @@ struct ChainSizesEditorView: View {
                         }
                     }
                     .disabled(parsed.isEmpty)
+                        .tint(.brand)
                 }
             }
         }
