@@ -68,7 +68,7 @@ struct ReceiptScanView: View {
                 Label("Claude reads the shop, date, work and prices, and points out anything that looks charged twice.", systemImage: "text.magnifyingglass")
                 Label("A manager checks it before it counts toward service history and reminders.", systemImage: "checkmark.seal")
             } footer: {
-                Text("The whole receipt, including any names and addresses on it, is sent to Claude, an AI service from Anthropic, to be read. The PDF is stored with your fleet's records, and only managers can open it.")
+                Text("The whole receipt, including any names and addresses on it, is sent to Claude, an AI service from Anthropic, to be read. The PDF is stored with your fleet's records, and only managers and people allowed to see costs can open it.")
             }
             Section {
                 Button {

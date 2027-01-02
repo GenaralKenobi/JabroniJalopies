@@ -641,7 +641,7 @@ struct DeleteAccountView: View {
             Section {
                 Text("Deleting your account removes your login, your profiles, and your membership in every fleet. Checklists and reports you submitted stay in each fleet's records, labelled with your name, until they're deleted under the fleet's retention policy.")
                     .font(.subheadline)
-                Text("If you're the only manager of a fleet with other members, make someone else a manager first. If you're the only member, the fleet and all its data are deleted.")
+                Text("If you're the only owner of a fleet with other members, make someone else an owner first. If you're the only member, the fleet and all its data are deleted.")
                     .font(.subheadline)
                     .foregroundStyle(Color.secondary)
             }
